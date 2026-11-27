@@ -1,0 +1,922 @@
+import fs from "node:fs";
+import path from "node:path";
+import { daysAgoISO, isISODate, todayISO } from "./dates";
+import { planReception, sameWeight, weightGapMessage } from "./pallets";
+import { parseLotQr } from "./qr";
+import type {
+  Database,
+  FefoRow,
+  Level,
+  LocationMode,
+  LabelRecord,
+  LotDetail,
+  LotRow,
+  MapCell,
+  Movement,
+  MovementRow,
+  PasilloItem,
+  Product,
+  RackSummary,
+  Stock,
+} from "./types";
+import {
+  PASILLO,
+  RACK_COUNT,
+  RACK_SLOTS,
+  capacityForRack,
+  capacityFromSets,
+  firstFree,
+  locationId,
+  lotStatus,
+  parseLocation,
+  rankFefo,
+  round3,
+  LEVELS,
+  DEPTH_COUNT,
+} from "./warehouse";
+
+export class StoreError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "StoreError";
+  }
+}
+
+export type ReceiveInput = {
+  productId: string;
+  totalKg: number;
+  palletCount: number;
+  unitsPerPallet: number;
+  weightPerUnit: number;
+  exceptions: { count: number; units: number; weightPerUnit: number }[];
+  receivedAt: string;
+  expiresAt: string;
+  documentRef: string;
+  mode: LocationMode;
+  rack: number | null;
+  level: Level | null;
+  depth: number | null;
+};
+
+const PALLET_NOTE = /^Paleta (\d+)\/(\d+)/;
+
+function kgPerUnit(stock: { weightPerUnit?: number }, lot: { weightPerUnit: number }) {
+  return stock.weightPerUnit ?? lot.weightPerUnit;
+}
+
+let chain: Promise<void> = Promise.resolve();
+
+function fail(message: string): never {
+  throw new StoreError(message);
+}
+
+function dataFile() {
+  return process.env.ALMACEN_DATA_PATH || path.join(process.cwd(), "data", "almacen.json");
+}
+
+function emptyDb(): Database {
+  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], seq: 1 };
+}
+
+function save(db: Database) {
+  const file = dataFile();
+  fs.mkdirSync(path.dirname(file), { recursive: true });
+  fs.writeFileSync(file, JSON.stringify(db, null, 2), "utf8");
+}
+
+function load(): Database {
+  const file = dataFile();
+  if (!fs.existsSync(file)) {
+    const db = process.env.ALMACEN_EMPTY === "1" ? emptyDb() : seed();
+    save(db);
+    return db;
+  }
+  const raw = fs.readFileSync(file, "utf8");
+  try {
+    const db = JSON.parse(raw) as Database;
+    if (!Array.isArray(db.labels)) db.labels = [];
+    ensureLabels(db);
+    return db;
+  } catch (error) {
+    if (error instanceof StoreError) throw error;
+    throw new StoreError("No se pudo leer la base local del almacén.");
+  }
+}
+
+function update<T>(fn: (db: Database) => T): Promise<T> {
+  const run = chain.then(() => {
+    const db = load();
+    const result = fn(db);
+    save(db);
+    return result;
+  });
+  chain = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
+}
+
+function nextId(db: Database, prefix: string) {
+  const id = `${prefix}-${db.seq}`;
+  db.seq += 1;
+  return id;
+}
+
+function nextLotId(db: Database, receivedAt: string) {
+  const year = receivedAt.slice(0, 4);
+  let max = 0;
+  const pattern = new RegExp(`^LT-${year}-(\\d+)$`);
+  for (const lot of db.lots) {
+    const match = pattern.exec(lot.id);
+    if (match) max = Math.max(max, Number(match[1]));
+  }
+  return `LT-${year}-${String(max + 1).padStart(3, "0")}`;
+}
+
+function occupiedSet(db: Database) {
+  const set = new Set<string>();
+  for (const stock of db.stocks) {
+    if (stock.units > 0 && parseLocation(stock.locationId)) set.add(stock.locationId);
+  }
+  return set;
+}
+
+function blockedSet(db: Database) {
+  return new Set(db.blocks.map((block) => block.locationId));
+}
+
+function productMap(db: Database) {
+  return new Map(db.products.map((product) => [product.id, product]));
+}
+
+function pushMovement(db: Database, movement: Omit<Movement, "id">) {
+  db.movements.push({ ...movement, id: nextId(db, "MV") });
+}
+
+function labelKey(label: { lotId: string; locationId: string; pallet?: number }) {
+  return `${label.lotId}|${label.locationId}|${label.pallet ?? ""}`;
+}
+
+function ensureLabels(db: Database) {
+  if (!Array.isArray(db.labels)) db.labels = [];
+  const seen = new Set(db.labels.map((label) => labelKey(label)));
+  for (const movement of db.movements) {
+    if (movement.type !== "entrada" || !movement.lotId) continue;
+    const note = PALLET_NOTE.exec(movement.note);
+    const pallet = note ? Number(note[1]) : undefined;
+    const palletCount = note ? Number(note[2]) : undefined;
+    const key = labelKey({ lotId: movement.lotId, locationId: movement.locationId, pallet });
+    if (seen.has(key)) continue;
+    seen.add(key);
+    db.labels.push({
+      id: `ETQ-${movement.id}`,
+      lotId: movement.lotId,
+      locationId: movement.locationId,
+      createdAt: movement.createdAt,
+      pallet,
+      palletCount,
+      units: movement.units,
+      weightPerUnit: movement.units > 0 ? round3(movement.weight / movement.units) : undefined,
+    });
+  }
+}
+
+function rememberLabel(db: Database, label: Omit<LabelRecord, "id">) {
+  if (!Array.isArray(db.labels)) db.labels = [];
+  const key = labelKey(label);
+  if (db.labels.some((item) => labelKey(item) === key)) return;
+  db.labels.push({ ...label, id: nextId(db, "ETQ") });
+}
+
+function lotRows(db: Database): LotRow[] {
+  const products = productMap(db);
+  const today = todayISO();
+  const rows: LotRow[] = [];
+  for (const lot of db.lots) {
+    const product = products.get(lot.productId);
+    if (!product) continue;
+    const live = db.stocks.filter((stock) => stock.lotId === lot.id && stock.units > 0);
+    const locations = live.map((stock) => ({
+      stockId: stock.id,
+      locationId: stock.locationId,
+      units: stock.units,
+      temporary: stock.temporary,
+      pallet: stock.pallet ?? null,
+      weightPerUnit: kgPerUnit(stock, lot),
+    }));
+    const unitsAvailable = locations.reduce((sum, location) => sum + location.units, 0);
+    const weightAvailable = round3(live.reduce((sum, stock) => sum + stock.units * kgPerUnit(stock, lot), 0));
+    rows.push({
+      id: lot.id,
+      productId: product.id,
+      productCode: product.code,
+      productName: product.name,
+      unit: product.unit,
+      unitsReceived: lot.unitsReceived,
+      unitsAvailable,
+      weightPerUnit: lot.weightPerUnit,
+      weightAvailable,
+      receivedAt: lot.receivedAt,
+      expiresAt: lot.expiresAt,
+      status: lotStatus(unitsAvailable, lot.expiresAt, today),
+      locations,
+    });
+  }
+  return rows.sort((a, b) => a.expiresAt.localeCompare(b.expiresAt) || a.id.localeCompare(b.id));
+}
+
+function fefoForProduct(db: Database, productId: string): FefoRow[] {
+  const today = todayISO();
+  const inputs = [];
+  for (const stock of db.stocks) {
+    if (stock.units <= 0) continue;
+    const lot = db.lots.find((item) => item.id === stock.lotId);
+    if (!lot || lot.productId !== productId) continue;
+    inputs.push({
+      stockId: stock.id,
+      lotId: lot.id,
+      locationId: stock.locationId,
+      units: stock.units,
+      weightPerUnit: kgPerUnit(stock, lot),
+      expiresAt: lot.expiresAt,
+      receivedAt: lot.receivedAt,
+      temporary: stock.temporary,
+    });
+  }
+  return rankFefo(inputs, today).map((row) => ({
+    stockId: row.stockId,
+    lotId: row.lotId,
+    locationId: row.locationId,
+    units: row.units,
+    weight: row.weight,
+    expiresAt: row.expiresAt,
+    temporary: row.temporary,
+    expired: row.expired,
+    priority: row.priority,
+    status: lotStatus(row.units, row.expiresAt, today),
+  }));
+}
+
+function rackSummaries(occupied: Set<string>, blocked: Set<string>): RackSummary[] {
+  return Array.from({ length: RACK_COUNT }, (_, index) => {
+    const rack = index + 1;
+    return { rack, ...capacityForRack(rack, occupied, blocked) };
+  });
+}
+
+function movementRows(db: Database, limit?: number): MovementRow[] {
+  const products = productMap(db);
+  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
+  const rows = [...db.movements].sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+  const sliced = limit ? rows.slice(0, limit) : rows;
+  return sliced.map((movement) => {
+    const lot = movement.lotId ? lots.get(movement.lotId) : undefined;
+    const product = lot ? products.get(lot.productId) : undefined;
+    return { ...movement, productCode: product?.code ?? null };
+  });
+}
+
+export function getDashboard() {
+  const db = load();
+  const occupied = occupiedSet(db);
+  const blocked = blockedSet(db);
+  const rows = lotRows(db);
+  const products = productMap(db);
+  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
+  const pasillo: PasilloItem[] = db.stocks
+    .filter((stock) => stock.units > 0 && stock.locationId === PASILLO)
+    .map((stock) => {
+      const lot = lots.get(stock.lotId);
+      const product = lot ? products.get(lot.productId) : undefined;
+      return {
+        stockId: stock.id,
+        lotId: stock.lotId,
+        productCode: product?.code ?? "",
+        productName: product?.name ?? "Producto",
+        unit: product?.unit ?? "unidad",
+        units: stock.units,
+        weight: lot ? round3(stock.units * kgPerUnit(stock, lot)) : 0,
+        expiresAt: lot?.expiresAt ?? "",
+      };
+    });
+  return {
+    capacity: capacityFromSets(occupied, blocked),
+    racks: rackSummaries(occupied, blocked),
+    pasillo,
+    alerts: {
+      expired: rows.filter((row) => row.status === "vencido").length,
+      soon: rows.filter((row) => row.status === "por-vencer").length,
+      pasillo: pasillo.length,
+    },
+    watch: rows.filter((row) => row.unitsAvailable > 0 && (row.status === "vencido" || row.status === "por-vencer")).slice(0, 6),
+    movements: movementRows(db, 8),
+  };
+}
+
+export function getReceptionContext() {
+  const db = load();
+  const occupied = occupiedSet(db);
+  const blocked = blockedSet(db);
+  return {
+    products: [...db.products].sort((a, b) => a.code.localeCompare(b.code)),
+    suggestion: firstFree(occupied, blocked),
+    capacity: capacityFromSets(occupied, blocked),
+    pasillo: db.stocks.filter((stock) => stock.locationId === PASILLO && stock.units > 0).length,
+    today: todayISO(),
+  };
+}
+
+export function getLots(query: string) {
+  const q = query.trim().toLowerCase();
+  return lotRows(load()).filter((row) => {
+    if (!q) return true;
+    const blob = [row.id, row.productCode, row.productName, ...row.locations.map((location) => location.locationId)]
+      .join(" ")
+      .toLowerCase();
+    return blob.includes(q);
+  });
+}
+
+export function getLotDetail(id: string): LotDetail | null {
+  const db = load();
+  const lot = db.lots.find((item) => item.id === id);
+  if (!lot) return null;
+  const product = db.products.find((item) => item.id === lot.productId);
+  if (!product) return null;
+  const today = todayISO();
+  const stocks = db.stocks
+    .filter((stock) => stock.lotId === lot.id && stock.units > 0)
+    .map((stock) => ({
+      stockId: stock.id,
+      locationId: stock.locationId,
+      units: stock.units,
+      temporary: stock.temporary,
+      pallet: stock.pallet ?? null,
+      weightPerUnit: kgPerUnit(stock, lot),
+      weight: round3(stock.units * kgPerUnit(stock, lot)),
+    }))
+    .sort((a, b) => (a.pallet ?? 0) - (b.pallet ?? 0) || a.locationId.localeCompare(b.locationId));
+  const unitsAvailable = stocks.reduce((sum, stock) => sum + stock.units, 0);
+  const weightAvailable = round3(stocks.reduce((sum, stock) => sum + stock.weight, 0));
+  const ranked = fefoForProduct(db, product.id).filter((row) => !row.expired);
+  return {
+    lot,
+    product,
+    status: lotStatus(unitsAvailable, lot.expiresAt, today),
+    unitsAvailable,
+    weightAvailable,
+    stocks,
+    movements: db.movements.filter((movement) => movement.lotId === lot.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
+    fefoPriority: ranked.find((row) => row.lotId === lot.id)?.priority ?? null,
+    suggestion: firstFree(occupiedSet(db), blockedSet(db)),
+  };
+}
+
+export function getDispatch(productId: string | null) {
+  const db = load();
+  const products = [...db.products].sort((a, b) => a.code.localeCompare(b.code));
+  const product = products.find((item) => item.id === productId) ?? null;
+  return { products, product, rows: product ? fefoForProduct(db, product.id) : [] };
+}
+
+export function getLabels() {
+  const db = load();
+  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
+  const products = productMap(db);
+  return [...db.labels]
+    .map((label) => {
+      const lot = lots.get(label.lotId);
+      const product = lot ? products.get(lot.productId) : undefined;
+      if (!lot || !product) return null;
+      const units = label.units ?? lot.unitsReceived;
+      const weightPerUnit = label.weightPerUnit ?? lot.weightPerUnit;
+      return {
+        id: label.id,
+        lotId: lot.id,
+        locationId: label.locationId,
+        createdAt: label.createdAt,
+        productCode: product.code,
+        productName: product.name,
+        unit: product.unit,
+        units,
+        weightPerUnit,
+        weight: round3(units * weightPerUnit),
+        pallet: label.pallet ?? null,
+        palletCount: label.palletCount ?? lot.palletCount ?? null,
+        receivedAt: lot.receivedAt,
+        expiresAt: lot.expiresAt,
+        documentRef: lot.documentRef,
+      };
+    })
+    .filter((label) => label != null)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.lotId.localeCompare(b.lotId) || (a.pallet ?? 0) - (b.pallet ?? 0));
+}
+
+export function getHistory(type: "entrada" | "salida") {
+  const db = load();
+  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
+  const products = productMap(db);
+  return db.movements
+    .filter((movement) => movement.type === type && movement.lotId)
+    .map((movement) => {
+      const lot = movement.lotId ? lots.get(movement.lotId) : undefined;
+      const product = lot ? products.get(lot.productId) : undefined;
+      return {
+        id: movement.id,
+        createdAt: movement.createdAt,
+        lotId: movement.lotId ?? "",
+        productCode: product?.code ?? "",
+        productName: product?.name ?? "",
+        unit: product?.unit ?? "",
+        locationId: movement.locationId,
+        units: movement.units,
+        weight: movement.weight,
+        note: movement.note,
+        documentRef: lot?.documentRef ?? "",
+      };
+    })
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+}
+
+export function getExpirations() {
+  const rows = lotRows(load()).filter((row) => row.unitsAvailable > 0);
+  return {
+    expired: rows.filter((row) => row.status === "vencido"),
+    soon: rows.filter((row) => row.status === "por-vencer"),
+    later: rows.filter((row) => row.status === "vigente"),
+  };
+}
+
+export function getProductCatalog() {
+  const db = load();
+  return [...db.products]
+    .sort((a, b) => a.code.localeCompare(b.code))
+    .map((product) => ({
+      ...product,
+      lots: db.lots.filter((lot) => lot.productId === product.id).length,
+    }));
+}
+
+export function getMap(rack: number) {
+  const db = load();
+  const safeRack = rack >= 1 && rack <= RACK_COUNT ? rack : 1;
+  const occupied = occupiedSet(db);
+  const blocked = blockedSet(db);
+  const reasons = new Map(db.blocks.map((block) => [block.locationId, block.reason]));
+  const stockByLocation = new Map(db.stocks.filter((stock) => stock.units > 0).map((stock) => [stock.locationId, stock]));
+  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
+  const products = productMap(db);
+  const today = todayISO();
+  const levelNames: Record<Level, string> = {
+    A: "Nivel A · piso",
+    B: "Nivel B",
+    C: "Nivel C",
+    D: "Nivel D",
+  };
+  const levels = LEVELS.map((level) => ({
+    level,
+    name: levelNames[level],
+    cells: Array.from({ length: DEPTH_COUNT }, (_, index): MapCell => {
+      const depth = index + 1;
+      const id = locationId(safeRack, level, depth);
+      const stock = stockByLocation.get(id);
+      const lot = stock ? lots.get(stock.lotId) : undefined;
+      const product = lot ? products.get(lot.productId) : undefined;
+      if (stock && lot && product) {
+        return {
+          id,
+          level,
+          depth,
+          state: "ocupado",
+          lotId: lot.id,
+          productCode: product.code,
+          units: stock.units,
+          status: lotStatus(stock.units, lot.expiresAt, today),
+          reason: null,
+        };
+      }
+      const reason = reasons.get(id);
+      if (reason) {
+        return { id, level, depth, state: "bloqueado", lotId: null, productCode: null, units: null, status: null, reason };
+      }
+      return { id, level, depth, state: "libre", lotId: null, productCode: null, units: null, status: null, reason: null };
+    }),
+  }));
+  return {
+    rack: safeRack,
+    levels,
+    capacity: capacityFromSets(occupied, blocked),
+    rackCapacity: capacityForRack(safeRack, occupied, blocked),
+    racks: rackSummaries(occupied, blocked),
+    suggestion: firstFree(occupied, blocked),
+    slotCount: RACK_SLOTS,
+  };
+}
+
+export function createProduct(input: { code: string; name: string; unit: string }) {
+  return update((db) => {
+    const code = input.code.trim().toUpperCase();
+    const name = input.name.trim();
+    const unit = input.unit.trim();
+    if (!/^[A-Z0-9-]{2,20}$/.test(code)) fail("El código usa letras, números y guiones, de 2 a 20 caracteres.");
+    if (name.length < 2 || name.length > 80) fail("Indica el nombre del producto.");
+    if (unit.length < 1 || unit.length > 20) fail("Indica la unidad, por ejemplo saco, caja o paquete.");
+    if (db.products.some((product) => product.code === code)) fail("Ya existe un producto con ese código.");
+    const product: Product = { id: nextId(db, "PRD"), code, name, unit };
+    db.products.push(product);
+    return product;
+  });
+}
+
+function assignPallets(occupied: Set<string>, blocked: Set<string>, count: number, requestedId: string | null) {
+  const slots: { locationId: string; temporary: boolean }[] = [];
+  if (requestedId === PASILLO) {
+    if (firstFree(occupied, blocked)) fail("Todavía hay ubicaciones libres. El pasillo se usa cuando los racks llegan al máximo.");
+    for (let index = 0; index < count; index += 1) slots.push({ locationId: PASILLO, temporary: true });
+    return slots;
+  }
+  if (requestedId) {
+    if (!parseLocation(requestedId)) fail("Esa ubicación no existe en el mapa.");
+    if (occupied.has(requestedId)) fail(`La ubicación ${requestedId} ya tiene un lote.`);
+    if (blocked.has(requestedId)) fail(`La ubicación ${requestedId} está bloqueada.`);
+    slots.push({ locationId: requestedId, temporary: false });
+    occupied.add(requestedId);
+  }
+  while (slots.length < count) {
+    const next = firstFree(occupied, blocked);
+    if (!next) {
+      slots.push({ locationId: PASILLO, temporary: true });
+      continue;
+    }
+    slots.push({ locationId: next, temporary: false });
+    occupied.add(next);
+  }
+  return slots;
+}
+
+export function receive(input: ReceiveInput) {
+  return update((db) => {
+    const product = db.products.find((item) => item.id === input.productId);
+    if (!product) fail("Elige un producto del catálogo.");
+    if (!(input.totalKg > 0) || input.totalKg > 100000000) fail("Los kilos totales tienen que ser mayores que cero.");
+    const plan = planReception({
+      palletCount: input.palletCount,
+      unitsPerPallet: input.unitsPerPallet,
+      weightPerUnit: input.weightPerUnit,
+      exceptions: input.exceptions ?? [],
+    });
+    if (!plan.ok) fail(plan.error);
+    if (!sameWeight(plan.totalKg, input.totalKg)) fail(weightGapMessage(plan.totalKg, input.totalKg));
+    if (!isISODate(input.receivedAt) || !isISODate(input.expiresAt)) fail("Revisa las fechas de recepción y vencimiento.");
+    const today = todayISO();
+    if (input.receivedAt > today) fail("La fecha de recepción no puede ser futura.");
+    if (input.expiresAt < input.receivedAt) fail("El vencimiento es anterior a la recepción.");
+    const documentRef = input.documentRef.trim();
+    if (documentRef.length > 80) fail("El documento es demasiado largo.");
+    if (input.mode !== "auto" && input.mode !== "manual" && input.mode !== "pasillo") fail("No se indicó cómo ubicar el lote.");
+
+    const occupied = new Set(occupiedSet(db));
+    const blocked = blockedSet(db);
+    let requestedId: string | null = null;
+    if (input.mode === "pasillo") requestedId = PASILLO;
+    if (input.mode === "manual") {
+      if (!input.level || input.rack == null || input.depth == null) fail("Completa rack, nivel y profundidad.");
+      requestedId = locationId(input.rack, input.level, input.depth);
+    }
+    const slots = assignPallets(occupied, blocked, plan.pallets.length, requestedId);
+    const lotId = nextLotId(db, input.receivedAt);
+    const now = new Date().toISOString();
+    const palletCount = plan.pallets.length;
+    db.lots.push({
+      id: lotId,
+      productId: product.id,
+      unitsReceived: plan.totalUnits,
+      weightPerUnit: input.weightPerUnit,
+      palletCount,
+      receivedAt: input.receivedAt,
+      expiresAt: input.expiresAt,
+      documentRef,
+      createdAt: now,
+    });
+    plan.pallets.forEach((pallet, index) => {
+      const slot = slots[index];
+      const number = index + 1;
+      db.stocks.push({
+        id: nextId(db, "ST"),
+        lotId,
+        locationId: slot.locationId,
+        units: pallet.units,
+        temporary: slot.temporary,
+        pallet: number,
+        weightPerUnit: pallet.weightPerUnit,
+      });
+      pushMovement(db, {
+        type: "entrada",
+        lotId,
+        locationId: slot.locationId,
+        units: pallet.units,
+        weight: pallet.weight,
+        note: `Paleta ${number}/${palletCount}`,
+        createdAt: now,
+      });
+      rememberLabel(db, {
+        lotId,
+        locationId: slot.locationId,
+        createdAt: now,
+        pallet: number,
+        palletCount,
+        units: pallet.units,
+        weightPerUnit: pallet.weightPerUnit,
+      });
+    });
+    return { lotId, locationId: slots[0].locationId, temporary: slots[0].temporary, pallets: palletCount };
+  });
+}
+
+function resolveQrStock(db: Database, qr: string) {
+  let parsed: { lotId: string; locationId: string | null; pallet: number | null };
+  try {
+    parsed = parseLotQr(qr);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : "El QR no se pudo leer.");
+  }
+  const matches = db.stocks.filter((item) => item.units > 0 && item.lotId.toUpperCase() === parsed.lotId);
+  if (parsed.pallet != null) {
+    const byPallet = matches.filter((item) => item.pallet === parsed.pallet);
+    const stock = parsed.locationId
+      ? byPallet.find((item) => item.locationId.toUpperCase() === parsed.locationId)
+      : byPallet.length === 1
+        ? byPallet[0]
+        : undefined;
+    if (!stock) {
+      if (!parsed.locationId && byPallet.length > 1) fail("Hay varias paletas con ese número. Usa la etiqueta con la ubicación.");
+      fail(
+        parsed.locationId
+          ? `No hay saldo de la paleta ${parsed.pallet} de ${parsed.lotId} en ${parsed.locationId}.`
+          : `No hay saldo de la paleta ${parsed.pallet} de ${parsed.lotId}.`,
+      );
+    }
+    return stock;
+  }
+  const located = parsed.locationId ? matches.filter((item) => item.locationId.toUpperCase() === parsed.locationId) : matches;
+  if (located.length === 1) return located[0];
+  if (located.length === 0) {
+    fail(parsed.locationId ? `No hay saldo de ${parsed.lotId} en ${parsed.locationId}.` : "Ese lote no tiene saldo para despachar.");
+  }
+  fail("Hay varias paletas de este lote. Escanea la etiqueta de la paleta.");
+}
+
+function applyDispatch(db: Database, stock: Stock, units: number) {
+  const lot = db.lots.find((item) => item.id === stock.lotId);
+  if (!lot) fail("No se encontró el lote.");
+  const product = db.products.find((item) => item.id === lot.productId);
+  if (lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
+  if (!Number.isInteger(units) || units <= 0) fail("Indica cuántas unidades salen.");
+  if (units > stock.units) fail("La cantidad supera el saldo en esa ubicación.");
+  const location = stock.locationId;
+  stock.units -= units;
+  const freed = stock.units === 0;
+  if (freed) db.stocks = db.stocks.filter((item) => item.id !== stock.id);
+  pushMovement(db, {
+    type: "salida",
+    lotId: lot.id,
+    locationId: location,
+    units,
+    weight: round3(units * kgPerUnit(stock, lot)),
+    note: freed ? "Salida confirmada. Ubicación liberada." : "Salida confirmada",
+    createdAt: new Date().toISOString(),
+  });
+  return { lotId: lot.id, locationId: location, freed, productId: product?.id ?? lot.productId };
+}
+
+export function previewQrDispatch(qr: string) {
+  const db = load();
+  const stock = resolveQrStock(db, qr);
+  const lot = db.lots.find((item) => item.id === stock.lotId);
+  if (!lot) fail("No se encontró el lote.");
+  const product = db.products.find((item) => item.id === lot.productId);
+  if (!product) fail("No se encontró la materia prima.");
+  const ranked = fefoForProduct(db, product.id).find((row) => row.stockId === stock.id);
+  return {
+    qr: qr.trim().toUpperCase(),
+    lotId: lot.id,
+    locationId: stock.locationId,
+    productId: product.id,
+    productCode: product.code,
+    productName: product.name,
+    unit: product.unit,
+    units: stock.units,
+    weight: round3(stock.units * kgPerUnit(stock, lot)),
+    expiresAt: lot.expiresAt,
+    expired: lot.expiresAt < todayISO(),
+    priority: ranked?.priority ?? null,
+  };
+}
+
+export function dispatchStock(input: { stockId: string; units: number; qr: string }) {
+  return update((db) => {
+    const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
+    if (!stock) fail("Ese saldo ya no está disponible.");
+    const lot = db.lots.find((item) => item.id === stock.lotId);
+    if (!lot) fail("No se encontró el lote.");
+    const parsed = (() => {
+      try {
+        return parseLotQr(input.qr);
+      } catch (error) {
+        fail(error instanceof Error ? error.message : "El QR no se pudo leer.");
+      }
+    })();
+    if (parsed.lotId !== lot.id.toUpperCase()) fail("El código escaneado no corresponde a este lote.");
+    if (parsed.locationId && parsed.locationId !== stock.locationId.toUpperCase()) fail("El QR corresponde a otra ubicación.");
+    if (parsed.pallet != null && stock.pallet != null && parsed.pallet !== stock.pallet) fail("El QR corresponde a otra paleta.");
+    return applyDispatch(db, stock, input.units);
+  });
+}
+
+export function dispatchByQr(input: { qr: string; units: number | null }) {
+  return update((db) => {
+    const stock = resolveQrStock(db, input.qr);
+    return applyDispatch(db, stock, input.units ?? stock.units);
+  });
+}
+
+export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack: number | null; level: Level | null; depth: number | null }) {
+  return update((db) => {
+    const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
+    if (!stock) fail("Ese saldo ya no está disponible.");
+    if (stock.locationId !== PASILLO) fail("Solo se reubican lotes que están en el pasillo.");
+    const occupied = occupiedSet(db);
+    const blocked = blockedSet(db);
+    let target: string | null;
+    if (input.mode === "auto") {
+      target = firstFree(occupied, blocked);
+    } else {
+      if (!input.level || input.rack == null || input.depth == null) fail("Completa rack, nivel y profundidad.");
+      target = locationId(input.rack, input.level, input.depth);
+      if (!parseLocation(target)) fail("Esa ubicación no existe en el mapa.");
+      if (occupied.has(target)) fail(`La ubicación ${target} ya tiene un lote.`);
+      if (blocked.has(target)) fail(`La ubicación ${target} está bloqueada.`);
+    }
+    if (!target) fail("Los racks siguen al máximo. El lote permanece en el pasillo.");
+    const from = stock.locationId;
+    const lot = db.lots.find((item) => item.id === stock.lotId);
+    if (!lot) fail("No se encontró el lote.");
+    stock.locationId = target;
+    stock.temporary = false;
+    pushMovement(db, {
+      type: "reubicacion",
+      lotId: lot.id,
+      locationId: target,
+      units: stock.units,
+      weight: round3(stock.units * kgPerUnit(stock, lot)),
+      note: `${from} → ${target}`,
+      createdAt: new Date().toISOString(),
+    });
+    return { lotId: lot.id, locationId: target };
+  });
+}
+
+export function blockSlots(ids: string[], reason: string) {
+  return update((db) => {
+    if (!Array.isArray(ids) || ids.length === 0) fail("Selecciona al menos una ubicación.");
+    const clean = [...new Set(ids)];
+    const why = reason.trim();
+    if (why.length < 3) fail("Indica el motivo del bloqueo.");
+    if (why.length > 140) fail("El motivo es demasiado largo.");
+    const occupied = occupiedSet(db);
+    for (const id of clean) {
+      if (!parseLocation(id)) fail("Hay una ubicación que no existe en el mapa.");
+      if (occupied.has(id)) fail(`La ubicación ${id} tiene un lote. Retíralo antes de bloquearla.`);
+      if (db.blocks.some((block) => block.locationId === id)) fail(`La ubicación ${id} ya está bloqueada.`);
+    }
+    const createdAt = new Date().toISOString();
+    for (const id of clean) db.blocks.push({ locationId: id, reason: why, createdAt });
+    pushMovement(db, {
+      type: "bloqueo",
+      lotId: null,
+      locationId: clean[0],
+      units: clean.length,
+      weight: 0,
+      note: why,
+      createdAt,
+    });
+    return { count: clean.length };
+  });
+}
+
+export function unblockSlots(ids: string[]) {
+  return update((db) => {
+    if (!Array.isArray(ids) || ids.length === 0) fail("Selecciona al menos una ubicación bloqueada.");
+    const selected = new Set(ids);
+    const before = db.blocks.length;
+    db.blocks = db.blocks.filter((block) => !selected.has(block.locationId));
+    const count = before - db.blocks.length;
+    if (count === 0) fail("Esas ubicaciones no están bloqueadas.");
+    pushMovement(db, {
+      type: "desbloqueo",
+      lotId: null,
+      locationId: ids[0],
+      units: count,
+      weight: 0,
+      note: "Ubicaciones habilitadas",
+      createdAt: new Date().toISOString(),
+    });
+    return { count };
+  });
+}
+
+function seed(): Database {
+  const db = emptyDb();
+  const today = todayISO();
+  const addProduct = (code: string, name: string, unit: string) => {
+    const product: Product = { id: nextId(db, "PRD"), code, name, unit };
+    db.products.push(product);
+    return product;
+  };
+  const harina = addProduct("MP-0042", "Harina de trigo", "saco");
+  const sal = addProduct("MP-0108", "Sal refinada", "saco");
+  const tripa = addProduct("MP-0215", "Tripa natural", "paquete");
+  const aceite = addProduct("MP-0088", "Aceite vegetal", "bidón");
+  const condimento = addProduct("MP-0150", "Condimento para embutido", "caja");
+
+  const addLot = (opts: {
+    product: Product;
+    units: number;
+    weight: number;
+    receivedDaysAgo: number;
+    expiresIn: number;
+    locationId: string;
+    documentRef: string;
+  }) => {
+    const receivedAt = daysAgoDate(today, opts.receivedDaysAgo);
+    const expiresAt = daysAgoDate(today, -opts.expiresIn);
+    const createdAt = daysAgoISO(opts.receivedDaysAgo);
+    const lotId = nextLotId(db, receivedAt);
+    db.lots.push({
+      id: lotId,
+      productId: opts.product.id,
+      unitsReceived: opts.units,
+      weightPerUnit: opts.weight,
+      receivedAt,
+      expiresAt,
+      documentRef: opts.documentRef,
+      createdAt,
+    });
+    db.stocks.push({
+      id: nextId(db, "ST"),
+      lotId,
+      locationId: opts.locationId,
+      units: opts.units,
+      temporary: opts.locationId === PASILLO,
+    });
+    pushMovement(db, {
+      type: "entrada",
+      lotId,
+      locationId: opts.locationId,
+      units: opts.units,
+      weight: round3(opts.units * opts.weight),
+      note: `Documento ${opts.documentRef}`,
+      createdAt,
+    });
+  };
+
+  addLot({ product: harina, units: 20, weight: 25, receivedDaysAgo: 3, expiresIn: 6, locationId: "03B01", documentRef: "FAC-10421" });
+  addLot({ product: harina, units: 12, weight: 25, receivedDaysAgo: 20, expiresIn: 45, locationId: "08A12", documentRef: "FAC-10302" });
+  addLot({ product: harina, units: 10, weight: 25, receivedDaysAgo: 1, expiresIn: 75, locationId: "02A01", documentRef: "GR-2219" });
+  addLot({ product: sal, units: 40, weight: 25, receivedDaysAgo: 12, expiresIn: 200, locationId: "01A05", documentRef: "OC-552" });
+  addLot({ product: tripa, units: 15, weight: 1, receivedDaysAgo: 40, expiresIn: -4, locationId: "05D04", documentRef: "GR-1988" });
+  addLot({ product: aceite, units: 8, weight: 20, receivedDaysAgo: 15, expiresIn: 90, locationId: "14C08", documentRef: "FAC-10610" });
+  addLot({ product: condimento, units: 6, weight: 10, receivedDaysAgo: 8, expiresIn: 12, locationId: PASILLO, documentRef: "OC-610" });
+
+  const blockRange = (rack: number, level: Level, from: number, to: number, reason: string) => {
+    const createdAt = daysAgoISO(2);
+    for (let depth = from; depth <= to; depth += 1) {
+      db.blocks.push({ locationId: locationId(rack, level, depth), reason, createdAt });
+    }
+    pushMovement(db, {
+      type: "bloqueo",
+      lotId: null,
+      locationId: locationId(rack, level, from),
+      units: to - from + 1,
+      weight: 0,
+      note: reason,
+      createdAt,
+    });
+  };
+  blockRange(9, "C", 1, 18, "Seguridad: rack en inspección");
+  blockRange(12, "A", 40, 42, "Seguridad: piso húmedo");
+  blockRange(16, "D", 37, 42, "Seguridad: zona de mantenimiento");
+  ensureLabels(db);
+  return db;
+}
+
+function daysAgoDate(today: string, daysAgo: number) {
+  const [year, month, day] = today.split("-").map(Number);
+  const date = new Date(year, month - 1, day);
+  date.setDate(date.getDate() - daysAgo);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+}

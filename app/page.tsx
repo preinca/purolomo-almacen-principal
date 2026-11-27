@@ -1,0 +1,122 @@
+import Link from "next/link";
+import { CapacityPanel } from "@/components/capacity-panel";
+import { PageHeader } from "@/components/page-header";
+import { RackOverview } from "@/components/rack-overview";
+import { StatusPill } from "@/components/status-pill";
+import { expiryPhrase, formatDate, formatInt, formatKg, formatLocation, formatWhen, movementLabel } from "@/lib/format";
+import { getDashboard } from "@/lib/store";
+
+export default function HomePage() {
+  const data = getDashboard();
+  return (
+    <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-6">
+      <PageHeader
+        title="Resumen del almacén"
+        lede="Capacidad de los racks, lotes por vencer y materia prima esperando en el pasillo."
+      />
+      <div className="grid gap-3 sm:grid-cols-3">
+        <Alert href="/vencimientos" value={data.alerts.expired} label="Lotes vencidos" />
+        <Alert href="/vencimientos" value={data.alerts.soon} label="Por vencer en 30 días" />
+        <Alert href="/inventario?q=PASILLO" value={data.alerts.pasillo} label="Lotes en pasillo" />
+      </div>
+      <CapacityPanel
+        title="Capacidad del almacén"
+        capacity={data.capacity}
+        note="El pasillo es un área temporal, aparte de estas ubicaciones de rack."
+      />
+      <section className="panel">
+        <div className="mb-4 flex items-baseline justify-between gap-3">
+          <h2 className="text-lg font-semibold">Mapa de racks</h2>
+          <Link href="/mapa" className="text-sm font-semibold text-copper hover:underline">
+            Abrir mapa
+          </Link>
+        </div>
+        <RackOverview racks={data.racks} />
+        <p className="mt-3 text-xs text-stone-500">El rack 01 está a la derecha y la numeración aumenta hacia la izquierda. El centro está en pares. Cada barra muestra libre, ocupado y bloqueado.</p>
+      </section>
+      <section className="panel">
+        <h2 className="text-lg font-semibold">Pasillo temporal</h2>
+        {data.pasillo.length === 0 ? (
+          <p className="mt-2 text-sm text-stone-700">No hay materia prima en el pasillo.</p>
+        ) : (
+          <ul className="mt-3 divide-y divide-line">
+            {data.pasillo.map((item) => (
+              <li key={item.stockId} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
+                <div>
+                  <Link href={`/inventario/${item.lotId}`} className="font-mono font-semibold text-copper hover:underline">
+                    {item.lotId}
+                  </Link>
+                  <p>
+                    {item.productCode} · {item.productName}
+                  </p>
+                  <p className="text-stone-600">
+                    {formatInt(item.units)} {item.unit} · {formatKg(item.weight)} · {expiryPhrase(item.expiresAt)}
+                  </p>
+                </div>
+                <Link href={`/inventario/${item.lotId}`} className="btn-quiet">
+                  Reubicar
+                </Link>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <section className="panel">
+          <h2 className="text-lg font-semibold">Atención de vencimientos</h2>
+          {data.watch.length === 0 ? (
+            <p className="mt-2 text-sm text-stone-700">No hay lotes vencidos ni por vencer.</p>
+          ) : (
+            <ul className="mt-3 divide-y divide-line">
+              {data.watch.map((row) => (
+                <li key={row.id} className="flex items-start justify-between gap-3 py-3 text-sm">
+                  <div>
+                    <Link href={`/inventario/${row.id}`} className="font-mono font-semibold text-copper hover:underline">
+                      {row.id}
+                    </Link>
+                    <p>
+                      {row.productName} · {formatDate(row.expiresAt)} · {expiryPhrase(row.expiresAt)}
+                    </p>
+                    <p className="text-stone-600">{row.locations.map((location) => formatLocation(location.locationId)).join(", ")}</p>
+                  </div>
+                  <StatusPill status={row.status} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+        <section className="panel">
+          <h2 className="text-lg font-semibold">Últimos movimientos</h2>
+          <ul className="mt-3 divide-y divide-line">
+            {data.movements.map((movement) => (
+              <li key={movement.id} className="py-3 text-sm">
+                <p className="font-medium">
+                  {movementLabel(movement.type)}
+                  {movement.productCode ? ` · ${movement.productCode}` : ""}
+                  {movement.lotId ? ` · ${movement.lotId}` : ""}
+                </p>
+                <p className="text-stone-600">
+                  {formatLocation(movement.locationId)}
+                  {movement.units > 0 && movement.type !== "bloqueo" && movement.type !== "desbloqueo" ? ` · ${formatInt(movement.units)} · ${formatKg(movement.weight)}` : ""}
+                </p>
+                <p className="text-xs text-stone-500">
+                  {formatWhen(movement.createdAt)}
+                  {movement.note ? ` · ${movement.note}` : ""}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+function Alert({ href, value, label }: { href: string; value: number; label: string }) {
+  return (
+    <Link href={href} className="panel block hover:border-copper">
+      <p className="text-3xl font-semibold tabular-nums">{formatInt(value)}</p>
+      <p className="mt-1 text-sm text-stone-700">{label}</p>
+    </Link>
+  );
+}

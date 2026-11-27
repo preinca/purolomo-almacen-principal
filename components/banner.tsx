@@ -1,0 +1,24 @@
+const messages: Record<string, string> = {
+  entrada: "Entrada registrada. Las etiquetas de las paletas están listas para imprimir juntas.",
+  salida: "Salida registrada. Queda saldo en la misma ubicación.",
+  "salida-libre": "Salida registrada. La ubicación del QR quedó libre.",
+  reubicacion: "El lote quedó en un rack. Reimprime la etiqueta para que el QR lleve la ubicación nueva.",
+  producto: "Producto agregado al catálogo.",
+};
+
+export function Banner({ code, error }: { code?: string; error?: string }) {
+  if (error) {
+    return (
+      <p role="alert" className="mb-4 rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+        {error}
+      </p>
+    );
+  }
+  const message = code ? messages[code] : undefined;
+  if (!message) return null;
+  return (
+    <p role="status" className="mb-4 rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
+      {message}
+    </p>
+  );
+}

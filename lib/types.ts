@@ -1,0 +1,172 @@
+export type Level = "A" | "B" | "C" | "D";
+
+export type LotStatus = "vigente" | "por-vencer" | "vencido" | "agotado";
+
+export type Product = {
+  id: string;
+  code: string;
+  name: string;
+  unit: string;
+};
+
+export type Lot = {
+  id: string;
+  productId: string;
+  unitsReceived: number;
+  weightPerUnit: number;
+  palletCount?: number;
+  receivedAt: string;
+  expiresAt: string;
+  documentRef: string;
+  createdAt: string;
+};
+
+export type Stock = {
+  id: string;
+  lotId: string;
+  locationId: string;
+  units: number;
+  temporary: boolean;
+  pallet?: number;
+  weightPerUnit?: number;
+};
+
+export type MovementType = "entrada" | "salida" | "reubicacion" | "bloqueo" | "desbloqueo";
+
+export type Movement = {
+  id: string;
+  type: MovementType;
+  lotId: string | null;
+  locationId: string;
+  units: number;
+  weight: number;
+  note: string;
+  createdAt: string;
+};
+
+export type Block = {
+  locationId: string;
+  reason: string;
+  createdAt: string;
+};
+
+export type LabelRecord = {
+  id: string;
+  lotId: string;
+  locationId: string;
+  createdAt: string;
+  pallet?: number;
+  palletCount?: number;
+  units?: number;
+  weightPerUnit?: number;
+};
+
+export type Database = {
+  products: Product[];
+  lots: Lot[];
+  stocks: Stock[];
+  movements: Movement[];
+  blocks: Block[];
+  labels: LabelRecord[];
+  seq: number;
+};
+
+export type Capacity = {
+  max: number;
+  occupied: number;
+  free: number;
+  blocked: number;
+  occupiedPct: number;
+  freePct: number;
+  blockedPct: number;
+};
+
+export type RackSummary = Capacity & { rack: number };
+
+export type LotLocation = {
+  stockId: string;
+  locationId: string;
+  units: number;
+  temporary: boolean;
+  pallet: number | null;
+  weightPerUnit: number;
+};
+
+export type LotRow = {
+  id: string;
+  productId: string;
+  productCode: string;
+  productName: string;
+  unit: string;
+  unitsReceived: number;
+  unitsAvailable: number;
+  weightPerUnit: number;
+  weightAvailable: number;
+  receivedAt: string;
+  expiresAt: string;
+  status: LotStatus;
+  locations: LotLocation[];
+};
+
+export type MapCell = {
+  id: string;
+  level: Level;
+  depth: number;
+  state: "libre" | "ocupado" | "bloqueado";
+  lotId: string | null;
+  productCode: string | null;
+  units: number | null;
+  status: LotStatus | null;
+  reason: string | null;
+};
+
+export type FefoInput = {
+  stockId: string;
+  lotId: string;
+  locationId: string;
+  units: number;
+  weightPerUnit: number;
+  expiresAt: string;
+  receivedAt: string;
+  temporary: boolean;
+};
+
+export type FefoRow = {
+  stockId: string;
+  lotId: string;
+  locationId: string;
+  units: number;
+  weight: number;
+  expiresAt: string;
+  temporary: boolean;
+  expired: boolean;
+  priority: number | null;
+  status: LotStatus;
+};
+
+export type MovementRow = Movement & { productCode: string | null };
+
+export type PasilloItem = {
+  stockId: string;
+  lotId: string;
+  productCode: string;
+  productName: string;
+  unit: string;
+  units: number;
+  weight: number;
+  expiresAt: string;
+};
+
+export type LotDetail = {
+  lot: Lot;
+  product: Product;
+  status: LotStatus;
+  unitsAvailable: number;
+  weightAvailable: number;
+  stocks: Array<LotLocation & { weight: number }>;
+  movements: Movement[];
+  fefoPriority: number | null;
+  suggestion: string | null;
+};
+
+export type LocationMode = "auto" | "manual" | "pasillo";

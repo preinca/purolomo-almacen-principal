@@ -1,0 +1,75 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+body {
+  background: #f4f6f8;
+  color: #1a1a1a;
+}
+
+:focus-visible {
+  outline: 2px solid #e30613;
+  outline-offset: 2px;
+}
+
+@layer components {
+  .field {
+    @apply mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-sm text-ink outline-none focus:border-copper;
+  }
+  .btn {
+    @apply inline-flex items-center justify-center rounded-lg bg-copper px-4 py-2 text-sm font-semibold text-white hover:bg-[#9f0a14] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-quiet {
+    @apply inline-flex items-center justify-center rounded-lg border border-line bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-[#f4f4f4] disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .btn-danger {
+    @apply inline-flex items-center justify-center rounded-lg bg-blocked px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50;
+  }
+  .panel {
+    @apply rounded-xl border border-line bg-card p-5 shadow-sm;
+  }
+  .sheet {
+    @apply w-full border-collapse text-sm;
+  }
+  .sheet th {
+    @apply bg-[#f4f4f4] px-3 py-2 text-left text-xs font-semibold uppercase tracking-wide text-[#5c5c5c];
+  }
+  .sheet td {
+    @apply px-3 py-2 align-top;
+  }
+  .sheet tbody tr {
+    @apply border-t border-line;
+  }
+  .cell-blocked {
+    background-color: #fde8ea;
+    background-image: repeating-linear-gradient(-45deg, transparent, transparent 3px, rgba(227, 6, 19, 0.45) 3px, rgba(227, 6, 19, 0.45) 4px);
+  }
+}
+
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .print-sheet,
+  .print-sheet * {
+    visibility: visible;
+  }
+  .print-sheet {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+    background: white;
+  }
+  .print-label {
+    break-inside: avoid;
+    page-break-inside: avoid;
+    width: 100%;
+    margin: 0 0 8mm;
+    border: 1px solid #111;
+    background: white;
+  }
+  .print-label .no-print {
+    display: none !important;
+  }
+}

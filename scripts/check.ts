@@ -1,0 +1,189 @@
+import assert from "node:assert/strict";
+import { mkdtempSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { addDays, todayISO } from "../lib/dates";
+import { lotQrPayload, parseLotQr } from "../lib/qr";
+import { MAX_CAPACITY, allLocationIds, rankFefo, resolveAssignment, round3 } from "../lib/warehouse";
+
+const today = todayISO();
+const ranked = rankFefo(
+  [
+    { stockId: "a", lotId: "L2", locationId: "08A12", units: 1, weightPerUnit: 1, expiresAt: addDays(today, 40), receivedAt: addDays(today, -10), temporary: false },
+    { stockId: "b", lotId: "L1", locationId: "03B01", units: 1, weightPerUnit: 1, expiresAt: addDays(today, 5), receivedAt: addDays(today, -2), temporary: false },
+    { stockId: "c", lotId: "L0", locationId: "05D04", units: 1, weightPerUnit: 1, expiresAt: addDays(today, -1), receivedAt: addDays(today, -20), temporary: false },
+  ],
+  today,
+);
+assert.equal(ranked[0].lotId, "L0");
+assert.equal(ranked[0].priority, null);
+assert.equal(ranked[1].lotId, "L1");
+assert.equal(ranked[1].priority, 1);
+assert.equal(ranked[2].priority, 2);
+assert.throws(() => resolveAssignment({ requestedId: "PASILLO", suggestedId: "01A01" }), /pasillo/i);
+assert.deepEqual(resolveAssignment({ requestedId: null, suggestedId: null }), { locationId: "PASILLO", temporary: true });
+assert.equal(MAX_CAPACITY, 2688);
+assert.equal(lotQrPayload("lt-1", "01a01", 3), "LT-1|01A01|03");
+assert.deepEqual(parseLotQr("LT-1|01A01|03"), { lotId: "LT-1", locationId: "01A01", pallet: 3 });
+assert.equal(parseLotQr("LT-1|01A01").pallet, null);
+
+async function main() {
+  const dir = mkdtempSync(path.join(os.tmpdir(), "almacen-"));
+  process.env.ALMACEN_DATA_PATH = path.join(dir, "vacio.json");
+  process.env.ALMACEN_EMPTY = "1";
+  const store = await import("../lib/store");
+  const product = await store.createProduct({ code: "MP-1", name: "Prueba", unit: "saco" });
+  const reception = (
+    units: number,
+    weightPerUnit: number,
+    extra: {
+      mode?: "auto" | "manual" | "pasillo";
+      documentRef?: string;
+      receivedAt?: string;
+      expiresAt?: string;
+      rack?: number | null;
+      level?: "A" | "B" | "C" | "D" | null;
+      depth?: number | null;
+      totalKg?: number;
+      palletCount?: number;
+      unitsPerPallet?: number;
+      exceptions?: { count: number; units: number; weightPerUnit: number }[];
+    } = {},
+  ) => ({
+    productId: product.id,
+    totalKg: extra.totalKg ?? round3(units * weightPerUnit),
+    palletCount: extra.palletCount ?? 1,
+    unitsPerPallet: extra.unitsPerPallet ?? units,
+    weightPerUnit,
+    exceptions: extra.exceptions ?? [],
+    receivedAt: extra.receivedAt ?? today,
+    expiresAt: extra.expiresAt ?? addDays(today, 30),
+    documentRef: extra.documentRef ?? "T-1",
+    mode: extra.mode ?? "auto",
+    rack: extra.rack ?? null,
+    level: extra.level ?? null,
+    depth: extra.depth ?? null,
+  });
+
+  await assert.rejects(
+    () => store.receive(reception(2, 10, { mode: "pasillo" })),
+    (error: unknown) => error instanceof store.StoreError && /libres/i.test(error.message),
+  );
+
+  const first = await store.receive(reception(2, 10));
+  assert.equal(first.locationId, "01A01");
+  const firstLabel = store.getLabels().find((label) => label.lotId === first.lotId && label.locationId === "01A01");
+  assert.equal(firstLabel?.units, 2);
+  assert.equal(firstLabel?.pallet, 1);
+  assert.equal(store.getHistory("entrada").some((row) => row.lotId === first.lotId), true);
+  await assert.rejects(
+    () => store.receive(reception(2, 10, { totalKg: 999 })),
+    (error: unknown) => error instanceof store.StoreError && /arreglo/i.test(error.message),
+  );
+
+  await store.blockSlots(
+    allLocationIds().filter((id) => id !== "01A01"),
+    "Prueba de capacidad",
+  );
+  const parked = await store.receive(reception(3, 10, { documentRef: "T-2" }));
+  assert.equal(parked.locationId, "PASILLO");
+  assert.equal(parked.temporary, true);
+
+  await store.unblockSlots(["08A01"]);
+  const parkedStock = store.getLotDetail(parked.lotId)?.stocks[0]?.stockId ?? "";
+  const moved = await store.relocate({ stockId: parkedStock, mode: "auto", rack: null, level: null, depth: null });
+  assert.equal(moved.locationId, "08A01");
+  assert.equal(store.getLotDetail(parked.lotId)?.stocks[0]?.temporary, false);
+
+  await store.unblockSlots(["08A02"]);
+  const expired = await store.receive(
+    reception(4, 5, {
+      receivedAt: addDays(today, -10),
+      expiresAt: addDays(today, -1),
+      documentRef: "",
+      mode: "manual",
+      rack: 8,
+      level: "A",
+      depth: 2,
+    }),
+  );
+  const expiredStock = store.getLotDetail(expired.lotId)?.stocks[0]?.stockId ?? "";
+  await assert.rejects(
+    () => store.dispatchStock({ stockId: expiredStock, units: 1, qr: expired.lotId }),
+    (error: unknown) => error instanceof store.StoreError && /vencido/i.test(error.message),
+  );
+
+  const liveStock = store.getLotDetail(parked.lotId)?.stocks[0]?.stockId ?? "";
+  await assert.rejects(
+    () => store.dispatchStock({ stockId: liveStock, units: 1, qr: "OTRO" }),
+    (error: unknown) => error instanceof store.StoreError && /código/i.test(error.message),
+  );
+  await store.dispatchStock({ stockId: liveStock, units: 1, qr: parked.lotId });
+  assert.equal(store.getLotDetail(parked.lotId)?.unitsAvailable, 2);
+  await assert.rejects(
+    () => store.dispatchStock({ stockId: liveStock, units: 1, qr: `${parked.lotId}|01A01` }),
+    (error: unknown) => error instanceof store.StoreError && /ubicación/i.test(error.message),
+  );
+  await store.dispatchByQr({ qr: `${parked.lotId}|08A01`, units: 2 });
+  assert.equal(store.getLotDetail(parked.lotId)?.unitsAvailable, 0);
+  assert.equal(store.getHistory("salida").some((row) => row.lotId === parked.lotId && row.locationId === "08A01"), true);
+  const freed = store.getMap(8).levels.flatMap((level) => level.cells).find((cell) => cell.id === "08A01");
+  assert.equal(freed?.state, "libre");
+
+  await store.unblockSlots(["08A03", "08A04"]);
+  const batch = await store.receive(
+    reception(20, 25, {
+      totalKg: 1750,
+      palletCount: 3,
+      unitsPerPallet: 20,
+      exceptions: [{ count: 1, units: 30, weightPerUnit: 25 }],
+      documentRef: "T-PAL",
+    }),
+  );
+  const batchLabels = store
+    .getLabels()
+    .filter((label) => label.lotId === batch.lotId)
+    .sort((a, b) => (a.pallet ?? 0) - (b.pallet ?? 0));
+  assert.equal(batchLabels.length, 3);
+  assert.deepEqual(
+    batchLabels.map((label) => label.units),
+    [20, 20, 30],
+  );
+  assert.deepEqual(
+    batchLabels.map((label) => label.locationId),
+    ["08A01", "08A03", "08A04"],
+  );
+  assert.equal(store.getLotDetail(batch.lotId)?.weightAvailable, 1750);
+  await assert.rejects(
+    () => store.dispatchByQr({ qr: batch.lotId, units: 1 }),
+    (error: unknown) => error instanceof store.StoreError && /paletas/i.test(error.message),
+  );
+  await store.dispatchByQr({ qr: `${batch.lotId}|08A04|03`, units: 30 });
+  assert.equal(store.getLotDetail(batch.lotId)?.stocks.some((stock) => stock.locationId === "08A04"), false);
+  assert.equal(store.getHistory("salida").find((row) => row.lotId === batch.lotId && row.locationId === "08A04")?.weight, 750);
+  assert.equal(store.getLotDetail(batch.lotId)?.weightAvailable, 1000);
+
+  delete process.env.ALMACEN_EMPTY;
+  process.env.ALMACEN_DATA_PATH = path.join(dir, "semilla.json");
+  const dash = store.getDashboard();
+  assert.equal(dash.capacity.max, 2688);
+  assert.equal(dash.capacity.occupied, 6);
+  assert.equal(dash.capacity.blocked, 27);
+  assert.equal(dash.capacity.free, 2655);
+  assert.equal(dash.capacity.occupied + dash.capacity.free + dash.capacity.blocked, 2688);
+  assert.equal(dash.pasillo.length, 1);
+  assert.equal(dash.alerts.expired, 1);
+  assert.equal(dash.alerts.soon, 2);
+  const ctx = store.getReceptionContext();
+  assert.equal(ctx.suggestion, "01A01");
+  const harina = ctx.products.find((item) => item.code === "MP-0042");
+  assert.ok(harina);
+  const order = store.getDispatch(harina.id).rows.map((row) => row.locationId);
+  assert.deepEqual(order, ["03B01", "08A12", "02A01"]);
+  console.log("reglas ok");
+}
+
+main().catch((error) => {
+  console.error(error);
+  process.exit(1);
+});
