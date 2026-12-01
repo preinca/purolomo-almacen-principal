@@ -8,9 +8,12 @@ export function db() {
   if (!client) {
     client = postgres(url, {
       prepare: false,
+      fetch_types: false,
       max: 1,
       idle_timeout: 20,
-      connect_timeout: 15,
+      connect_timeout: 10,
+      query_timeout: 20,
+      queue_timeout: 20,
       ssl: "require",
     });
   }

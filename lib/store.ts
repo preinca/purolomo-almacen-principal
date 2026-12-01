@@ -110,6 +110,11 @@ function usesFile() {
   return Boolean(process.env.ALMACEN_DATA_PATH) || !process.env.DATABASE_URL;
 }
 
+function documentoDe(valor: unknown): Database {
+  if (!valor || typeof valor !== "object") fail("No se pudo leer el inventario.");
+  return normalize(valor as Database);
+}
+
 function normalize(db: Database): Database {
   if (!Array.isArray(db.products)) db.products = [];
   if (!Array.isArray(db.lots)) db.lots = [];
@@ -127,7 +132,7 @@ async function readDb(): Promise<Database> {
   const { db } = await import("./db");
   const rows = await db()`select documento from almacen.estado where id = 1`;
   if (!rows.length) return emptyDb();
-  return normalize(rows[0].documento as Database);
+  return documentoDe(rows[0]?.documento);
 }
 
 async function writeLocked<T>(fn: (db: Database) => T): Promise<T> {
@@ -141,7 +146,7 @@ async function writeLocked<T>(fn: (db: Database) => T): Promise<T> {
   const sql = db();
   return sql.begin(async (tx) => {
     const rows = await tx`select documento from almacen.estado where id = 1 for update`;
-    const data = rows.length ? normalize(rows[0].documento as Database) : emptyDb();
+    const data = rows.length ? documentoDe(rows[0]?.documento) : emptyDb();
     const result = fn(data);
     const payload = tx.json(data);
     if (rows.length) {
