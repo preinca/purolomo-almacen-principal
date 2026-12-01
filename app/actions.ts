@@ -2,8 +2,9 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
-import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, dispatchByQr, dispatchStock as dispatchStockInStore, previewQrDispatch as previewQrDispatchInStore, receive, relocate as relocateInStore, unblockSlots as unblockSlotsInStore } from "@/lib/store";
+import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, dispatchByQr, dispatchStock as dispatchStockInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, relocate as relocateInStore, unblockSlots as unblockSlotsInStore } from "@/lib/store";
 import type { Level, LocationMode } from "@/lib/types";
+import { exigirRango } from "@/lib/usuarios";
 
 export type ActionState = { error: string } | null;
 export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
@@ -39,6 +40,7 @@ function fieldList(formData: FormData, key: string) {
 }
 
 export async function receiveLot(_: ActionState, formData: FormData): Promise<ActionState> {
+  await exigirRango(["administrador", "recepcionista"]);
   const totalKg = num(formData, "totalKg");
   const palletCount = int(formData, "palletCount");
   const unitsPerPallet = int(formData, "unitsPerPallet");
@@ -47,7 +49,7 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
   if (totalKg == null || palletCount == null || unitsPerPallet == null || weightPerUnit == null) {
     return { error: "Revisa los kilos totales y el arreglo de paletas." };
   }
-  if (mode !== "auto" && mode !== "manual" && mode !== "pasillo") return { error: "No se indicó la ubicación." };
+  if (mode !== "auto" && mode !== "manual" && mode !== "pasillo" && mode !== "slots") return { error: "No se indicó la ubicación." };
   const counts = fieldList(formData, "exCount");
   const units = fieldList(formData, "exUnits");
   const kilos = fieldList(formData, "exKg");
@@ -62,12 +64,17 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
   let rack: number | null = null;
   let level: Level | null = null;
   let depth: number | null = null;
+  let locations: string[] | null = null;
   if (mode === "manual") {
     rack = int(formData, "rack");
     const levelRaw = str(formData, "level");
     depth = int(formData, "depth");
     if (rack == null || depth == null || !isLevel(levelRaw)) return { error: "Completa rack, nivel y profundidad." };
     level = levelRaw;
+  }
+  if (mode === "slots") {
+    locations = fieldList(formData, "locationId").map((value) => value.toUpperCase()).filter((value) => value.length > 0);
+    if (locations.length === 0) return { error: "Elige un casillero para cada paleta." };
   }
   let lotId = "";
   try {
@@ -85,6 +92,7 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
       rack,
       level,
       depth,
+      locations,
     });
     lotId = created.lotId;
   } catch (error) {
@@ -96,6 +104,7 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
 }
 
 export async function createProduct(formData: FormData) {
+  await exigirRango(["administrador"]);
   try {
     await createProductInStore({
       code: str(formData, "code"),
@@ -111,6 +120,7 @@ export async function createProduct(formData: FormData) {
 }
 
 export async function previewQrDispatch(qr: string) {
+  await exigirRango(["administrador", "pesador"]);
   try {
     return { ok: true as const, preview: previewQrDispatchInStore(qr) };
   } catch (error) {
@@ -120,6 +130,7 @@ export async function previewQrDispatch(qr: string) {
 }
 
 export async function dispatchStock(formData: FormData) {
+  await exigirRango(["administrador", "pesador"]);
   const productId = str(formData, "productId");
   const units = int(formData, "units");
   const back = `/salidas?producto=${encodeURIComponent(productId)}`;
@@ -135,6 +146,7 @@ export async function dispatchStock(formData: FormData) {
 }
 
 export async function dispatchScanned(formData: FormData) {
+  await exigirRango(["administrador", "pesador"]);
   const qr = str(formData, "qr");
   const unitsText = str(formData, "units");
   const units = unitsText ? int(formData, "units") : null;
@@ -150,6 +162,7 @@ export async function dispatchScanned(formData: FormData) {
 }
 
 export async function relocateStock(formData: FormData) {
+  await exigirRango(["administrador", "recepcionista"]);
   const lotId = str(formData, "lotId");
   const back = `/inventario/${encodeURIComponent(lotId)}`;
   const mode = str(formData, "mode") === "manual" ? "manual" : "auto";
@@ -175,7 +188,22 @@ export async function relocateStock(formData: FormData) {
   redirect(`${back}?ok=reubicacion`);
 }
 
+export async function movePallet(formData: FormData) {
+  await exigirRango(["administrador"]);
+  const lotId = str(formData, "lotId");
+  const back = `/inventario/${encodeURIComponent(lotId)}`;
+  try {
+    await movePalletInStore({ stockId: str(formData, "stockId"), locationId: str(formData, "locationId") });
+  } catch (error) {
+    if (!(error instanceof StoreError)) throw error;
+    redirect(`${back}?error=${encodeURIComponent(error.message)}`);
+  }
+  refresh();
+  redirect(`${back}?ok=cambio`);
+}
+
 export async function blockSlots(ids: string[], reason: string): Promise<ActionResult> {
+  await exigirRango(["administrador"]);
   try {
     const result = await blockSlotsInStore(ids, reason);
     refresh();
@@ -187,6 +215,7 @@ export async function blockSlots(ids: string[], reason: string): Promise<ActionR
 }
 
 export async function unblockSlots(ids: string[]): Promise<ActionResult> {
+  await exigirRango(["administrador"]);
   try {
     const result = await unblockSlotsInStore(ids);
     refresh();

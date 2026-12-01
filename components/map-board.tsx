@@ -4,12 +4,23 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { blockSlots, unblockSlots } from "@/app/actions";
+import { MovePallet } from "@/components/move-pallet";
 import { formatLocation } from "@/lib/format";
 import type { Level, MapCell } from "@/lib/types";
 
 type LevelRow = { level: Level; name: string; cells: MapCell[] };
 
-export function MapBoard({ levels }: { levels: LevelRow[] }) {
+export function MapBoard({
+  levels,
+  canBlock = false,
+  canMove = false,
+  unavailable = [],
+}: {
+  levels: LevelRow[];
+  canBlock?: boolean;
+  canMove?: boolean;
+  unavailable?: string[];
+}) {
   const router = useRouter();
   const cells = useMemo(() => levels.flatMap((level) => level.cells), [levels]);
   const [mode, setMode] = useState<"ver" | "bloquear">("ver");
@@ -52,14 +63,16 @@ export function MapBoard({ levels }: { levels: LevelRow[] }) {
     <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
       <div className="panel">
         <div className="mb-4 flex flex-wrap items-center gap-2">
-          <div role="group" aria-label="Modo del mapa" className="flex rounded-md border border-line p-1">
-            <button type="button" className={`rounded px-3 py-1.5 text-sm ${mode === "ver" ? "bg-copper text-white" : ""}`} aria-pressed={mode === "ver"} onClick={() => setMode("ver")}>
-              Consultar
-            </button>
-            <button type="button" className={`rounded px-3 py-1.5 text-sm ${mode === "bloquear" ? "bg-copper text-white" : ""}`} aria-pressed={mode === "bloquear"} onClick={() => setMode("bloquear")}>
-              Bloquear
-            </button>
-          </div>
+          {canBlock ? (
+            <div role="group" aria-label="Modo del mapa" className="flex rounded-md border border-line p-1">
+              <button type="button" className={`rounded px-3 py-1.5 text-sm ${mode === "ver" ? "bg-copper text-white" : ""}`} aria-pressed={mode === "ver"} onClick={() => setMode("ver")}>
+                Consultar
+              </button>
+              <button type="button" className={`rounded px-3 py-1.5 text-sm ${mode === "bloquear" ? "bg-copper text-white" : ""}`} aria-pressed={mode === "bloquear"} onClick={() => setMode("bloquear")}>
+                Bloquear
+              </button>
+            </div>
+          ) : null}
           <p className="text-sm text-[#5c5c5c]">Profundidad 01 a 42, con el mismo sentido en todos los racks. El nivel D queda arriba y el A, en el piso.</p>
         </div>
         <div className="min-w-0 max-w-full overflow-x-auto">
@@ -103,7 +116,7 @@ export function MapBoard({ levels }: { levels: LevelRow[] }) {
       </div>
       <aside className="panel h-fit">
         <h2 className="font-semibold">Ubicación</h2>
-        {active ? <CellDetail cell={active} /> : <p className="mt-2 text-sm">Elige una celda del mapa.</p>}
+        {active ? <CellDetail cell={active} canMove={canMove} unavailable={unavailable} /> : <p className="mt-2 text-sm">Elige una celda del mapa.</p>}
         {mode === "bloquear" ? (
           <div className="mt-4 grid gap-3 border-t border-line pt-4">
             <p className="text-sm" aria-live="polite">
@@ -131,7 +144,7 @@ export function MapBoard({ levels }: { levels: LevelRow[] }) {
   );
 }
 
-function CellDetail({ cell }: { cell: MapCell }) {
+function CellDetail({ cell, canMove, unavailable }: { cell: MapCell; canMove: boolean; unavailable: string[] }) {
   return (
     <div className="mt-2 text-sm leading-6">
       <p className="font-mono text-lg font-semibold">{cell.id}</p>
@@ -143,10 +156,11 @@ function CellDetail({ cell }: { cell: MapCell }) {
         </p>
       ) : null}
       {cell.reason ? <p>Motivo: {cell.reason}</p> : null}
-      {cell.lotId ? (
-        <Link className="mt-2 inline-block font-semibold text-copper hover:underline" href={`/inventario/${cell.lotId}`}>
-          Ver lote {cell.lotId}
-        </Link>
+      <Link className="mt-2 inline-block font-semibold text-copper hover:underline" href={`/mapa/historial/${cell.id}`}>
+        Ver historico
+      </Link>
+      {canMove && cell.state === "ocupado" && cell.stockId && cell.lotId ? (
+        <MovePallet stockId={cell.stockId} lotId={cell.lotId} unavailable={unavailable} label="Mover esta paleta" />
       ) : null}
     </div>
   );

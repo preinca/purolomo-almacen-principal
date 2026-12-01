@@ -46,30 +46,51 @@ body {
   }
 }
 
+.solo-impresion {
+  display: none;
+}
+
 @media print {
-  body * {
-    visibility: hidden;
+  @page {
+    size: letter;
+    margin: 7mm;
   }
-  .print-sheet,
-  .print-sheet * {
-    visibility: visible;
+  .app-shell {
+    display: block !important;
+    min-height: 0 !important;
+    background: white !important;
+  }
+  .no-print,
+  .solo-pantalla {
+    display: none !important;
   }
   .print-sheet {
-    position: absolute;
-    left: 0;
-    top: 0;
+    display: grid !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    gap: 2mm;
     width: 100%;
     background: white;
+  }
+  .solo-impresion {
+    display: block !important;
+  }
+  body.imprimir-una .solo-impresion {
+    display: none !important;
+  }
+  body.imprimir-una .solo-impresion.imprimir-esta {
+    display: block !important;
   }
   .print-label {
     break-inside: avoid;
     page-break-inside: avoid;
-    width: 100%;
-    margin: 0 0 8mm;
-    border: 1px solid #111;
+    width: auto;
+    height: 42mm;
+    margin: 0;
+    padding: 1.2mm;
+    overflow: hidden;
+    border: 0.2mm solid #111;
+    border-radius: 0;
     background: white;
-  }
-  .print-label .no-print {
-    display: none !important;
+    box-shadow: none;
   }
 }

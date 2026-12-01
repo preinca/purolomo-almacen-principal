@@ -1,13 +1,110 @@
 "use client";
 
-import { useActionState, useMemo, useState } from "react";
-import { receiveLot } from "@/app/actions";
-import { formatInt, formatKg, formatLocation } from "@/lib/format";
+import { useActionState, useEffect, useMemo, useState } from "react";
+import { receiveLot, type ActionState } from "@/app/actions";
+import { LocationPicker } from "@/components/location-picker";
+import { formatInt, formatKg } from "@/lib/format";
 import { planReception, sameWeight, weightGapMessage } from "@/lib/pallets";
-import type { Level, Product } from "@/lib/types";
-import { DEPTH_COUNT, LEVELS, RACK_COUNT, locationId } from "@/lib/warehouse";
+import type { Product } from "@/lib/types";
+
+const DRAFT_KEY = "purolomo.recepcion.borrador";
 
 type ExceptionDraft = { key: number; count: string; units: string; kg: string };
+
+type ReceptionDraft = {
+  v: 1;
+  productId: string;
+  documentRef: string;
+  totalKg: string;
+  palletCount: string;
+  unitsPerPallet: string;
+  kgEach: string;
+  exceptions: ExceptionDraft[];
+  nextKey: number;
+  receivedAt: string;
+  expiresAt: string;
+  locations: string[];
+};
+
+function clip(value: unknown, max: number) {
+  return typeof value === "string" ? value.slice(0, max) : "";
+}
+
+function freshDraft(products: Product[], today: string): ReceptionDraft {
+  return {
+    v: 1,
+    productId: products[0]?.id ?? "",
+    documentRef: "",
+    totalKg: "",
+    palletCount: "30",
+    unitsPerPallet: "20",
+    kgEach: "25",
+    exceptions: [],
+    nextKey: 1,
+    receivedAt: today,
+    expiresAt: "",
+    locations: [],
+  };
+}
+
+function draftFrom(raw: unknown, products: Product[], today: string): ReceptionDraft | null {
+  if (!raw || typeof raw !== "object") return null;
+  const data = raw as Record<string, unknown>;
+  if (data.v !== 1) return null;
+  const productId = typeof data.productId === "string" && products.some((item) => item.id === data.productId) ? data.productId : products[0]?.id ?? "";
+  const exceptions = Array.isArray(data.exceptions)
+    ? data.exceptions.flatMap((row, index) => {
+        if (!row || typeof row !== "object") return [];
+        const item = row as Record<string, unknown>;
+        const key = typeof item.key === "number" && Number.isFinite(item.key) ? item.key : index + 1;
+        return [{ key, count: clip(item.count, 12), units: clip(item.units, 12), kg: clip(item.kg, 16) }];
+      })
+    : [];
+  const receivedAt = /^\d{4}-\d{2}-\d{2}$/.test(clip(data.receivedAt, 10)) ? clip(data.receivedAt, 10) : today;
+  const expiresAt = /^\d{4}-\d{2}-\d{2}$/.test(clip(data.expiresAt, 10)) ? clip(data.expiresAt, 10) : "";
+  const locations = Array.isArray(data.locations)
+    ? data.locations.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 16).map((id) => id.toUpperCase())
+    : [];
+  const nextFromRows = exceptions.reduce((max, row) => Math.max(max, row.key), 0) + 1;
+  const storedKey = typeof data.nextKey === "number" && Number.isFinite(data.nextKey) ? data.nextKey : nextFromRows;
+  return {
+    v: 1,
+    productId,
+    documentRef: clip(data.documentRef, 80),
+    totalKg: clip(data.totalKg, 16),
+    palletCount: clip(data.palletCount, 8),
+    unitsPerPallet: clip(data.unitsPerPallet, 12),
+    kgEach: clip(data.kgEach, 16),
+    exceptions,
+    nextKey: Math.max(storedKey, nextFromRows),
+    receivedAt: receivedAt > today ? today : receivedAt,
+    expiresAt,
+    locations,
+  };
+}
+
+function readDraft(products: Product[], today: string) {
+  try {
+    const raw = window.localStorage.getItem(DRAFT_KEY);
+    if (!raw) return null;
+    return draftFrom(JSON.parse(raw) as unknown, products, today);
+  } catch {
+    return null;
+  }
+}
+
+function writeDraft(draft: ReceptionDraft | null) {
+  try {
+    if (!draft) window.localStorage.removeItem(DRAFT_KEY);
+    else window.localStorage.setItem(DRAFT_KEY, JSON.stringify(draft));
+  } catch {
+    return;
+  }
+}
+
+function redirecting(error: unknown) {
+  return typeof error === "object" && error !== null && "digest" in error && typeof error.digest === "string" && error.digest.startsWith("NEXT_REDIRECT");
+}
 
 function toNumber(raw: string) {
   const value = raw.trim().replace(",", ".");
@@ -18,29 +115,60 @@ function toNumber(raw: string) {
 
 export function ReceiveForm({
   products,
-  suggestion,
   today,
   freeSlots,
+  unavailable,
 }: {
   products: Product[];
-  suggestion: string | null;
   today: string;
   freeSlots: number;
+  unavailable: string[];
 }) {
-  const [state, action, pending] = useActionState(receiveLot, null);
-  const [productId, setProductId] = useState(products[0]?.id ?? "");
-  const [totalKg, setTotalKg] = useState("");
-  const [palletCount, setPalletCount] = useState("30");
-  const [unitsPerPallet, setUnitsPerPallet] = useState("20");
-  const [kgEach, setKgEach] = useState("25");
-  const [exceptions, setExceptions] = useState<ExceptionDraft[]>([]);
-  const [nextKey, setNextKey] = useState(1);
-  const [receivedAt, setReceivedAt] = useState(today);
-  const [expiresAt, setExpiresAt] = useState("");
-  const [manual, setManual] = useState(false);
-  const [rack, setRack] = useState("1");
-  const [level, setLevel] = useState<Level>("A");
-  const [depth, setDepth] = useState("1");
+  const [hydrated, setHydrated] = useState(false);
+  const [draft, setDraft] = useState<ReceptionDraft | null>(null);
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [confirmCancel, setConfirmCancel] = useState(false);
+  const [state, action, pending] = useActionState(async (previous: ActionState, formData: FormData) => {
+    try {
+      return await receiveLot(previous, formData);
+    } catch (error) {
+      if (redirecting(error)) {
+        writeDraft(null);
+        setDraft(null);
+      }
+      throw error;
+    }
+  }, null);
+  useEffect(() => {
+    setDraft(readDraft(products, today));
+    setHydrated(true);
+  }, [products, today]);
+  useEffect(() => {
+    if (!hydrated) return;
+    writeDraft(draft);
+  }, [hydrated, draft]);
+  useEffect(() => {
+    if (!confirmCancel) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setConfirmCancel(false);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [confirmCancel]);
+  const productId = draft?.productId ?? products[0]?.id ?? "";
+  const documentRef = draft?.documentRef ?? "";
+  const totalKg = draft?.totalKg ?? "";
+  const palletCount = draft?.palletCount ?? "";
+  const unitsPerPallet = draft?.unitsPerPallet ?? "";
+  const kgEach = draft?.kgEach ?? "";
+  const exceptions = draft?.exceptions ?? [];
+  const nextKey = draft?.nextKey ?? 1;
+  const receivedAt = draft?.receivedAt ?? today;
+  const expiresAt = draft?.expiresAt ?? "";
+  const locations = draft?.locations ?? [];
+  function update(partial: Partial<ReceptionDraft>) {
+    setDraft((current) => (current ? { ...current, ...partial } : current));
+  }
   const product = products.find((item) => item.id === productId);
   const unitName = product?.unit || "unidad";
   const plan = useMemo(
@@ -69,15 +197,35 @@ export function ReceiveForm({
           ? null
           : weightGapMessage(plan.totalKg, enteredKg);
   const palletTotal = plan.ok ? plan.pallets.length : 0;
-  const inRacks = Math.min(palletTotal, freeSlots);
-  const inAisle = palletTotal - inRacks;
-  const full = suggestion == null;
-  const manualCode = locationId(Number(rack), level, Number(depth));
+  const full = freeSlots === 0;
+  const slotsNeeded = full ? 0 : Math.min(palletTotal, freeSlots);
+  const chosen = locations.slice(0, slotsNeeded);
+  const aisleCount = full ? palletTotal : Math.max(0, palletTotal - freeSlots);
+  const placed = full ? [] : aisleCount > 0 && chosen.length === freeSlots ? [...chosen, ...Array.from({ length: aisleCount }, () => "PASILLO")] : chosen;
+  const locationsReady = full ? palletTotal > 0 : palletTotal > 0 && placed.length === palletTotal;
   const expiredAlready = expiresAt !== "" && expiresAt < today;
 
   function addException() {
-    setExceptions((current) => [...current, { key: nextKey, count: "", units: "", kg: kgEach }]);
-    setNextKey((value) => value + 1);
+    update({ exceptions: [...exceptions, { key: nextKey, count: "", units: "", kg: kgEach }], nextKey: nextKey + 1 });
+  }
+
+  if (!hydrated || draft == null) {
+    return (
+      <div className="panel">
+        {hydrated ? (
+          <>
+            <p className="max-w-xl text-sm leading-6">
+              Empieza la recepción de materia prima. Lo que escribas se guarda en este equipo y sigue aquí si sales de la pestaña o se cierra el navegador.
+            </p>
+            <button className="btn mt-4" type="button" onClick={() => setDraft(freshDraft(products, today))}>
+              Iniciar Recepción
+            </button>
+          </>
+        ) : (
+          <p className="text-sm text-stone-600">Cargando la recepción…</p>
+        )}
+      </div>
+    );
   }
 
   return (
@@ -90,7 +238,7 @@ export function ReceiveForm({
       <div className="grid gap-4 md:grid-cols-2">
         <label className="block text-sm font-medium">
           Producto
-          <select className="field" name="productId" value={productId} onChange={(event) => setProductId(event.target.value)} required>
+          <select className="field" name="productId" value={productId} onChange={(event) => update({ productId: event.target.value })} required>
             {products.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.code} · {item.name}
@@ -100,19 +248,19 @@ export function ReceiveForm({
         </label>
         <label className="block text-sm font-medium">
           Documento de recepción
-          <input className="field" name="documentRef" maxLength={80} placeholder="Factura, guía u orden" />
+          <input className="field" name="documentRef" maxLength={80} placeholder="Factura, guía u orden" value={documentRef} onChange={(event) => update({ documentRef: event.target.value })} />
         </label>
         <label className="block text-sm font-medium md:col-span-2">
           Kilos totales
-          <input className="field" name="totalKg" type="number" min="0.001" step="0.001" required value={totalKg} onChange={(event) => setTotalKg(event.target.value)} />
+          <input className="field" name="totalKg" type="number" min="0.001" step="0.001" required value={totalKg} onChange={(event) => update({ totalKg: event.target.value })} />
         </label>
         <label className="block text-sm font-medium">
           Fecha de recepción
-          <input className="field" name="receivedAt" type="date" required max={today} value={receivedAt} onChange={(event) => setReceivedAt(event.target.value)} />
+          <input className="field" name="receivedAt" type="date" required max={today} value={receivedAt} onChange={(event) => update({ receivedAt: event.target.value })} />
         </label>
         <label className="block text-sm font-medium">
           Fecha de vencimiento
-          <input className="field" name="expiresAt" type="date" required min={receivedAt} value={expiresAt} onChange={(event) => setExpiresAt(event.target.value)} />
+          <input className="field" name="expiresAt" type="date" required min={receivedAt} value={expiresAt} onChange={(event) => update({ expiresAt: event.target.value })} />
         </label>
       </div>
       <fieldset className="rounded-lg border border-line p-4">
@@ -121,15 +269,15 @@ export function ReceiveForm({
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
           <label className="block text-sm font-medium">
             Paletas
-            <input className="field" name="palletCount" type="number" min={1} step={1} required value={palletCount} onChange={(event) => setPalletCount(event.target.value)} />
+            <input className="field" name="palletCount" type="number" min={1} step={1} required value={palletCount} onChange={(event) => update({ palletCount: event.target.value })} />
           </label>
           <label className="block text-sm font-medium">
             {unitName} por paleta
-            <input className="field" name="unitsPerPallet" type="number" min={1} step={1} required value={unitsPerPallet} onChange={(event) => setUnitsPerPallet(event.target.value)} />
+            <input className="field" name="unitsPerPallet" type="number" min={1} step={1} required value={unitsPerPallet} onChange={(event) => update({ unitsPerPallet: event.target.value })} />
           </label>
           <label className="block text-sm font-medium">
             Kg por {unitName}
-            <input className="field" name="kgPerUnit" type="number" min="0.001" step="0.001" required value={kgEach} onChange={(event) => setKgEach(event.target.value)} />
+            <input className="field" name="kgPerUnit" type="number" min="0.001" step="0.001" required value={kgEach} onChange={(event) => update({ kgEach: event.target.value })} />
           </label>
         </div>
       </fieldset>
@@ -144,17 +292,17 @@ export function ReceiveForm({
               <div key={row.key} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
                 <label className="block text-sm font-medium">
                   Paletas
-                  <input className="field" name="exCount" type="number" min={1} step={1} required value={row.count} onChange={(event) => setExceptions((current) => current.map((item) => (item.key === row.key ? { ...item, count: event.target.value } : item)))} />
+                  <input className="field" name="exCount" type="number" min={1} step={1} required value={row.count} onChange={(event) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, count: event.target.value } : item)) })} />
                 </label>
                 <label className="block text-sm font-medium">
                   {unitName} por paleta
-                  <input className="field" name="exUnits" type="number" min={1} step={1} required value={row.units} onChange={(event) => setExceptions((current) => current.map((item) => (item.key === row.key ? { ...item, units: event.target.value } : item)))} />
+                  <input className="field" name="exUnits" type="number" min={1} step={1} required value={row.units} onChange={(event) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, units: event.target.value } : item)) })} />
                 </label>
                 <label className="block text-sm font-medium">
                   Kg por {unitName}
-                  <input className="field" name="exKg" type="number" min="0.001" step="0.001" required value={row.kg} onChange={(event) => setExceptions((current) => current.map((item) => (item.key === row.key ? { ...item, kg: event.target.value } : item)))} />
+                  <input className="field" name="exKg" type="number" min="0.001" step="0.001" required value={row.kg} onChange={(event) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, kg: event.target.value } : item)) })} />
                 </label>
-                <button className="btn-quiet" type="button" onClick={() => setExceptions((current) => current.filter((item) => item.key !== row.key))}>
+                <button className="btn-quiet" type="button" onClick={() => update({ exceptions: exceptions.filter((item) => item.key !== row.key) })}>
                   Quitar
                 </button>
               </div>
@@ -180,7 +328,7 @@ export function ReceiveForm({
         <p className="mt-2 font-semibold tabular-nums">Total del arreglo: {plan.ok ? formatKg(plan.totalKg) : "—"}</p>
         {summaryError ? <p className="mt-1 text-red-900">{summaryError}</p> : <p className="mt-1">Los kilos totales coinciden con el arreglo. Se van a generar {formatInt(palletTotal)} etiquetas.</p>}
         {plan.ok && !aligned ? (
-          <button className="btn-quiet mt-3" type="button" onClick={() => setTotalKg(String(plan.totalKg))}>
+          <button className="btn-quiet mt-3" type="button" onClick={() => update({ totalKg: String(plan.totalKg) })}>
             Usar {formatKg(plan.totalKg)} como kilos totales
           </button>
         ) : null}
@@ -195,71 +343,80 @@ export function ReceiveForm({
         ) : (
           <>
             <p className="text-sm leading-6">
-              La primera ubicación libre es <span className="font-mono font-semibold">{suggestion}</span>. {formatLocation(suggestion ?? "")}
+              Elige un rack y después cada casillero libre, uno por paleta. Si el rack se llena, puedes volver y continuar en otro.
             </p>
-            {palletTotal > 0 && inAisle === 0 ? <p className="mt-2 text-sm leading-6">Se ocupan {formatInt(palletTotal)} ubicaciones libres, una por paleta.</p> : null}
-            {palletTotal > 0 && inRacks > 0 && inAisle > 0 ? (
-              <p className="mt-2 text-sm leading-6">
-                {formatInt(inRacks)} paletas ocupan ubicaciones libres. {formatInt(inAisle)} quedan en el pasillo hasta que se libere espacio.
+            <button className="btn-quiet mt-3" type="button" disabled={palletTotal === 0} onClick={() => setPickerOpen(true)}>
+              {chosen.length > 0 ? "Cambiar ubicación" : "Elegir ubicación"}
+            </button>
+            {chosen.length > 0 ? (
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {placed.map((id, index) => (
+                  <li key={`${id}-${index}`} className="rounded-md bg-paper px-2 py-1 font-mono text-xs">
+                    P{index + 1} · {id === "PASILLO" ? "Pasillo" : id}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {palletTotal > 0 && !locationsReady ? (
+              <p className="mt-2 text-sm text-red-900">
+                {slotsNeeded - chosen.length === 1 ? "Falta elegir 1 casillero." : `Faltan ${formatInt(slotsNeeded - chosen.length)} casilleros por elegir.`}
               </p>
             ) : null}
-            <label className="mt-3 flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={manual} onChange={(event) => setManual(event.target.checked)} />
-              Elegir la ubicación de la primera paleta
-            </label>
-            {manual ? (
-              <div className="mt-3 grid grid-cols-3 gap-2">
-                <label className="text-sm font-medium">
-                  Rack
-                  <select className="field" name="rack" value={rack} onChange={(event) => setRack(event.target.value)}>
-                    {Array.from({ length: RACK_COUNT }, (_, index) => {
-                      const value = String(index + 1);
-                      return (
-                        <option key={value} value={value}>
-                          {value.padStart(2, "0")}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </label>
-                <label className="text-sm font-medium">
-                  Nivel
-                  <select className="field" name="level" value={level} onChange={(event) => setLevel(event.target.value as Level)}>
-                    {LEVELS.map((item) => (
-                      <option key={item} value={item}>
-                        {item}
-                        {item === "A" ? " · piso" : ""}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="text-sm font-medium">
-                  Profundidad
-                  <select className="field" name="depth" value={depth} onChange={(event) => setDepth(event.target.value)}>
-                    {Array.from({ length: DEPTH_COUNT }, (_, index) => {
-                      const value = String(index + 1);
-                      return (
-                        <option key={value} value={value}>
-                          {value.padStart(2, "0")}
-                        </option>
-                      );
-                    })}
-                  </select>
-                </label>
-                <p className="col-span-3 text-sm">
-                  La primera paleta va a <span className="font-mono font-semibold">{manualCode}</span>. El resto sigue por las ubicaciones libres.
-                </p>
-              </div>
+            {aisleCount > 0 && chosen.length === freeSlots ? (
+              <p className="mt-2 text-sm leading-6">{formatInt(aisleCount)} paletas quedan en el pasillo porque ya no hay casilleros libres.</p>
             ) : null}
           </>
         )}
       </fieldset>
-      <input type="hidden" name="mode" value={full ? "pasillo" : manual ? "manual" : "auto"} />
-      <div>
-        <button className="btn" type="submit" disabled={pending || summaryError != null}>
+      <LocationPicker
+        open={pickerOpen}
+        palletTotal={slotsNeeded}
+        unavailable={unavailable}
+        value={chosen}
+        onChange={(next) => update({ locations: next })}
+        onClose={() => setPickerOpen(false)}
+      />
+      <input type="hidden" name="mode" value={full ? "pasillo" : "slots"} />
+      {placed.map((id, index) => (
+        <input key={`${id}-${index}`} type="hidden" name="locationId" value={id} />
+      ))}
+      <p className="text-sm leading-6 text-stone-600">Esta recepción queda guardada en este equipo. Sale de la pantalla y, al volver, sigue como la dejaste.</p>
+      <div className="flex flex-wrap gap-2">
+        <button className="btn" type="submit" disabled={pending || summaryError != null || !locationsReady}>
           {pending ? "Guardando…" : palletTotal > 1 ? `Registrar entrada y generar ${formatInt(palletTotal)} etiquetas` : "Registrar entrada"}
         </button>
+        <button className="btn-danger" type="button" disabled={pending} onClick={() => setConfirmCancel(true)}>
+          Cancelar Recepción
+        </button>
       </div>
+      {confirmCancel ? (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#071422]/60 p-4" onClick={() => setConfirmCancel(false)}>
+          <div role="alertdialog" aria-modal="true" aria-labelledby="cancelar-recepcion-titulo" aria-describedby="cancelar-recepcion-texto" className="w-full max-w-md rounded-xl bg-white p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
+            <h2 id="cancelar-recepcion-titulo" className="text-lg font-semibold">
+              Cancelar recepción
+            </h2>
+            <p id="cancelar-recepcion-texto" className="mt-2 text-sm leading-6">
+              Se borra lo que llevas escrito en esta recepción. Es la única forma de descartarla.
+            </p>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button className="btn-quiet" type="button" onClick={() => setConfirmCancel(false)}>
+                Volver
+              </button>
+              <button
+                className="btn-danger"
+                type="button"
+                onClick={() => {
+                  setPickerOpen(false);
+                  setConfirmCancel(false);
+                  setDraft(null);
+                }}
+              >
+                Sí, cancelar recepción
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
     </form>
   );
 }

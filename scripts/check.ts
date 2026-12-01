@@ -37,7 +37,8 @@ async function main() {
     units: number,
     weightPerUnit: number,
     extra: {
-      mode?: "auto" | "manual" | "pasillo";
+      mode?: "auto" | "manual" | "pasillo" | "slots";
+      locations?: string[] | null;
       documentRef?: string;
       receivedAt?: string;
       expiresAt?: string;
@@ -63,6 +64,7 @@ async function main() {
     rack: extra.rack ?? null,
     level: extra.level ?? null,
     depth: extra.depth ?? null,
+    locations: extra.locations ?? null,
   });
 
   await assert.rejects(
@@ -129,6 +131,13 @@ async function main() {
   assert.equal(store.getHistory("salida").some((row) => row.lotId === parked.lotId && row.locationId === "08A01"), true);
   const freed = store.getMap(8).levels.flatMap((level) => level.cells).find((cell) => cell.id === "08A01");
   assert.equal(freed?.state, "libre");
+  const movedHistory = store.getSlotHistory("08A01");
+  assert.equal(movedHistory?.stays.length, 1);
+  assert.equal(movedHistory?.stays[0]?.arrival, "reubicacion");
+  assert.equal(movedHistory?.stays[0]?.fromLocation, "PASILLO");
+  assert.equal(movedHistory?.stays[0]?.status, "salida");
+  assert.equal(movedHistory?.stays[0]?.steps.length, 2);
+  assert.equal(store.getSlotHistory("99Z99"), null);
 
   await store.unblockSlots(["08A03", "08A04"]);
   const batch = await store.receive(
@@ -161,7 +170,67 @@ async function main() {
   await store.dispatchByQr({ qr: `${batch.lotId}|08A04|03`, units: 30 });
   assert.equal(store.getLotDetail(batch.lotId)?.stocks.some((stock) => stock.locationId === "08A04"), false);
   assert.equal(store.getHistory("salida").find((row) => row.lotId === batch.lotId && row.locationId === "08A04")?.weight, 750);
+  const slotHistory = store.getSlotHistory("08A04");
+  assert.equal(slotHistory?.stays[0]?.status, "salida");
+  assert.equal(slotHistory?.stays[0]?.palletLabel, "3 de 3");
+  assert.equal(slotHistory?.stays[0]?.productName, "Prueba");
   assert.equal(store.getLotDetail(batch.lotId)?.weightAvailable, 1000);
+
+  await store.unblockSlots(["08A06", "08A07", "08A08", "08A09"]);
+  const placed = await store.receive(
+    reception(1, 10, {
+      palletCount: 2,
+      unitsPerPallet: 1,
+      totalKg: 20,
+      mode: "slots",
+      locations: ["08A07", "08A06"],
+    }),
+  );
+  assert.deepEqual(
+    store.getLotDetail(placed.lotId)?.stocks.map((stock) => stock.locationId),
+    ["08A07", "08A06"],
+  );
+  await assert.rejects(
+    () =>
+      store.receive(
+        reception(1, 10, {
+          palletCount: 2,
+          unitsPerPallet: 1,
+          totalKg: 20,
+          mode: "slots",
+          locations: ["08A08", "PASILLO"],
+        }),
+      ),
+    (error: unknown) => error instanceof store.StoreError && /libres/i.test(error.message),
+  );
+
+  const origin = store.getLotDetail(placed.lotId)?.stocks.find((stock) => stock.locationId === "08A07");
+  assert.ok(origin);
+  await assert.rejects(
+    () => store.movePallet({ stockId: origin.stockId, locationId: "08A07" }),
+    (error: unknown) => error instanceof store.StoreError && /distinto/i.test(error.message),
+  );
+  await assert.rejects(
+    () => store.movePallet({ stockId: origin.stockId, locationId: "PASILLO" }),
+    (error: unknown) => error instanceof store.StoreError && /pasillo/i.test(error.message),
+  );
+  await assert.rejects(
+    () => store.movePallet({ stockId: origin.stockId, locationId: "08A06" }),
+    (error: unknown) => error instanceof store.StoreError && /lote/i.test(error.message),
+  );
+  const shifted = await store.movePallet({ stockId: origin.stockId, locationId: "08A09" });
+  assert.equal(shifted.locationId, "08A09");
+  assert.equal(shifted.from, "08A07");
+  const afterMove = store.getLotDetail(placed.lotId);
+  assert.equal(afterMove?.stocks.some((stock) => stock.locationId === "08A09"), true);
+  assert.equal(afterMove?.stocks.some((stock) => stock.locationId === "08A07"), false);
+  assert.equal(store.getLabels().some((label) => label.lotId === placed.lotId && label.locationId === "08A07"), true);
+  assert.equal(store.getSlotHistory("08A07")?.stays[0]?.status, "reubicada");
+  assert.equal(store.getSlotHistory("08A07")?.stays[0]?.leftTo, "08A09");
+  assert.equal(store.getSlotHistory("08A09")?.stays[0]?.arrival, "reubicacion");
+  assert.equal(store.getSlotHistory("08A09")?.stays[0]?.fromLocation, "08A07");
+  assert.equal(store.getSlotHistory("08A09")?.stays[0]?.status, "presente");
+  assert.equal(store.getDashboard().movements.some((movement) => movement.note === "08A07 → 08A09"), true);
 
   delete process.env.ALMACEN_EMPTY;
   process.env.ALMACEN_DATA_PATH = path.join(dir, "semilla.json");

@@ -1,0 +1,200 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { formatInt } from "@/lib/format";
+import type { Level } from "@/lib/types";
+import { DEPTH_COUNT, LEVELS, RACK_COUNT, locationId } from "@/lib/warehouse";
+
+const LEVEL_NAME: Record<Level, string> = {
+  A: "Nivel A · piso",
+  B: "Nivel B",
+  C: "Nivel C",
+  D: "Nivel D · arriba",
+};
+
+export function LocationPicker({
+  open,
+  palletTotal,
+  unavailable,
+  value,
+  onChange,
+  onClose,
+  single = false,
+}: {
+  open: boolean;
+  palletTotal: number;
+  unavailable: string[];
+  value: string[];
+  onChange: (locations: string[]) => void;
+  onClose: () => void;
+  single?: boolean;
+}) {
+  const [rack, setRack] = useState<number | null>(null);
+  const taken = useMemo(() => new Set(unavailable), [unavailable]);
+  const chosen = useMemo(() => new Set(value), [value]);
+  const racks = useMemo(() => {
+    return Array.from({ length: RACK_COUNT }, (_, index) => {
+      const number = index + 1;
+      let free = 0;
+      let picked = 0;
+      for (const level of LEVELS) {
+        for (let depth = 1; depth <= DEPTH_COUNT; depth += 1) {
+          const id = locationId(number, level, depth);
+          if (chosen.has(id)) picked += 1;
+          else if (!taken.has(id)) free += 1;
+        }
+      }
+      return { number, free, picked };
+    });
+  }, [taken, chosen]);
+  const slots = useMemo(() => {
+    if (rack == null) return [];
+    const rows: { id: string; level: Level; depth: number }[] = [];
+    for (const level of LEVELS) {
+      for (let depth = 1; depth <= DEPTH_COUNT; depth += 1) {
+        const id = locationId(rack, level, depth);
+        if (!taken.has(id)) rows.push({ id, level, depth });
+      }
+    }
+    return rows;
+  }, [rack, taken]);
+  const pending = Math.max(0, palletTotal - value.length);
+  const freeLeft = racks.reduce((sum, item) => sum + item.free, 0);
+
+  useEffect(() => {
+    if (open) setRack(null);
+  }, [open]);
+
+  useEffect(() => {
+    if (!open) return;
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") onClose();
+    }
+    document.addEventListener("keydown", onKey);
+    const previous = document.body.style.overflow;
+    document.body.style.overflow = "hidden";
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.body.style.overflow = previous;
+    };
+  }, [open, onClose]);
+
+  if (!open) return null;
+
+  function toggle(id: string) {
+    if (chosen.has(id)) {
+      onChange(value.filter((item) => item !== id));
+      return;
+    }
+    if (value.length >= palletTotal) return;
+    onChange([...value, id]);
+  }
+
+  const rackFree = rack == null ? 0 : (racks.find((item) => item.number === rack)?.free ?? 0);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#071422]/60 p-4" onClick={onClose}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="elegir-ubicacion-titulo"
+        className="grid h-[min(85vh,720px)] w-full max-w-4xl grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-xl bg-white shadow-xl"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
+          <div>
+            <h2 id="elegir-ubicacion-titulo" className="text-lg font-semibold">
+              {rack == null ? (single ? "Elige el rack de destino" : "Elige el rack") : `Rack ${String(rack).padStart(2, "0")}`}
+            </h2>
+            <p className="mt-1 text-sm text-stone-600">
+              {single
+                ? value.length === 1
+                  ? `Casillero elegido: ${value[0]}.`
+                  : "Elige un casillero libre. El actual no aparece porque está ocupado."
+                : `Paletas ubicadas ${formatInt(value.length)} de ${formatInt(palletTotal)}.${pending > 0 ? ` Faltan ${formatInt(pending)}.` : " Ya están todas."}`}
+            </p>
+          </div>
+          <button className="btn-quiet" type="button" onClick={onClose}>
+            Cerrar
+          </button>
+        </header>
+        <div className="min-h-0 overflow-y-auto px-5 py-4">
+          {rack == null ? (
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {racks.map((item) => {
+                const disabled = item.free === 0 && item.picked === 0;
+                return (
+                  <button
+                    key={item.number}
+                    type="button"
+                    className="rounded-lg border border-line px-3 py-3 text-left hover:border-copper disabled:cursor-not-allowed disabled:opacity-40"
+                    disabled={disabled}
+                    onClick={() => setRack(item.number)}
+                  >
+                    <span className="block font-mono text-lg font-semibold">{String(item.number).padStart(2, "0")}</span>
+                    <span className="mt-1 block text-xs text-stone-600">
+                      {item.free === 0 ? "Sin casilleros libres" : `${formatInt(item.free)} libres`}
+                      {item.picked > 0 ? ` · ${formatInt(item.picked)} elegidas` : ""}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            <div className="grid gap-4">
+              <p className="text-sm text-stone-700">Los casilleros libres van del piso hacia arriba, y en cada nivel de la profundidad 01 a la 42.</p>
+              {pending > 0 && rackFree === 0 ? (
+                <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                  {single
+                    ? "Este rack no tiene casilleros libres. Vuelve atrás y elige otro."
+                    : freeLeft === 0
+                      ? "Este rack ya no tiene casilleros libres y el resto del almacén tampoco. Las paletas que faltan quedan en el pasillo."
+                      : `Este rack ya no tiene casilleros libres. Vuelve atrás y elige otro rack para las ${formatInt(pending)} paletas que faltan.`}
+                </p>
+              ) : null}
+              {LEVELS.map((level) => {
+                const levelSlots = slots.filter((slot) => slot.level === level);
+                if (levelSlots.length === 0) return null;
+                return (
+                  <section key={level}>
+                    <h3 className="text-sm font-semibold">{LEVEL_NAME[level]}</h3>
+                    <div className="mt-2 grid grid-cols-[repeat(auto-fill,minmax(4.6rem,1fr))] gap-1.5">
+                      {levelSlots.map((slot) => {
+                        const index = value.indexOf(slot.id);
+                        const selected = index >= 0;
+                        return (
+                          <button
+                            key={slot.id}
+                            type="button"
+                            aria-pressed={selected}
+                            className={selected ? "rounded-md bg-copper px-2 py-2 text-xs font-semibold text-white" : "rounded-md bg-[#e7eef4] px-2 py-2 text-xs font-semibold text-ink hover:bg-[#d5e3ef]"}
+                            onClick={() => toggle(slot.id)}
+                          >
+                            <span className="block font-mono">{slot.level}{String(slot.depth).padStart(2, "0")}</span>
+                            {selected ? <span className="block">Paleta {index + 1}</span> : null}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </section>
+                );
+              })}
+            </div>
+          )}
+        </div>
+        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
+          {rack == null ? (
+            <span className="text-sm text-stone-600">Selecciona un rack para ver sus casilleros.</span>
+          ) : (
+            <button className="btn-quiet" type="button" onClick={() => setRack(null)}>
+              Volver a los racks
+            </button>
+          )}
+          <button className="btn" type="button" onClick={onClose} disabled={pending > 0 && freeLeft > 0}>
+            Listo
+          </button>
+        </footer>
+      </div>
+    </div>
+  );
+}

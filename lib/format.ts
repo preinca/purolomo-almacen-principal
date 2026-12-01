@@ -33,6 +33,64 @@ export function formatLocation(id: string) {
   return `Rack ${match[1]} · Nivel ${match[2]} · Profundidad ${match[3]}`;
 }
 
+const LEVEL_LABEL: Record<string, string> = {
+  A: "piso A",
+  B: "nivel B",
+  C: "nivel C",
+  D: "nivel D",
+};
+
+function depthRanges(depths: number[]) {
+  const unique = [...new Set(depths)].sort((a, b) => a - b);
+  if (unique.length === 0) return "";
+  const parts: string[] = [];
+  let start = unique[0];
+  let previous = unique[0];
+  for (let index = 1; index <= unique.length; index += 1) {
+    const depth = unique[index];
+    if (depth === previous + 1) {
+      previous = depth;
+      continue;
+    }
+    const from = String(start).padStart(2, "0");
+    const to = String(previous).padStart(2, "0");
+    parts.push(start === previous ? from : `${from} a ${to}`);
+    start = depth;
+    previous = depth;
+  }
+  return parts.join(", ");
+}
+
+export function describeLocations(locations: { locationId: string }[]) {
+  if (locations.length === 0) return { title: "Sin saldo", lines: [] as string[] };
+  if (locations.length === 1) return { title: locations[0].locationId, lines: [formatLocation(locations[0].locationId)] };
+  const groups = new Map<string, { rack: string; level: string; depths: number[] }>();
+  let aisle = 0;
+  const loose: string[] = [];
+  for (const location of locations) {
+    if (location.locationId === "PASILLO") {
+      aisle += 1;
+      continue;
+    }
+    const match = /^(\d{2})([ABCD])(\d{2})$/.exec(location.locationId);
+    if (!match) {
+      loose.push(location.locationId);
+      continue;
+    }
+    const key = `${match[1]}-${match[2]}`;
+    const group = groups.get(key) ?? { rack: match[1], level: match[2], depths: [] };
+    group.depths.push(Number(match[3]));
+    groups.set(key, group);
+  }
+  const lines = [...groups.values()]
+    .sort((a, b) => a.rack.localeCompare(b.rack) || a.level.localeCompare(b.level))
+    .map((group) => `Rack ${group.rack} · ${LEVEL_LABEL[group.level] ?? group.level} · ${depthRanges(group.depths)}`);
+  if (aisle === 1) lines.push("1 en el pasillo");
+  if (aisle > 1) lines.push(`${aisle} en el pasillo`);
+  lines.push(...loose);
+  return { title: `${formatInt(locations.length)} paletas`, lines };
+}
+
 export function expiryPhrase(iso: string, today = todayISO()) {
   const days = daysUntil(iso, today);
   if (days === 0) return "vence hoy";

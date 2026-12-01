@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status-pill";
-import { expiryPhrase, formatDate, formatInt, formatKg, formatLocation } from "@/lib/format";
+import { describeLocations, expiryPhrase, formatDate, formatInt, formatKg } from "@/lib/format";
 import { getLots } from "@/lib/store";
 
 export default async function InventarioPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
@@ -58,16 +58,7 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
                     <span className="mt-1 block text-xs text-stone-600">{expiryPhrase(row.expiresAt)}</span>
                   </td>
                   <td>
-                    {row.locations.length === 0 ? (
-                      "Sin saldo"
-                    ) : (
-                      row.locations.map((location) => (
-                        <span key={location.stockId} className="block font-mono text-xs">
-                          {location.pallet != null ? `P${String(location.pallet).padStart(2, "0")} ` : ""}
-                          {location.locationId} · {formatLocation(location.locationId)}
-                        </span>
-                      ))
-                    )}
+                    <LocationCell locations={row.locations} />
                   </td>
                   <td>
                     <StatusPill status={row.status} />
@@ -78,6 +69,22 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
           </tbody>
         </table>
       </div>
+    </div>
+  );
+}
+
+function LocationCell({ locations }: { locations: { locationId: string; pallet: number | null }[] }) {
+  const summary = describeLocations(locations);
+  const single = locations.length === 1 ? locations[0] : null;
+  const title = single?.pallet != null ? `P${String(single.pallet).padStart(2, "0")} ${summary.title}` : summary.title;
+  return (
+    <div>
+      <p className="font-mono text-sm font-semibold">{title}</p>
+      {summary.lines.map((line) => (
+        <p key={line} className="text-xs text-stone-600">
+          {line}
+        </p>
+      ))}
     </div>
   );
 }

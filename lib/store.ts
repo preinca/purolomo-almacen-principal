@@ -17,6 +17,8 @@ import type {
   PasilloItem,
   Product,
   RackSummary,
+  SlotNotice,
+  SlotStay,
   Stock,
 } from "./types";
 import {
@@ -56,6 +58,7 @@ export type ReceiveInput = {
   rack: number | null;
   level: Level | null;
   depth: number | null;
+  locations: string[] | null;
 };
 
 const PALLET_NOTE = /^Paleta (\d+)\/(\d+)/;
@@ -324,6 +327,7 @@ export function getReceptionContext() {
     capacity: capacityFromSets(occupied, blocked),
     pasillo: db.stocks.filter((stock) => stock.locationId === PASILLO && stock.units > 0).length,
     today: todayISO(),
+    unavailable: [...occupied, ...blocked],
   };
 }
 
@@ -439,6 +443,157 @@ export function getHistory(type: "entrada" | "salida") {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
 }
 
+function localMonth(iso: string) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return iso.slice(0, 7);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`;
+}
+
+function relocationEnds(note: string) {
+  const match = /^(.+?)\s*→\s*(.+)$/.exec(note.trim());
+  if (!match) return null;
+  return { from: match[1].trim().toUpperCase(), to: match[2].trim().toUpperCase() };
+}
+
+function palletLabel(note: string) {
+  const match = /^Paleta (\d+)\/(\d+)/.exec(note.trim());
+  if (!match) return null;
+  return `${Number(match[1])} de ${Number(match[2])}`;
+}
+
+function slotRelation(movement: Movement, id: string) {
+  const here = movement.locationId.toUpperCase() === id;
+  if (movement.type === "reubicacion") {
+    const ends = relocationEnds(movement.note);
+    const from = ends?.from ?? "";
+    const to = (ends?.to ?? movement.locationId).toUpperCase();
+    if (from === id && to !== id) return "left" as const;
+    if (to === id || here) return "arrived" as const;
+    return null;
+  }
+  if (!here) return null;
+  if (movement.type === "entrada") return "arrived" as const;
+  if (movement.type === "salida") return "left" as const;
+  if (movement.type === "bloqueo" || movement.type === "desbloqueo") return "notice" as const;
+  return null;
+}
+
+export function getSlotHistory(rawId: string) {
+  const id = rawId.trim().toUpperCase();
+  if (!parseLocation(id)) return null;
+  const db = load();
+  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
+  const products = productMap(db);
+  const palletByLot = new Map<string, string>();
+  for (const movement of db.movements) {
+    if (movement.type !== "entrada" || !movement.lotId) continue;
+    const label = palletLabel(movement.note);
+    if (!label) continue;
+    const key = `${movement.lotId}|${movement.units}|${movement.weight}`;
+    const previous = palletByLot.get(key);
+    palletByLot.set(key, previous && previous !== label ? "" : label);
+  }
+  const stays: SlotStay[] = [];
+  const notices: SlotNotice[] = [];
+  const relevant = db.movements
+    .map((movement) => ({ movement, relation: slotRelation(movement, id) }))
+    .filter((item) => item.relation != null)
+    .sort((a, b) => a.movement.createdAt.localeCompare(b.movement.createdAt) || a.movement.id.localeCompare(b.movement.id));
+  for (const item of relevant) {
+    const movement = item.movement;
+    const relation = item.relation;
+    if (relation === "notice") {
+      if (movement.type !== "bloqueo" && movement.type !== "desbloqueo") continue;
+      notices.push({
+        id: movement.id,
+        createdAt: movement.createdAt,
+        month: localMonth(movement.createdAt),
+        kind: movement.type,
+        note: movement.note,
+      });
+      continue;
+    }
+    if (!movement.lotId) continue;
+    const lot = lots.get(movement.lotId);
+    const product = lot ? products.get(lot.productId) : undefined;
+    if (relation === "arrived") {
+      const month = localMonth(movement.createdAt);
+      stays.push({
+        key: movement.id,
+        lotId: movement.lotId,
+        productCode: product?.code ?? "",
+        productName: product?.name ?? "Materia prima",
+        unit: product?.unit ?? "unidad",
+        documentRef: lot?.documentRef ?? "",
+        palletLabel: movement.type === "entrada" ? palletLabel(movement.note) : palletByLot.get(`${movement.lotId}|${movement.units}|${movement.weight}`) || null,
+        arrivedAt: movement.createdAt,
+        knownArrival: true,
+        arrival: movement.type === "reubicacion" ? "reubicacion" : "entrada",
+        fromLocation: movement.type === "reubicacion" ? (relocationEnds(movement.note)?.from ?? null) : null,
+        units: movement.units,
+        weight: movement.weight,
+        steps: [],
+        status: "presente",
+        leftAt: null,
+        leftTo: null,
+        months: [month],
+      });
+      continue;
+    }
+    let stay = [...stays].reverse().find((row) => row.lotId === movement.lotId && row.status === "presente");
+    if (!stay) {
+      const month = localMonth(movement.createdAt);
+      stay = {
+        key: movement.id,
+        lotId: movement.lotId,
+        productCode: product?.code ?? "",
+        productName: product?.name ?? "Materia prima",
+        unit: product?.unit ?? "unidad",
+        documentRef: lot?.documentRef ?? "",
+        palletLabel: palletByLot.get(`${movement.lotId}|${movement.units}|${movement.weight}`) || null,
+        arrivedAt: movement.createdAt,
+        knownArrival: false,
+        arrival: "entrada",
+        fromLocation: null,
+        units: movement.units,
+        weight: movement.weight,
+        steps: [],
+        status: "presente",
+        leftAt: null,
+        leftTo: null,
+        months: [month],
+      };
+      stays.push(stay);
+    }
+    const moved = movement.type === "reubicacion";
+    const ends = moved ? relocationEnds(movement.note) : null;
+    const sent = stay.steps.reduce((sum, step) => sum + step.units, 0);
+    const remaining = stay.units - sent - movement.units;
+    const freed = !moved && (remaining <= 0 || /liberada/i.test(movement.note));
+    stay.steps.push({
+      createdAt: movement.createdAt,
+      kind: moved ? "reubicacion" : "salida",
+      units: movement.units,
+      weight: movement.weight,
+      freed,
+      toLocation: moved ? (ends?.to ?? movement.locationId) : null,
+    });
+    const month = localMonth(movement.createdAt);
+    if (!stay.months.includes(month)) stay.months.push(month);
+    if (moved) {
+      stay.status = "reubicada";
+      stay.leftAt = movement.createdAt;
+      stay.leftTo = ends?.to ?? movement.locationId;
+    } else if (freed) {
+      stay.status = "salida";
+      stay.leftAt = movement.createdAt;
+    }
+  }
+  stays.sort((a, b) => b.arrivedAt.localeCompare(a.arrivedAt) || b.key.localeCompare(a.key));
+  notices.sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+  return { id, stays, notices };
+}
+
 export function getExpirations() {
   const rows = lotRows(load()).filter((row) => row.unitsAvailable > 0);
   return {
@@ -456,6 +611,11 @@ export function getProductCatalog() {
       ...product,
       lots: db.lots.filter((lot) => lot.productId === product.id).length,
     }));
+}
+
+export function listUnavailable() {
+  const db = load();
+  return [...occupiedSet(db), ...blockedSet(db)];
 }
 
 export function getMap(rack: number) {
@@ -494,13 +654,14 @@ export function getMap(rack: number) {
           units: stock.units,
           status: lotStatus(stock.units, lot.expiresAt, today),
           reason: null,
+          stockId: stock.id,
         };
       }
       const reason = reasons.get(id);
       if (reason) {
-        return { id, level, depth, state: "bloqueado", lotId: null, productCode: null, units: null, status: null, reason };
+        return { id, level, depth, state: "bloqueado", lotId: null, stockId: null, productCode: null, units: null, status: null, reason };
       }
-      return { id, level, depth, state: "libre", lotId: null, productCode: null, units: null, status: null, reason: null };
+      return { id, level, depth, state: "libre", lotId: null, stockId: null, productCode: null, units: null, status: null, reason: null };
     }),
   }));
   return {
@@ -527,6 +688,28 @@ export function createProduct(input: { code: string; name: string; unit: string 
     db.products.push(product);
     return product;
   });
+}
+
+function assignChosen(occupied: Set<string>, blocked: Set<string>, locations: string[]) {
+  const seen = new Set<string>();
+  const slots: { locationId: string; temporary: boolean }[] = [];
+  for (const raw of locations) {
+    const id = raw.trim().toUpperCase();
+    if (id === PASILLO) {
+      slots.push({ locationId: PASILLO, temporary: true });
+      continue;
+    }
+    if (seen.has(id)) fail(`La ubicación ${id} está repetida.`);
+    seen.add(id);
+    if (!parseLocation(id)) fail("Hay una ubicación que no existe en el mapa.");
+    if (occupied.has(id)) fail(`La ubicación ${id} ya tiene un lote.`);
+    if (blocked.has(id)) fail(`La ubicación ${id} está bloqueada.`);
+    slots.push({ locationId: id, temporary: false });
+    occupied.add(id);
+  }
+  const aisle = slots.some((slot) => slot.temporary);
+  if (aisle && firstFree(occupied, blocked)) fail("Todavía hay ubicaciones libres. El pasillo se usa cuando los racks llegan al máximo.");
+  return slots;
 }
 
 function assignPallets(occupied: Set<string>, blocked: Set<string>, count: number, requestedId: string | null) {
@@ -574,17 +757,24 @@ export function receive(input: ReceiveInput) {
     if (input.expiresAt < input.receivedAt) fail("El vencimiento es anterior a la recepción.");
     const documentRef = input.documentRef.trim();
     if (documentRef.length > 80) fail("El documento es demasiado largo.");
-    if (input.mode !== "auto" && input.mode !== "manual" && input.mode !== "pasillo") fail("No se indicó cómo ubicar el lote.");
+    if (input.mode !== "auto" && input.mode !== "manual" && input.mode !== "pasillo" && input.mode !== "slots") fail("No se indicó cómo ubicar el lote.");
 
     const occupied = new Set(occupiedSet(db));
     const blocked = blockedSet(db);
-    let requestedId: string | null = null;
-    if (input.mode === "pasillo") requestedId = PASILLO;
-    if (input.mode === "manual") {
-      if (!input.level || input.rack == null || input.depth == null) fail("Completa rack, nivel y profundidad.");
-      requestedId = locationId(input.rack, input.level, input.depth);
+    let slots: { locationId: string; temporary: boolean }[];
+    if (input.mode === "slots") {
+      const locations = input.locations ?? [];
+      if (locations.length !== plan.pallets.length) fail("Elige un casillero para cada paleta.");
+      slots = assignChosen(occupied, blocked, locations);
+    } else {
+      let requestedId: string | null = null;
+      if (input.mode === "pasillo") requestedId = PASILLO;
+      if (input.mode === "manual") {
+        if (!input.level || input.rack == null || input.depth == null) fail("Completa rack, nivel y profundidad.");
+        requestedId = locationId(input.rack, input.level, input.depth);
+      }
+      slots = assignPallets(occupied, blocked, plan.pallets.length, requestedId);
     }
-    const slots = assignPallets(occupied, blocked, plan.pallets.length, requestedId);
     const lotId = nextLotId(db, input.receivedAt);
     const now = new Date().toISOString();
     const palletCount = plan.pallets.length;
@@ -774,6 +964,36 @@ export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack
       createdAt: new Date().toISOString(),
     });
     return { lotId: lot.id, locationId: target };
+  });
+}
+
+export function movePallet(input: { stockId: string; locationId: string }) {
+  return update((db) => {
+    const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
+    if (!stock) fail("Ese saldo ya no está disponible.");
+    if (stock.locationId === PASILLO || stock.temporary) fail("Las paletas del pasillo se reubican desde el pasillo, no con este cambio.");
+    const target = input.locationId.trim().toUpperCase();
+    if (target === PASILLO) fail("El pasillo solo se usa cuando no quedan casilleros libres.");
+    if (target === stock.locationId) fail("Elige un casillero distinto.");
+    if (!parseLocation(target)) fail("Esa ubicación no existe en el mapa.");
+    const occupied = occupiedSet(db);
+    const blocked = blockedSet(db);
+    if (occupied.has(target)) fail(`La ubicación ${target} ya tiene un lote.`);
+    if (blocked.has(target)) fail(`La ubicación ${target} está bloqueada.`);
+    const from = stock.locationId;
+    const lot = db.lots.find((item) => item.id === stock.lotId);
+    if (!lot) fail("No se encontró el lote.");
+    stock.locationId = target;
+    pushMovement(db, {
+      type: "reubicacion",
+      lotId: lot.id,
+      locationId: target,
+      units: stock.units,
+      weight: round3(stock.units * kgPerUnit(stock, lot)),
+      note: `${from} → ${target}`,
+      createdAt: new Date().toISOString(),
+    });
+    return { lotId: lot.id, from, locationId: target };
   });
 }
 

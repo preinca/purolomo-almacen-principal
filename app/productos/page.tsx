@@ -2,15 +2,17 @@ import { createProduct } from "@/app/actions";
 import { Banner } from "@/components/banner";
 import { PageHeader } from "@/components/page-header";
 import { getProductCatalog } from "@/lib/store";
+import { exigirSesion } from "@/lib/usuarios";
 
 export default async function ProductosPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
+  const sesion = await exigirSesion();
   const params = await searchParams;
   const products = getProductCatalog();
   return (
     <div className="mx-auto grid w-full max-w-4xl gap-6">
       <PageHeader title="Productos" lede="El código de producto identifica la materia prima. Cada recepción crea un lote distinto." />
       <Banner code={params.ok} error={params.error} />
-      <form action={createProduct} className="panel grid gap-4 md:grid-cols-4">
+      {sesion.rango === "administrador" ? <form action={createProduct} className="panel grid gap-4 md:grid-cols-4">
         <label className="text-sm font-medium md:col-span-1">
           Código
           <input className="field font-mono" name="code" required maxLength={20} placeholder="MP-0001" />
@@ -28,7 +30,7 @@ export default async function ProductosPage({ searchParams }: { searchParams: Pr
             Agregar producto
           </button>
         </div>
-      </form>
+      </form> : null}
       <div className="overflow-x-auto rounded-xl border border-line bg-card">
         <table className="sheet">
           <thead>

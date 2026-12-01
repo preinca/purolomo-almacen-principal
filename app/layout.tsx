@@ -1,5 +1,9 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { cerrarSesion } from "@/app/usuarios-acciones";
 import { Nav } from "@/components/nav";
+import { menuDe, nombreRango } from "@/lib/acceso";
+import { exigirSesion } from "@/lib/usuarios";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -10,24 +14,44 @@ export const metadata: Metadata = {
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
 
-export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+export default async function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
+  const path = (await headers()).get("x-pathname") ?? "";
+  if (path === "/entrar") {
+    return (
+      <html lang="es">
+        <body className="min-h-screen bg-paper font-sans text-ink antialiased">{children}</body>
+      </html>
+    );
+  }
+  const sesion = await exigirSesion();
   return (
     <html lang="es">
       <body className="min-h-screen bg-paper font-sans text-ink antialiased">
         <a href="#contenido" className="sr-only focus:not-sr-only focus:absolute focus:left-4 focus:top-4 focus:z-50 focus:rounded-md focus:bg-white focus:px-3 focus:py-2">
           Saltar al contenido
         </a>
-        <div className="md:grid md:min-h-screen md:grid-cols-[260px_1fr]">
+        <div className="app-shell md:grid md:min-h-screen md:grid-cols-[260px_1fr]">
           <aside className="no-print flex flex-col bg-navy text-white md:sticky md:top-0 md:h-screen">
             <div className="flex items-center justify-center px-4 py-4">
               <div className="rounded-md bg-white px-2 py-1.5">
                 <img src="/logo-purolomo.png" alt="Purolomo" className="h-9 w-auto max-w-[196px] object-contain" />
               </div>
             </div>
-            <Nav />
-            <p className="mt-auto hidden px-5 py-4 text-[11px] text-white/35 md:block">Planta Embutidos Cagua · Almacén principal</p>
+            <Nav groups={menuDe(sesion.rango)} />
+            <p className="hidden px-5 py-4 text-[11px] text-white/35 md:block">Planta Embutidos Cagua · Almacén principal</p>
           </aside>
-          <div className="min-w-0 bg-paper">
+          <div className="flex min-w-0 flex-col bg-paper">
+            <header className="no-print sticky top-0 z-20 flex items-center justify-end gap-2 border-b border-black/5 bg-white px-3 py-2.5 sm:gap-3 sm:px-5">
+              <div className="hidden text-right sm:block">
+                <p className="text-xs font-semibold leading-tight">{sesion.nombre}</p>
+                <p className="text-[10px] uppercase tracking-wide text-stone-500">{nombreRango(sesion.rango)}</p>
+              </div>
+              <form action={cerrarSesion}>
+                <button type="submit" className="h-8 rounded-lg border border-line bg-white px-2.5 text-sm font-medium hover:bg-[#f4f4f4]">
+                  Salir
+                </button>
+              </form>
+            </header>
             <main id="contenido" className="px-4 py-6 md:px-8">
               {children}
             </main>

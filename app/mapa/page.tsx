@@ -3,9 +3,11 @@ import { MapBoard } from "@/components/map-board";
 import { PageHeader } from "@/components/page-header";
 import { RackOverview } from "@/components/rack-overview";
 import { formatLocation, rackCode } from "@/lib/format";
-import { getMap } from "@/lib/store";
+import { getMap, listUnavailable } from "@/lib/store";
+import { exigirSesion } from "@/lib/usuarios";
 
 export default async function MapaPage({ searchParams }: { searchParams: Promise<{ rack?: string }> }) {
+  const sesion = await exigirSesion();
   const params = await searchParams;
   const requested = Number(params.rack ?? "1");
   const data = getMap(Number.isInteger(requested) ? requested : 1);
@@ -23,7 +25,12 @@ export default async function MapaPage({ searchParams }: { searchParams: Promise
       <p className="text-sm text-stone-700">
         {data.suggestion ? `Primera ubicación libre del almacén: ${data.suggestion} · ${formatLocation(data.suggestion)}.` : "No quedan ubicaciones libres en los racks. La próxima recepción va al pasillo."}
       </p>
-      <MapBoard levels={data.levels} />
+      <MapBoard
+        levels={data.levels}
+        canBlock={sesion.rango === "administrador"}
+        canMove={sesion.rango === "administrador"}
+        unavailable={sesion.rango === "administrador" ? listUnavailable() : []}
+      />
     </div>
   );
 }

@@ -2,12 +2,15 @@ import Link from "next/link";
 import QRCode from "qrcode";
 import { notFound } from "next/navigation";
 import { Banner } from "@/components/banner";
+import { LabelCard } from "@/components/label-card";
 import { PrintButton } from "@/components/print-button";
-import { RelocateForm } from "@/components/relocate-form";
 import { StatusPill } from "@/components/status-pill";
+import { StockPlaces } from "@/components/stock-places";
 import { expiryPhrase, formatDate, formatInt, formatKg, formatLocation, formatWhen, movementLabel } from "@/lib/format";
 import { lotQrPayload } from "@/lib/qr";
-import { getLotDetail } from "@/lib/store";
+import { puedeReubicar } from "@/lib/acceso";
+import { getLotDetail, listUnavailable } from "@/lib/store";
+import { exigirSesion } from "@/lib/usuarios";
 import type { LotStatus } from "@/lib/types";
 
 export default async function LotPage({
@@ -17,6 +20,7 @@ export default async function LotPage({
   params: Promise<{ id: string }>;
   searchParams: Promise<{ ok?: string; error?: string }>;
 }) {
+  const sesion = await exigirSesion();
   const { id } = await params;
   const query = await searchParams;
   const detail = getLotDetail(decodeURIComponent(id));
@@ -44,8 +48,6 @@ export default async function LotPage({
           qr: await QRCode.toDataURL(detail.lot.id, { margin: 1, width: 240, errorCorrectionLevel: "M" }),
         },
       ];
-  const receivedWeight = detail.movements.filter((movement) => movement.type === "entrada").reduce((sum, movement) => sum + movement.weight, 0);
-  const severalPallets = (detail.lot.palletCount ?? 0) > 1;
   return (
     <div className="mx-auto grid w-full max-w-4xl gap-6">
       <p className="no-print text-sm">
@@ -81,67 +83,48 @@ export default async function LotPage({
           <p className="text-sm text-stone-600">{fefoText(detail.status, detail.fefoPriority)}</p>
         </article>
       </section>
-      <section className="no-print panel">
-        <h2 className="font-semibold">Ubicación y saldo</h2>
-        {detail.stocks.length === 0 ? (
+      {detail.stocks.length === 0 ? (
+        <section className="no-print panel">
+          <h2 className="font-semibold">Ubicación y saldo</h2>
           <p className="mt-2 text-sm">Este lote no tiene saldo.</p>
-        ) : (
-          <ul className="mt-3 divide-y divide-line">
-            {detail.stocks.map((stock) => (
-              <li key={stock.stockId} className="py-3 text-sm">
-                <p className="font-mono font-semibold">
-                  {stock.pallet != null && severalPallets ? `Paleta ${stock.pallet} · ` : ""}
-                  {stock.locationId}
-                </p>
-                <p>{formatLocation(stock.locationId)}</p>
-                <p className="tabular-nums">
-                  {formatInt(stock.units)} {detail.product.unit} × {formatKg(stock.weightPerUnit)} · {formatKg(stock.weight)}
-                </p>
-                {stock.temporary ? <RelocateForm stockId={stock.stockId} lotId={detail.lot.id} suggestion={detail.suggestion} /> : null}
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
+        </section>
+      ) : (
+        <StockPlaces
+          stocks={detail.stocks}
+          unit={detail.product.unit}
+          lotId={detail.lot.id}
+          suggestion={detail.suggestion}
+          canRelocate={puedeReubicar(sesion.rango)}
+          canMove={sesion.rango === "administrador"}
+          unavailable={sesion.rango === "administrador" ? listUnavailable() : []}
+        />
+      )}
       <div className="no-print">
         <PrintButton label={labels.length > 1 ? "Imprimir todas las etiquetas" : "Imprimir etiqueta"} />
       </div>
-      <div className="print-sheet grid gap-6">
-      {labels.map((label) => (
-        <section key={label.key} className="print-label panel grid gap-4 sm:grid-cols-[220px_1fr]">
-          <img src={label.qr} alt={`Código QR del lote ${detail.lot.id}${label.locationId ? ` en ${label.locationId}` : ""}`} width={220} height={220} />
-          <div className="text-sm leading-6">
-            <p className="text-xs uppercase tracking-wide text-stone-500">Etiqueta de lote</p>
-            <p className="font-mono text-2xl font-semibold">{detail.lot.id}</p>
-            <p>
-              {detail.product.code} · {detail.product.name}
-            </p>
-            {label.pallet != null && severalPallets ? (
-              <p className="font-semibold">
-                Paleta {label.pallet} de {detail.lot.palletCount}
-              </p>
-            ) : null}
-            {label.locationId ? (
-              <>
-                <p className="font-mono text-lg font-semibold">{label.locationId}</p>
-                <p>{formatLocation(label.locationId)}</p>
-              </>
-            ) : (
-              <p>Sin ubicación con saldo.</p>
-            )}
-            <p>
-              {label.pallet != null ? "Esta paleta: " : "Recibido: "}
-              {formatInt(label.units)} {detail.product.unit} × {formatKg(label.weightPerUnit)}
-            </p>
-            <p>Peso: {formatKg(label.weight)}</p>
-            {severalPallets ? <p>Lote recibido: {formatKg(receivedWeight)}</p> : null}
-            <p>Recepción: {formatDate(detail.lot.receivedAt)}</p>
-            <p>Vencimiento: {formatDate(detail.lot.expiresAt)}</p>
-            {detail.lot.documentRef ? <p>Documento: {detail.lot.documentRef}</p> : null}
-            <p className="mt-2 text-stone-600">El QR identifica esta paleta y su ubicación. Al retirar todo su saldo, esa ubicación queda libre.</p>
-          </div>
-        </section>
-      ))}
+      <div className="print-sheet grid gap-4">
+        {labels.map((label) => (
+          <LabelCard
+            key={label.key}
+            label={{
+              id: label.key,
+              lotId: detail.lot.id,
+              locationId: label.locationId ?? "Sin saldo",
+              productCode: detail.product.code,
+              productName: detail.product.name,
+              unit: detail.product.unit,
+              units: label.units,
+              weightPerUnit: label.weightPerUnit,
+              weight: label.weight,
+              pallet: label.pallet,
+              palletCount: detail.lot.palletCount,
+              receivedAt: detail.lot.receivedAt,
+              expiresAt: detail.lot.expiresAt,
+              documentRef: detail.lot.documentRef,
+              qr: label.qr,
+            }}
+          />
+        ))}
       </div>
       <section className="no-print panel">
         <h2 className="font-semibold">Historial</h2>

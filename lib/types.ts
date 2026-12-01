@@ -114,6 +114,7 @@ export type MapCell = {
   depth: number;
   state: "libre" | "ocupado" | "bloqueado";
   lotId: string | null;
+  stockId: string | null;
   productCode: string | null;
   units: number | null;
   status: LotStatus | null;
@@ -146,6 +147,44 @@ export type FefoRow = {
 
 export type MovementRow = Movement & { productCode: string | null };
 
+export type SlotStayStep = {
+  createdAt: string;
+  kind: "salida" | "reubicacion";
+  units: number;
+  weight: number;
+  freed: boolean;
+  toLocation: string | null;
+};
+
+export type SlotStay = {
+  key: string;
+  lotId: string;
+  productCode: string;
+  productName: string;
+  unit: string;
+  documentRef: string;
+  palletLabel: string | null;
+  arrivedAt: string;
+  knownArrival: boolean;
+  arrival: "entrada" | "reubicacion";
+  fromLocation: string | null;
+  units: number;
+  weight: number;
+  steps: SlotStayStep[];
+  status: "presente" | "salida" | "reubicada";
+  leftAt: string | null;
+  leftTo: string | null;
+  months: string[];
+};
+
+export type SlotNotice = {
+  id: string;
+  createdAt: string;
+  month: string;
+  kind: "bloqueo" | "desbloqueo";
+  note: string;
+};
+
 export type PasilloItem = {
   stockId: string;
   lotId: string;
@@ -169,4 +208,4 @@ export type LotDetail = {
   suggestion: string | null;
 };
 
-export type LocationMode = "auto" | "manual" | "pasillo";
+export type LocationMode = "auto" | "manual" | "pasillo" | "slots";

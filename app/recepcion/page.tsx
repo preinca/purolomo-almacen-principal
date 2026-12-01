@@ -10,7 +10,7 @@ export default function RecepcionPage() {
     <div className="mx-auto grid w-full max-w-3xl gap-6">
       <PageHeader
         title="Recepción"
-        lede="Indica los kilos totales y cómo se acomodan las paletas. El sistema calcula el peso de cada una y genera todas las etiquetas para imprimirlas juntas."
+        lede="Pulsa Iniciar Recepción para registrar la materia prima. Lo que escribas se conserva en este equipo hasta que registres la entrada o canceles la recepción."
       />
       <p className="text-sm text-stone-700">
         Libres {formatInt(data.capacity.free)} · Bloqueadas {formatInt(data.capacity.blocked)} · En pasillo {formatInt(data.pasillo)}
@@ -20,7 +20,7 @@ export default function RecepcionPage() {
           Primero agrega un producto en el <Link className="font-semibold text-copper hover:underline" href="/productos">catálogo</Link>.
         </p>
       ) : (
-        <ReceiveForm products={data.products} suggestion={data.suggestion} today={data.today} freeSlots={data.capacity.free} />
+        <ReceiveForm products={data.products} today={data.today} freeSlots={data.capacity.free} unavailable={data.unavailable} />
       )}
     </div>
   );
