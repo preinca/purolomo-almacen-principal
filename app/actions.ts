@@ -2,8 +2,9 @@
 
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { esDestino } from "@/lib/destinos";
 import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, dispatchByQr, dispatchStock as dispatchStockInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, relocate as relocateInStore, unblockSlots as unblockSlotsInStore } from "@/lib/store";
-import type { Level, LocationMode } from "@/lib/types";
+import type { ExitDestination, Level, LocationMode } from "@/lib/types";
 import { exigirRango } from "@/lib/usuarios";
 
 export type ActionState = { error: string } | null;
@@ -129,16 +130,38 @@ export async function previewQrDispatch(qr: string) {
   }
 }
 
+function salidaBack(destino: string, productId: string) {
+  const params = new URLSearchParams();
+  if (esDestino(destino)) params.set("destino", destino);
+  if (productId && destino !== "descarte") params.set("producto", productId);
+  const query = params.toString();
+  return query ? `/salidas?${query}` : "/salidas";
+}
+
+function destinoDe(formData: FormData): ExitDestination | null {
+  const value = str(formData, "destino");
+  return esDestino(value) ? value : null;
+}
+
+function okDeSalida(destino: ExitDestination | null, freed: boolean, partialLabelId: string | null) {
+  if (destino === "descarte") return freed ? "descarte-libre" : "descarte";
+  if (partialLabelId) return "salida-parcial";
+  return freed ? "salida-libre" : "salida";
+}
+
 export async function dispatchStock(formData: FormData) {
   await exigirRango(["administrador", "pesador"]);
   const productId = str(formData, "productId");
+  const destino = destinoDe(formData);
+  const back = salidaBack(destino ?? "", productId);
   const units = int(formData, "units");
-  const back = `/salidas?producto=${encodeURIComponent(productId)}`;
-  if (units == null) redirect(`${back}&error=${encodeURIComponent("Indica cuántas unidades salen.")}`);
+  if (!destino) redirect(`${back}${back.includes("?") ? "&" : "?"}error=${encodeURIComponent("Elige el destino de la salida.")}`);
+  if (units == null) redirect(`${back}&error=${encodeURIComponent(destino === "descarte" ? "Indica cuántos sacos se descartan." : "Indica cuántos paquetes salen.")}`);
   try {
-    const result = await dispatchStockInStore({ stockId: str(formData, "stockId"), units, qr: str(formData, "qr") });
+    const result = await dispatchStockInStore({ stockId: str(formData, "stockId"), units, qr: str(formData, "qr"), destination: destino });
     refresh();
-    redirect(`${back}&ok=${result.freed ? "salida-libre" : "salida"}`);
+    const etiqueta = result.partialLabelId ? `&etiqueta=${encodeURIComponent(result.partialLabelId)}` : "";
+    redirect(`${back}&ok=${okDeSalida(destino, result.freed, result.partialLabelId)}${etiqueta}`);
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
     redirect(`${back}&error=${encodeURIComponent(error.message)}`);
@@ -147,17 +170,26 @@ export async function dispatchStock(formData: FormData) {
 
 export async function dispatchScanned(formData: FormData) {
   await exigirRango(["administrador", "pesador"]);
+  const destino = destinoDe(formData);
+  const back = salidaBack(destino ?? "", "");
   const qr = str(formData, "qr");
   const unitsText = str(formData, "units");
   const units = unitsText ? int(formData, "units") : null;
-  if (unitsText && units == null) redirect(`/salidas?error=${encodeURIComponent("Indica cuántas unidades salen.")}`);
+  if (!destino) redirect(`${back}${back.includes("?") ? "&" : "?"}error=${encodeURIComponent("Elige el destino de la salida.")}`);
+  if (destino === "descarte" && units == null) redirect(`${back}&error=${encodeURIComponent("Indica cuántos sacos se descartan.")}`);
+  if (unitsText && units == null) redirect(`${back}&error=${encodeURIComponent("Indica cuántas unidades salen.")}`);
   try {
-    const result = await dispatchByQr({ qr, units });
+    const result = await dispatchByQr({ qr, units, destination: destino });
     refresh();
-    redirect(`/salidas?producto=${encodeURIComponent(result.productId)}&ok=${result.freed ? "salida-libre" : "salida"}`);
+    const params = new URLSearchParams();
+    params.set("destino", destino);
+    if (destino !== "descarte" && result.productId) params.set("producto", result.productId);
+    if (result.partialLabelId) params.set("etiqueta", result.partialLabelId);
+    params.set("ok", okDeSalida(destino, result.freed, result.partialLabelId));
+    redirect(`/salidas?${params}`);
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
-    redirect(`/salidas?error=${encodeURIComponent(error.message)}`);
+    redirect(`${back}&error=${encodeURIComponent(error.message)}`);
   }
 }
 

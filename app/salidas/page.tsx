@@ -1,130 +1,97 @@
 import Link from "next/link";
-import { dispatchStock } from "@/app/actions";
+import QRCode from "qrcode";
 import { Banner } from "@/components/banner";
+import { DestinationPicker } from "@/components/destination-picker";
+import { DispatchPicker } from "@/components/dispatch-picker";
 import { ExitScanner } from "@/components/exit-scanner";
+import { FefoExit } from "@/components/fefo-exit";
 import { PageHeader } from "@/components/page-header";
+import { PartialLabelCard } from "@/components/partial-label-card";
 import { StatusPill } from "@/components/status-pill";
+import { esDestino } from "@/lib/destinos";
 import { expiryPhrase, formatDate, formatInt, formatKg, formatLocation } from "@/lib/format";
-import { getDispatch } from "@/lib/store";
+import { partialQrPayload } from "@/lib/qr";
+import { getDispatch, getPartialLabel } from "@/lib/store";
 
-export default async function SalidasPage({ searchParams }: { searchParams: Promise<{ producto?: string; ok?: string; error?: string }> }) {
+export default async function SalidasPage({ searchParams }: { searchParams: Promise<{ producto?: string; destino?: string; ok?: string; error?: string; etiqueta?: string }> }) {
   const params = await searchParams;
-  const data = await getDispatch(params.producto ?? null);
+  const destino = params.destino && esDestino(params.destino) ? params.destino : null;
+  const parcial = params.etiqueta ? await getPartialLabel(params.etiqueta) : null;
+  const parcialQr = parcial ? await QRCode.toDataURL(partialQrPayload(parcial), { margin: 1, width: 240, errorCorrectionLevel: "M" }) : null;
+  const data = await getDispatch(destino && destino !== "descarte" ? (params.producto ?? null) : null);
   const active = data.rows.filter((row) => !row.expired);
   const expired = data.rows.filter((row) => row.expired);
   return (
-    <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-6">
-      <PageHeader
-        title="Salidas"
-        lede="Escanea el QR del lote para identificar la ubicación. Si retiras todo el saldo, ese espacio queda libre. El orden FEFO sigue disponible para confirmar la salida a mano."
-      />
+    <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">
+      <PageHeader title="Salidas" lede="Elige el destino. Queda registrado en cada salida." />
+      <DestinationPicker selected={destino} producto={data.product?.id ?? null} />
       <Banner code={params.ok} error={params.error} />
-      <ExitScanner />
-      <form className="panel flex flex-wrap items-end gap-3" action="/salidas">
-        <label className="min-w-64 flex-1 text-sm font-medium">
-          Materia prima
-          <select className="field" name="producto" defaultValue={data.product?.id ?? ""}>
-            <option value="">Elegir producto</option>
-            {data.products.map((product) => (
-              <option key={product.id} value={product.id}>
-                {product.code} · {product.name}
-              </option>
-            ))}
-          </select>
-        </label>
-        <button className="btn" type="submit">
-          Ver orden FEFO
-        </button>
-      </form>
-      {data.product ? (
+      {parcial && parcialQr ? <PartialLabelCard label={{ ...parcial, qr: parcialQr }} /> : null}
+      {destino === "descarte" ? (
+        <ExitScanner destination="descarte" />
+      ) : destino ? (
         <>
-          <section className="overflow-x-auto rounded-xl border border-line bg-card">
-            <table className="sheet min-w-[860px]">
-              <thead>
-                <tr>
-                  <th>Prioridad</th>
-                  <th>Lote</th>
-                  <th>Ubicación</th>
-                  <th>Saldo</th>
-                  <th>Vencimiento</th>
-                  <th>Confirmar salida</th>
-                </tr>
-              </thead>
-              <tbody>
-                {active.length === 0 ? (
-                  <tr>
-                    <td colSpan={6}>No hay saldo vigente para despachar.</td>
-                  </tr>
-                ) : (
-                  active.map((row) => (
-                    <tr key={row.stockId} className={row.priority === 1 ? "bg-orange-50" : undefined}>
-                      <td>{row.priority === 1 ? "Primero" : `${row.priority}°`}</td>
-                      <td>
-                        <Link className="font-mono font-semibold text-copper hover:underline" href={`/inventario/${row.lotId}`}>
-                          {row.lotId}
-                        </Link>
-                      </td>
-                      <td>
-                        <span className="font-mono">{row.locationId}</span>
-                        <span className="mt-1 block text-xs text-stone-600">{formatLocation(row.locationId)}</span>
-                      </td>
-                      <td className="tabular-nums">
-                        {formatInt(row.units)} {data.product?.unit}
-                        <span className="mt-1 block text-xs text-stone-600">{formatKg(row.weight)}</span>
-                      </td>
-                      <td>
-                        {formatDate(row.expiresAt)}
-                        <span className="mt-1 block text-xs text-stone-600">{expiryPhrase(row.expiresAt)}</span>
-                      </td>
-                      <td>
-                        <form action={dispatchStock} className="flex flex-wrap items-center gap-2">
-                          <input type="hidden" name="productId" value={data.product?.id} />
-                          <input type="hidden" name="stockId" value={row.stockId} />
-                          <input className="field mt-0 w-20" name="units" type="number" min={1} max={row.units} step={1} required aria-label={`Unidades de ${row.lotId}`} placeholder="Cant." />
-                          <input className="field mt-0 w-44 font-mono" name="qr" required aria-label={`QR de ${row.lotId}`} placeholder={`${row.lotId}|${row.locationId}`} />
-                          <button className="btn" type="submit">
-                            Registrar
-                          </button>
-                        </form>
-                      </td>
-                    </tr>
-                  ))
-                )}
-              </tbody>
-            </table>
+          <DispatchPicker products={data.products} selected={data.product?.id ?? ""} destino={destino} />
+          <ExitScanner destination={destino} />
+          <section className="grid gap-3">
+            <h2 className="font-semibold">{data.product ? `${data.product.code} · ${data.product.name}` : "Materias primas en orden FEFO"}</h2>
+            {active.length === 0 ? (
+              <p className="panel text-sm text-stone-700">No hay saldo vigente para despachar.</p>
+            ) : (
+              active.map((row) => (
+                <article key={row.stockId} className={`panel grid gap-3 ${row.priority === 1 ? "ring-2 ring-orange-300" : ""}`}>
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                      <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">{row.priority === 1 ? "Primero" : `${row.priority}°`}</p>
+                      <p className="mt-1 font-semibold">
+                        {row.productCode} · {row.productName}
+                      </p>
+                      <Link className="font-mono font-semibold text-copper hover:underline" href={`/inventario/${row.lotId}`}>
+                        {row.lotId}
+                      </Link>
+                    </div>
+                    <p className="text-right text-sm tabular-nums">
+                      {formatInt(row.units)} {row.unit}
+                      <span className="mt-1 block text-xs text-stone-600">{formatKg(row.weight)}</span>
+                    </p>
+                  </div>
+                  <p className="text-sm">
+                    <span className="font-mono font-semibold">{row.locationId}</span>
+                    <span className="mt-1 block text-stone-600">{formatLocation(row.locationId)}</span>
+                  </p>
+                  <p className="text-sm">
+                    Vence {formatDate(row.expiresAt)}
+                    <span className="mt-1 block text-xs text-stone-600">{expiryPhrase(row.expiresAt)}</span>
+                  </p>
+                  <FefoExit destino={destino} productId={row.productId} stockId={row.stockId} lotId={row.lotId} max={row.units} />
+                </article>
+              ))
+            )}
           </section>
           {expired.length > 0 ? (
-            <section className="overflow-x-auto rounded-xl border border-line bg-card">
-              <h2 className="px-4 pt-4 font-semibold">Fuera de despacho</h2>
-              <table className="sheet min-w-[640px]">
-                <thead>
-                  <tr>
-                    <th>Lote</th>
-                    <th>Ubicación</th>
-                    <th>Saldo</th>
-                    <th>Vencimiento</th>
-                    <th>Estado</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {expired.map((row) => (
-                    <tr key={row.stockId}>
-                      <td className="font-mono">{row.lotId}</td>
-                      <td className="font-mono">{row.locationId}</td>
-                      <td>{formatInt(row.units)}</td>
-                      <td>{formatDate(row.expiresAt)}</td>
-                      <td>
-                        <StatusPill status="vencido" />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <section className="grid gap-3">
+              <h2 className="font-semibold">Fuera de despacho</h2>
+              {expired.map((row) => (
+                <article key={row.stockId} className="panel grid gap-1 text-sm">
+                  <p className="font-semibold">
+                    {row.productCode} · {row.productName}
+                  </p>
+                  <p className="font-mono">{row.lotId}</p>
+                  <p>
+                    <span className="font-mono font-semibold">{row.locationId}</span>
+                    <span className="mt-1 block text-stone-600">{formatLocation(row.locationId)}</span>
+                  </p>
+                  <p className="tabular-nums">
+                    {formatInt(row.units)} {row.unit} · vence {formatDate(row.expiresAt)}
+                  </p>
+                  <StatusPill status="vencido" />
+                </article>
+              ))}
             </section>
           ) : null}
         </>
       ) : (
-        <p className="text-sm text-stone-700">Elige una materia prima para ver qué lote debe salir primero.</p>
+        <p className="text-sm text-stone-700">Elige Producción, Préstamo, Venta o Descarte para continuar.</p>
       )}
     </div>
   );

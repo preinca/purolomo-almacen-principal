@@ -3,18 +3,18 @@ import { CapacityPanel } from "@/components/capacity-panel";
 import { PageHeader } from "@/components/page-header";
 import { RackOverview } from "@/components/rack-overview";
 import { StatusPill } from "@/components/status-pill";
-import { expiryPhrase, formatDate, formatInt, formatKg, formatLocation, formatWhen, movementLabel } from "@/lib/format";
+import { describeLocations, expiryPhrase, formatDate, formatInt, formatKg, formatLocation, formatWhen, movementLabel } from "@/lib/format";
 import { getDashboard } from "@/lib/store";
 
 export default async function HomePage() {
   const data = await getDashboard();
   return (
-    <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-6">
+    <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">
       <PageHeader
         title="Resumen del almacén"
         lede="Capacidad de los racks, lotes por vencer y materia prima esperando en el pasillo."
       />
-      <div className="grid gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         <Alert href="/vencimientos" value={data.alerts.expired} label="Lotes vencidos" />
         <Alert href="/vencimientos" value={data.alerts.soon} label="Por vencer en 30 días" />
         <Alert href="/inventario?q=PASILLO" value={data.alerts.pasillo} label="Lotes en pasillo" />
@@ -25,7 +25,7 @@ export default async function HomePage() {
         note="El pasillo es un área temporal, aparte de estas ubicaciones de rack."
       />
       <section className="panel">
-        <div className="mb-4 flex items-baseline justify-between gap-3">
+        <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-lg font-semibold">Mapa de racks</h2>
           <Link href="/mapa" className="text-sm font-semibold text-copper hover:underline">
             Abrir mapa
@@ -42,18 +42,18 @@ export default async function HomePage() {
           <ul className="mt-3 divide-y divide-line">
             {data.pasillo.map((item) => (
               <li key={item.stockId} className="flex flex-wrap items-center justify-between gap-2 py-3 text-sm">
-                <div>
+                <div className="min-w-0">
                   <Link href={`/inventario/${item.lotId}`} className="font-mono font-semibold text-copper hover:underline">
                     {item.lotId}
                   </Link>
-                  <p>
+                  <p className="break-words">
                     {item.productCode} · {item.productName}
                   </p>
                   <p className="text-stone-600">
                     {formatInt(item.units)} {item.unit} · {formatKg(item.weight)} · {expiryPhrase(item.expiresAt)}
                   </p>
                 </div>
-                <Link href={`/inventario/${item.lotId}`} className="btn-quiet">
+                <Link href={`/inventario/${item.lotId}`} className="btn-quiet shrink-0">
                   Reubicar
                 </Link>
               </li>
@@ -68,20 +68,27 @@ export default async function HomePage() {
             <p className="mt-2 text-sm text-stone-700">No hay lotes vencidos ni por vencer.</p>
           ) : (
             <ul className="mt-3 divide-y divide-line">
-              {data.watch.map((row) => (
-                <li key={row.id} className="flex items-start justify-between gap-3 py-3 text-sm">
-                  <div>
-                    <Link href={`/inventario/${row.id}`} className="font-mono font-semibold text-copper hover:underline">
-                      {row.id}
-                    </Link>
-                    <p>
-                      {row.productName} · {formatDate(row.expiresAt)} · {expiryPhrase(row.expiresAt)}
-                    </p>
-                    <p className="text-stone-600">{row.locations.map((location) => formatLocation(location.locationId)).join(", ")}</p>
-                  </div>
-                  <StatusPill status={row.status} />
-                </li>
-              ))}
+              {data.watch.map((row) => {
+                const lugar = describeLocations(row.locations);
+                return (
+                  <li key={row.id} className="flex flex-wrap items-start justify-between gap-2 py-3 text-sm">
+                    <div className="min-w-0 flex-1">
+                      <Link href={`/inventario/${row.id}`} className="font-mono font-semibold text-copper hover:underline">
+                        {row.id}
+                      </Link>
+                      <p className="break-words">
+                        {row.productName} · {formatDate(row.expiresAt)} · {expiryPhrase(row.expiresAt)}
+                      </p>
+                      {lugar.lines.map((line) => (
+                        <p key={line} className="break-words text-stone-600">
+                          {line}
+                        </p>
+                      ))}
+                    </div>
+                    <StatusPill status={row.status} />
+                  </li>
+                );
+              })}
             </ul>
           )}
         </section>
@@ -89,17 +96,17 @@ export default async function HomePage() {
           <h2 className="text-lg font-semibold">Últimos movimientos</h2>
           <ul className="mt-3 divide-y divide-line">
             {data.movements.map((movement) => (
-              <li key={movement.id} className="py-3 text-sm">
-                <p className="font-medium">
+              <li key={movement.id} className="min-w-0 py-3 text-sm">
+                <p className="break-words font-medium">
                   {movementLabel(movement.type)}
                   {movement.productCode ? ` · ${movement.productCode}` : ""}
                   {movement.lotId ? ` · ${movement.lotId}` : ""}
                 </p>
-                <p className="text-stone-600">
+                <p className="break-words text-stone-600">
                   {formatLocation(movement.locationId)}
                   {movement.units > 0 && movement.type !== "bloqueo" && movement.type !== "desbloqueo" ? ` · ${formatInt(movement.units)} · ${formatKg(movement.weight)}` : ""}
                 </p>
-                <p className="text-xs text-stone-500">
+                <p className="break-words text-xs text-stone-500">
                   {formatWhen(movement.createdAt)}
                   {movement.note ? ` · ${movement.note}` : ""}
                 </p>
@@ -114,9 +121,9 @@ export default async function HomePage() {
 
 function Alert({ href, value, label }: { href: string; value: number; label: string }) {
   return (
-    <Link href={href} className="panel block hover:border-copper">
-      <p className="text-3xl font-semibold tabular-nums">{formatInt(value)}</p>
-      <p className="mt-1 text-sm text-stone-700">{label}</p>
+    <Link href={href} className="panel block min-w-0 p-3 hover:border-copper sm:p-5">
+      <p className="text-2xl font-semibold tabular-nums sm:text-3xl">{formatInt(value)}</p>
+      <p className="mt-1 text-xs leading-4 text-stone-700 sm:text-sm">{label}</p>
     </Link>
   );
 }

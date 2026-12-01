@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Html5Qrcode } from "html5-qrcode";
 import { dispatchScanned, previewQrDispatch } from "@/app/actions";
 import { expiryPhrase, formatDate, formatInt, formatKg, formatLocation } from "@/lib/format";
+import type { ExitDestination } from "@/lib/types";
 
 type Preview = {
   qr: string;
@@ -14,12 +15,14 @@ type Preview = {
   unit: string;
   units: number;
   weight: number;
+  weightPerUnit: number;
+  pallet: number | null;
   expiresAt: string;
   expired: boolean;
   priority: number | null;
 };
 
-export function ExitScanner() {
+export function ExitScanner({ destination }: { destination: ExitDestination }) {
   const [camera, setCamera] = useState(false);
   const [manual, setManual] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -48,7 +51,7 @@ export function ExitScanner() {
         cancel = true;
         await stopScanner(scanner);
         setCamera(false);
-        await identify(text, setPreview, setUnits, setError, setPending);
+        await identify(text, setPreview, setUnits, setError, setPending, destination === "descarte");
       };
       try {
         await scanner.start({ facingMode: "environment" }, config, onScan, () => undefined);
@@ -72,16 +75,24 @@ export function ExitScanner() {
       scannerRef.current = null;
       if (scanner) void stopScanner(scanner);
     };
-  }, [camera]);
+  }, [camera, destination]);
 
-  const fullExit = preview != null && (units === "" || Number(units) === preview.units);
+  const discard = destination === "descarte";
+  const sacks = Number(units);
+  const sackCount = Number.isInteger(sacks) && sacks >= 1 && preview != null && sacks <= preview.units ? sacks : 0;
+  const kilos = preview != null && sackCount > 0 ? sackCount * preview.weightPerUnit : 0;
+  const fullExit = preview != null && units !== "" && Number(units) === preview.units;
 
   return (
     <section className="panel grid gap-4">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
-          <h2 className="font-semibold">Escanear salida</h2>
-          <p className="mt-1 text-sm text-[#5c5c5c]">La cámara lee el QR del lote. Ese código trae la ubicación y, si retiras todo el saldo, el espacio queda libre.</p>
+          <h2 className="font-semibold">{discard ? "Escanear paleta a descartar" : "Escanear salida"}</h2>
+          <p className="mt-1 text-sm text-[#5c5c5c]">
+            {discard
+              ? "Escanea el QR de la paleta e indica los sacos. Esos kilos se descuentan de la paleta original."
+              : "La cámara lee el QR del lote. Ese código trae la ubicación y, si retiras todo el saldo, el espacio queda libre."}
+          </p>
         </div>
         {camera ? (
           <button type="button" className="btn-quiet" onClick={() => setCamera(false)}>
@@ -98,7 +109,7 @@ export function ExitScanner() {
         className="flex flex-wrap items-end gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          void identify(manual, setPreview, setUnits, setError, setPending);
+          void identify(manual, setPreview, setUnits, setError, setPending, discard);
         }}
       >
         <label className="min-w-64 flex-1 text-sm font-medium">
@@ -117,9 +128,11 @@ export function ExitScanner() {
       {preview ? (
         <form action={dispatchScanned} className="grid gap-3 rounded-lg border border-line bg-paper p-4">
           <input type="hidden" name="qr" value={preview.qr} />
+          <input type="hidden" name="destino" value={destination} />
           <p className="font-mono text-lg font-semibold">{preview.lotId}</p>
           <p>
             {preview.productCode} · {preview.productName}
+            {preview.pallet != null ? ` · Paleta ${String(preview.pallet).padStart(2, "0")}` : ""}
           </p>
           <p>
             <span className="font-mono">{preview.locationId}</span> · {formatLocation(preview.locationId)}
@@ -130,30 +143,49 @@ export function ExitScanner() {
           <p>
             Vence {formatDate(preview.expiresAt)} · {expiryPhrase(preview.expiresAt)}
           </p>
-          {preview.priority != null && preview.priority > 1 ? (
+          {!discard && preview.priority != null && preview.priority > 1 ? (
             <p className="text-sm text-[#8a6a10]">FEFO recomienda otro lote antes. Confirma la salida solo si retiraste este.</p>
           ) : null}
-          {preview.expired ? (
+          {preview.expired && !discard ? (
             <p className="text-sm text-blocked">Este lote está vencido y no se despacha.</p>
           ) : (
-            <div className="flex flex-wrap items-end gap-3">
-              <label className="text-sm font-medium">
-                Unidades que salen
-                <input
-                  className="field w-28"
-                  name="units"
-                  type="number"
-                  min={1}
-                  max={preview.units}
-                  step={1}
-                  required
-                  value={units}
-                  onChange={(event) => setUnits(event.target.value)}
-                />
-              </label>
-              <button className="btn" type="submit">
-                {fullExit ? "Registrar salida y liberar ubicación" : "Registrar salida parcial"}
-              </button>
+            <div className="grid gap-3">
+              {preview.expired ? <p className="text-sm text-blocked">Este lote está vencido. El descarte sí se registra y descuenta la paleta.</p> : null}
+              <div className="flex flex-wrap items-end gap-3">
+                <label className="text-sm font-medium">
+                  {discard ? "Sacos a descartar" : "Paquetes que salen"}
+                  <input
+                    className="field w-28"
+                    name="units"
+                    type="number"
+                    min={1}
+                    max={preview.units}
+                    step={1}
+                    required
+                    value={units}
+                    onChange={(event) => setUnits(event.target.value)}
+                  />
+                </label>
+                <button className="btn" type="submit">
+                  {discard
+                    ? fullExit
+                      ? "Descartar la paleta y liberar ubicación"
+                      : "Descontar de la paleta"
+                    : fullExit
+                      ? "Registrar salida y liberar ubicación"
+                      : "Continuar"}
+                </button>
+              </div>
+              {!discard && !fullExit && sackCount > 0 ? (
+                <p className="text-sm">
+                  Al continuar se genera un QR para pegar en estos {formatInt(sackCount)} sacos ({formatKg(kilos)}). La paleta original queda con el resto.
+                </p>
+              ) : null}
+              {discard && sackCount > 0 ? (
+                <p className="text-sm tabular-nums">
+                  Se descuentan {formatKg(kilos)} de la paleta. Quedan {formatInt(preview.units - sackCount)} {preview.unit} · {formatKg(preview.weight - kilos)}.
+                </p>
+              ) : null}
             </div>
           )}
         </form>
@@ -168,6 +200,7 @@ async function identify(
   setUnits: (value: string) => void,
   setError: (value: string | null) => void,
   setPending: (value: boolean) => void,
+  leaveUnitsEmpty: boolean,
 ) {
   setPending(true);
   setError(null);
@@ -179,7 +212,7 @@ async function identify(
     return;
   }
   setPreview(result.preview);
-  setUnits(String(result.preview.units));
+  setUnits(leaveUnitsEmpty ? "" : String(result.preview.units));
 }
 
 async function stopScanner(scanner: Html5Qrcode) {

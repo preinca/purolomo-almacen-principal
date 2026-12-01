@@ -3,7 +3,7 @@ import { mkdtempSync } from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { addDays, todayISO } from "../lib/dates";
-import { lotQrPayload, parseLotQr } from "../lib/qr";
+import { lotQrPayload, parseLotQr, partialQrPayload } from "../lib/qr";
 import { MAX_CAPACITY, allLocationIds, rankFefo, resolveAssignment, round3 } from "../lib/warehouse";
 
 const today = todayISO();
@@ -26,6 +26,7 @@ assert.equal(MAX_CAPACITY, 2688);
 assert.equal(lotQrPayload("lt-1", "01a01", 3), "LT-1|01A01|03");
 assert.deepEqual(parseLotQr("LT-1|01A01|03"), { lotId: "LT-1", locationId: "01A01", pallet: 3 });
 assert.equal(parseLotQr("LT-1|01A01").pallet, null);
+assert.throws(() => parseLotQr("PARCIAL|SP-1|LT-1|01A01|01|2|25.000|50.000"), /parcial/i);
 
 async function main() {
   const dir = mkdtempSync(path.join(os.tmpdir(), "almacen-"));
@@ -114,21 +115,46 @@ async function main() {
     () => store.dispatchStock({ stockId: expiredStock, units: 1, qr: expired.lotId }),
     (error: unknown) => error instanceof store.StoreError && /vencido/i.test(error.message),
   );
+  await assert.rejects(
+    () => store.dispatchByQr({ qr: `${expired.lotId}|08A02`, units: 5, destination: "descarte" }),
+    (error: unknown) => error instanceof store.StoreError && /supera/i.test(error.message),
+  );
+  const discardedExit = await store.dispatchByQr({ qr: `${expired.lotId}|08A02`, units: 2, destination: "descarte" });
+  assert.equal(discardedExit.partialLabelId, null);
+  const discarded = await store.getLotDetail(expired.lotId);
+  assert.equal(discarded?.unitsAvailable, 2);
+  assert.equal(discarded?.weightAvailable, 10);
+  assert.equal(discarded?.stocks[0]?.locationId, "08A02");
+  const discardRow = (await store.getHistory("salida")).find((row) => row.lotId === expired.lotId);
+  assert.equal(discardRow?.destination, "descarte");
+  assert.equal(discardRow?.units, 2);
+  assert.equal(discardRow?.weight, 10);
+  const kept = (await store.getMap(8)).levels.flatMap((level) => level.cells).find((cell) => cell.id === "08A02");
+  assert.equal(kept?.state, "ocupado");
+  assert.equal(kept?.units, 2);
 
   const liveStock = (await store.getLotDetail(parked.lotId))?.stocks[0]?.stockId ?? "";
   await assert.rejects(
     () => store.dispatchStock({ stockId: liveStock, units: 1, qr: "OTRO" }),
     (error: unknown) => error instanceof store.StoreError && /código/i.test(error.message),
   );
-  await store.dispatchStock({ stockId: liveStock, units: 1, qr: parked.lotId });
+  const partialExit = await store.dispatchStock({ stockId: liveStock, units: 1, qr: parked.lotId, destination: "produccion" });
+  assert.ok(partialExit.partialLabelId);
+  const partialLabel = await store.getPartialLabel(partialExit.partialLabelId);
+  assert.equal(partialLabel?.units, 1);
+  assert.equal(partialLabel?.weight, 10);
+  assert.equal(partialLabel?.locationId, "08A01");
+  assert.equal(partialLabel?.destination, "produccion");
+  assert.match(partialQrPayload(partialLabel!), /^PARCIAL\|/);
   assert.equal((await store.getLotDetail(parked.lotId))?.unitsAvailable, 2);
   await assert.rejects(
     () => store.dispatchStock({ stockId: liveStock, units: 1, qr: `${parked.lotId}|01A01` }),
     (error: unknown) => error instanceof store.StoreError && /ubicación/i.test(error.message),
   );
-  await store.dispatchByQr({ qr: `${parked.lotId}|08A01`, units: 2 });
+  const fullExit = await store.dispatchByQr({ qr: `${parked.lotId}|08A01`, units: 2 });
+  assert.equal(fullExit.partialLabelId, null);
   assert.equal((await store.getLotDetail(parked.lotId))?.unitsAvailable, 0);
-  assert.equal((await store.getHistory("salida")).some((row) => row.lotId === parked.lotId && row.locationId === "08A01"), true);
+  assert.equal((await store.getHistory("salida")).some((row) => row.lotId === parked.lotId && row.locationId === "08A01" && row.destination === "produccion"), true);
   const freed = (await store.getMap(8)).levels.flatMap((level) => level.cells).find((cell) => cell.id === "08A01");
   assert.equal(freed?.state, "libre");
   const movedHistory = (await store.getSlotHistory("08A01"));

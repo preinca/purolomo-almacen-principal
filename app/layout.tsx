@@ -32,9 +32,9 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
         </a>
         <div className="app-shell md:grid md:min-h-screen md:grid-cols-[260px_1fr]">
           <aside className="no-print flex flex-col bg-navy text-white md:sticky md:top-0 md:h-screen">
-            <div className="flex items-center justify-center px-4 py-4">
-              <div className="rounded-md bg-white px-2 py-1.5">
-                <img src="/logo-purolomo.png" alt="Purolomo" className="h-9 w-auto max-w-[196px] object-contain" />
+            <div className="flex items-center justify-center px-3 py-2 md:px-4 md:py-4">
+              <div className="rounded-md bg-white px-2 py-1 md:py-1.5">
+                <img src="/logo-purolomo.png" alt="Purolomo" className="h-7 w-auto max-w-[148px] object-contain md:h-9 md:max-w-[196px]" />
               </div>
             </div>
             <Nav groups={menuDe(sesion.rango)} />
@@ -52,7 +52,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
                 </button>
               </form>
             </header>
-            <main id="contenido" className="px-4 py-6 md:px-8">
+            <main id="contenido" className="min-w-0 px-3 py-4 sm:px-4 sm:py-6 md:px-8">
               {children}
             </main>
           </div>

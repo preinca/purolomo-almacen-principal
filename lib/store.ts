@@ -1,15 +1,19 @@
 import fs from "node:fs";
 import path from "node:path";
 import { daysAgoISO, isISODate, todayISO } from "./dates";
+import { destinoLabel } from "./destinos";
 import { planReception, sameWeight, weightGapMessage } from "./pallets";
 import { parseLotQr } from "./qr";
 import type {
   Database,
+  FefoInput,
   FefoRow,
   Level,
   LocationMode,
   LabelRecord,
+  ExitDestination,
   LotDetail,
+  PartialLabel,
   LotRow,
   MapCell,
   Movement,
@@ -78,7 +82,7 @@ function dataFile() {
 }
 
 function emptyDb(): Database {
-  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], seq: 1 };
+  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], partialLabels: [], seq: 1 };
 }
 
 function save(db: Database) {
@@ -96,10 +100,7 @@ function load(): Database {
   }
   const raw = fs.readFileSync(file, "utf8");
   try {
-    const db = JSON.parse(raw) as Database;
-    if (!Array.isArray(db.labels)) db.labels = [];
-    ensureLabels(db);
-    return db;
+    return normalize(JSON.parse(raw) as Database);
   } catch (error) {
     if (error instanceof StoreError) throw error;
     throw new StoreError("No se pudo leer la base local del almacén.");
@@ -122,6 +123,7 @@ function normalize(db: Database): Database {
   if (!Array.isArray(db.movements)) db.movements = [];
   if (!Array.isArray(db.blocks)) db.blocks = [];
   if (!Array.isArray(db.labels)) db.labels = [];
+  if (!Array.isArray(db.partialLabels)) db.partialLabels = [];
   if (!Number.isInteger(db.seq)) db.seq = 1;
   ensureLabels(db);
   return db;
@@ -201,7 +203,9 @@ function productMap(db: Database) {
 }
 
 function pushMovement(db: Database, movement: Omit<Movement, "id">) {
-  db.movements.push({ ...movement, id: nextId(db, "MV") });
+  const id = nextId(db, "MV");
+  db.movements.push({ ...movement, id });
+  return id;
 }
 
 function labelKey(label: { lotId: string; locationId: string; pallet?: number }) {
@@ -428,7 +432,51 @@ export async function getDispatch(productId: string | null) {
   const db = await readDb();
   const products = [...db.products].sort((a, b) => a.code.localeCompare(b.code));
   const product = products.find((item) => item.id === productId) ?? null;
-  return { products, product, rows: product ? fefoForProduct(db, product.id) : [] };
+  return { products, product, rows: dispatchRows(db, product?.id ?? null) };
+}
+
+function dispatchRows(db: Database, productId: string | null) {
+  const today = todayISO();
+  const products = productMap(db);
+  const meta = new Map<string, { productId: string; productCode: string; productName: string; unit: string }>();
+  const inputs: FefoInput[] = [];
+  for (const stock of db.stocks) {
+    if (stock.units <= 0) continue;
+    const lot = db.lots.find((item) => item.id === stock.lotId);
+    if (!lot || (productId && lot.productId !== productId)) continue;
+    const product = products.get(lot.productId);
+    if (!product) continue;
+    meta.set(stock.id, { productId: product.id, productCode: product.code, productName: product.name, unit: product.unit });
+    inputs.push({
+      stockId: stock.id,
+      lotId: lot.id,
+      locationId: stock.locationId,
+      units: stock.units,
+      weightPerUnit: kgPerUnit(stock, lot),
+      expiresAt: lot.expiresAt,
+      receivedAt: lot.receivedAt,
+      temporary: stock.temporary,
+    });
+  }
+  return rankFefo(inputs, today).map((row) => {
+    const product = meta.get(row.stockId);
+    return {
+      stockId: row.stockId,
+      lotId: row.lotId,
+      locationId: row.locationId,
+      units: row.units,
+      weight: row.weight,
+      expiresAt: row.expiresAt,
+      temporary: row.temporary,
+      expired: row.expired,
+      priority: row.priority,
+      status: lotStatus(row.units, row.expiresAt, today),
+      productId: product?.productId ?? "",
+      productCode: product?.productCode ?? "",
+      productName: product?.productName ?? "",
+      unit: product?.unit ?? "unidad",
+    };
+  });
 }
 
 export async function getLabels() {
@@ -464,6 +512,34 @@ export async function getLabels() {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.lotId.localeCompare(b.lotId) || (a.pallet ?? 0) - (b.pallet ?? 0));
 }
 
+function partialLabelView(db: Database, label: PartialLabel) {
+  const lot = db.lots.find((item) => item.id === label.lotId);
+  const product = lot ? productMap(db).get(lot.productId) : undefined;
+  return {
+    ...label,
+    productCode: product?.code ?? "",
+    productName: product?.name ?? "",
+    unit: product?.unit ?? "saco",
+    receivedAt: lot?.receivedAt ?? "",
+    expiresAt: lot?.expiresAt ?? "",
+    documentRef: lot?.documentRef ?? "",
+  };
+}
+
+export async function getPartialLabel(id: string) {
+  const db = await readDb();
+  const label = db.partialLabels.find((item) => item.id === id);
+  if (!label) return null;
+  return partialLabelView(db, label);
+}
+
+export async function listPartialLabels() {
+  const db = await readDb();
+  return [...db.partialLabels]
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id))
+    .map((label) => partialLabelView(db, label));
+}
+
 export async function getHistory(type: "entrada" | "salida") {
   const db = await readDb();
   const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
@@ -484,6 +560,7 @@ export async function getHistory(type: "entrada" | "salida") {
         units: movement.units,
         weight: movement.weight,
         note: movement.note,
+        destination: movement.destination ?? null,
         documentRef: lot?.documentRef ?? "",
       };
     })
@@ -904,27 +981,69 @@ function resolveQrStock(db: Database, qr: string) {
   fail("Hay varias paletas de este lote. Escanea la etiqueta de la paleta.");
 }
 
-function applyDispatch(db: Database, stock: Stock, units: number) {
+function applyDispatch(db: Database, stock: Stock, units: number, destination: ExitDestination | null) {
   const lot = db.lots.find((item) => item.id === stock.lotId);
   if (!lot) fail("No se encontró el lote.");
   const product = db.products.find((item) => item.id === lot.productId);
-  if (lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
-  if (!Number.isInteger(units) || units <= 0) fail("Indica cuántas unidades salen.");
-  if (units > stock.units) fail("La cantidad supera el saldo en esa ubicación.");
+  const discard = destination === "descarte";
+  if (!discard && lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
+  if (!Number.isInteger(units) || units <= 0) fail(discard ? "Indica cuántos sacos se descartan." : "Indica cuántas unidades salen.");
+  if (units > stock.units) fail("La cantidad supera el saldo de la paleta.");
   const location = stock.locationId;
+  const pallet = stock.pallet ?? null;
+  const weightPerUnit = kgPerUnit(stock, lot);
+  const weight = round3(units * weightPerUnit);
   stock.units -= units;
   const freed = stock.units === 0;
   if (freed) db.stocks = db.stocks.filter((item) => item.id !== stock.id);
-  pushMovement(db, {
+  const createdAt = new Date().toISOString();
+  const label = destinoLabel(destination);
+  let partialLabelId: string | null = null;
+  if (!freed && destination && destination !== "descarte") {
+    if (!Array.isArray(db.partialLabels)) db.partialLabels = [];
+    partialLabelId = nextId(db, "SP");
+    const partial: PartialLabel = {
+      id: partialLabelId,
+      lotId: lot.id,
+      locationId: location,
+      pallet,
+      units,
+      weightPerUnit,
+      weight,
+      movementId: "",
+      destination,
+      createdAt,
+    };
+    db.partialLabels.push(partial);
+  }
+  const note = !destination
+    ? freed
+      ? "Salida confirmada. Ubicación liberada."
+      : "Salida confirmada"
+    : discard
+      ? freed
+        ? "Descarte. Ubicación liberada."
+        : "Descarte. Kilos descontados de la paleta."
+      : freed
+        ? `${label}. Ubicación liberada.`
+        : partialLabelId
+          ? `${label}. Etiqueta ${partialLabelId} de salida parcial de la paleta ${pallet ? String(pallet).padStart(2, "0") + " · " : ""}${location}.`
+          : label;
+  const movementId = pushMovement(db, {
     type: "salida",
     lotId: lot.id,
     locationId: location,
     units,
-    weight: round3(units * kgPerUnit(stock, lot)),
-    note: freed ? "Salida confirmada. Ubicación liberada." : "Salida confirmada",
-    createdAt: new Date().toISOString(),
+    weight,
+    note,
+    createdAt,
+    ...(destination ? { destination } : {}),
   });
-  return { lotId: lot.id, locationId: location, freed, productId: product?.id ?? lot.productId };
+  if (partialLabelId) {
+    const partial = db.partialLabels.find((item) => item.id === partialLabelId);
+    if (partial) partial.movementId = movementId;
+  }
+  return { lotId: lot.id, locationId: location, freed, productId: product?.id ?? lot.productId, units, weight, partialLabelId };
 }
 
 export async function previewQrDispatch(qr: string) {
@@ -945,36 +1064,42 @@ export async function previewQrDispatch(qr: string) {
     unit: product.unit,
     units: stock.units,
     weight: round3(stock.units * kgPerUnit(stock, lot)),
+    weightPerUnit: kgPerUnit(stock, lot),
+    pallet: stock.pallet ?? null,
     expiresAt: lot.expiresAt,
     expired: lot.expiresAt < todayISO(),
     priority: ranked?.priority ?? null,
   };
 }
 
-export function dispatchStock(input: { stockId: string; units: number; qr: string }) {
+export function dispatchStock(input: { stockId: string; units: number; qr?: string | null; destination?: ExitDestination | null }) {
   return update((db) => {
     const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
     if (!stock) fail("Ese saldo ya no está disponible.");
     const lot = db.lots.find((item) => item.id === stock.lotId);
     if (!lot) fail("No se encontró el lote.");
-    const parsed = (() => {
-      try {
-        return parseLotQr(input.qr);
-      } catch (error) {
-        fail(error instanceof Error ? error.message : "El QR no se pudo leer.");
-      }
-    })();
-    if (parsed.lotId !== lot.id.toUpperCase()) fail("El código escaneado no corresponde a este lote.");
-    if (parsed.locationId && parsed.locationId !== stock.locationId.toUpperCase()) fail("El QR corresponde a otra ubicación.");
-    if (parsed.pallet != null && stock.pallet != null && parsed.pallet !== stock.pallet) fail("El QR corresponde a otra paleta.");
-    return applyDispatch(db, stock, input.units);
+    const qr = input.qr?.trim() ?? "";
+    if (qr) {
+      const parsed = (() => {
+        try {
+          return parseLotQr(qr);
+        } catch (error) {
+          fail(error instanceof Error ? error.message : "El QR no se pudo leer.");
+        }
+      })();
+      if (parsed.lotId !== lot.id.toUpperCase()) fail("El código escaneado no corresponde a este lote.");
+      if (parsed.locationId && parsed.locationId !== stock.locationId.toUpperCase()) fail("El QR corresponde a otra ubicación.");
+      if (parsed.pallet != null && stock.pallet != null && parsed.pallet !== stock.pallet) fail("El QR corresponde a otra paleta.");
+    }
+    return applyDispatch(db, stock, input.units, input.destination ?? null);
   });
 }
 
-export function dispatchByQr(input: { qr: string; units: number | null }) {
+export function dispatchByQr(input: { qr: string; units: number | null; destination?: ExitDestination | null }) {
   return update((db) => {
     const stock = resolveQrStock(db, input.qr);
-    return applyDispatch(db, stock, input.units ?? stock.units);
+    const units = input.units ?? (input.destination === "descarte" ? 0 : stock.units);
+    return applyDispatch(db, stock, units, input.destination ?? null);
   });
 }
 

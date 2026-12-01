@@ -33,6 +33,8 @@ export type Stock = {
 
 export type MovementType = "entrada" | "salida" | "reubicacion" | "bloqueo" | "desbloqueo";
 
+export type ExitDestination = "produccion" | "prestamo" | "venta" | "descarte";
+
 export type Movement = {
   id: string;
   type: MovementType;
@@ -42,6 +44,7 @@ export type Movement = {
   weight: number;
   note: string;
   createdAt: string;
+  destination?: ExitDestination;
 };
 
 export type Block = {
@@ -61,6 +64,19 @@ export type LabelRecord = {
   weightPerUnit?: number;
 };
 
+export type PartialLabel = {
+  id: string;
+  lotId: string;
+  locationId: string;
+  pallet: number | null;
+  units: number;
+  weightPerUnit: number;
+  weight: number;
+  movementId: string;
+  destination: ExitDestination;
+  createdAt: string;
+};
+
 export type Database = {
   products: Product[];
   lots: Lot[];
@@ -68,6 +84,7 @@ export type Database = {
   movements: Movement[];
   blocks: Block[];
   labels: LabelRecord[];
+  partialLabels: PartialLabel[];
   seq: number;
 };
 

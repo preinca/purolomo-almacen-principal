@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
+import { destinoLabel } from "@/lib/destinos";
 import { formatInt, formatKg, formatLocation, formatWhen } from "@/lib/format";
 import { getHistory } from "@/lib/store";
 
@@ -19,6 +20,7 @@ export default async function SalidasHistorialPage() {
                 <th>Lote</th>
                 <th>Materia prima</th>
                 <th>Ubicación</th>
+                <th>Destino</th>
                 <th>Cantidad</th>
                 <th>Nota</th>
               </tr>
@@ -39,6 +41,7 @@ export default async function SalidasHistorialPage() {
                     <span className="font-mono">{row.locationId}</span>
                     <span className="mt-1 block text-xs text-stone-600">{formatLocation(row.locationId)}</span>
                   </td>
+                  <td>{destinoLabel(row.destination) || "—"}</td>
                   <td className="tabular-nums">
                     {formatInt(row.units)} {row.unit}
                     <span className="mt-1 block text-xs text-stone-600">{formatKg(row.weight)}</span>

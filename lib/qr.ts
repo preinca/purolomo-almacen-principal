@@ -6,9 +6,32 @@ export function lotQrPayload(lotId: string, locationId: string, pallet?: number 
   return `${base}|${String(pallet).padStart(2, "0")}`;
 }
 
+export function partialQrPayload(label: {
+  id: string;
+  lotId: string;
+  locationId: string;
+  pallet: number | null;
+  units: number;
+  weightPerUnit: number;
+  weight: number;
+}) {
+  const pallet = label.pallet != null && label.pallet > 0 ? String(label.pallet).padStart(2, "0") : "00";
+  return [
+    "PARCIAL",
+    label.id.trim().toUpperCase(),
+    label.lotId.trim().toUpperCase(),
+    label.locationId.trim().toUpperCase(),
+    pallet,
+    String(label.units),
+    label.weightPerUnit.toFixed(3),
+    label.weight.toFixed(3),
+  ].join("|");
+}
+
 export function parseLotQr(raw: string) {
   const text = raw.trim().toUpperCase();
   if (!text) throw new Error("El QR está vacío.");
+  if (text.startsWith("PARCIAL|")) throw new Error("Este QR es de una salida parcial. Identifica los sacos que ya salieron, no una paleta en el almacén.");
   const parts = text.split("|").map((part) => part.trim());
   if (parts.length === 1 && parts[0]) return { lotId: parts[0], locationId: null as string | null, pallet: null as number | null };
   if ((parts.length === 2 || parts.length === 3) && parts[0] && parts[1]) {

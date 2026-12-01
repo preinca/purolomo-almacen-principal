@@ -60,8 +60,8 @@ export function MapBoard({
   }
 
   return (
-    <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_280px]">
-      <div className="panel">
+    <div className="grid min-w-0 gap-4 2xl:grid-cols-[minmax(0,1fr)_280px]">
+      <div className="panel min-w-0">
         <div className="mb-4 flex flex-wrap items-center gap-2">
           {canBlock ? (
             <div role="group" aria-label="Modo del mapa" className="flex rounded-md border border-line p-1">
@@ -73,37 +73,48 @@ export function MapBoard({
               </button>
             </div>
           ) : null}
-          <p className="text-sm text-[#5c5c5c]">Profundidad 01 a 42, con el mismo sentido en todos los racks. El nivel D queda arriba y el A, en el piso.</p>
+          <p className="text-sm text-[#5c5c5c]">Profundidad 01 a 42, en grupos de seis y con el mismo sentido en todos los racks. El nivel D queda arriba y el A, en el piso.</p>
         </div>
-        <div className="min-w-0 max-w-full overflow-x-auto">
-          <div className="min-w-[1040px]">
-            <div className="grid grid-cols-[92px_repeat(42,22px)] gap-1">
-              <div />
-              {Array.from({ length: 42 }, (_, index) => (
-                <div key={index} className="text-center font-mono text-[9px] text-stone-500">
-                  {String(index + 1).padStart(2, "0")}
+        <div className="min-w-0 max-w-full overflow-x-auto pb-1">
+          <div className="grid w-full min-w-[880px] grid-cols-[3.25rem_repeat(7,minmax(0,1fr))] items-center gap-x-2.5 gap-y-1.5">
+            <div className="sticky left-0 z-10 h-full border-r border-line bg-card" />
+            {depthNumbers().map((group) => (
+              <div key={group[0]} className="grid grid-cols-6 gap-0.5">
+                {group.map((depth, index) => (
+                  <div key={depth} className={`text-center font-mono text-[10px] leading-4 ${index === 0 ? "font-semibold text-ink" : "text-stone-500"}`}>
+                    {depth}
+                  </div>
+                ))}
+              </div>
+            ))}
+            {rows.map((level) => (
+              <div key={level.level} className="contents">
+                <div className="sticky left-0 z-10 border-r border-line bg-card pr-2">
+                  <p className="font-mono text-sm font-semibold leading-none">{level.level}</p>
+                  <p className="mt-0.5 text-[10px] leading-none text-stone-500">{levelHint(level.level)}</p>
                 </div>
-              ))}
-              {rows.map((level) => (
-                <div key={level.level} className="contents">
-                  <div className="flex items-center text-xs font-medium">{level.name}</div>
-                  {level.cells.map((cell) => {
-                    const pressed = selected.includes(cell.id);
-                    return (
-                      <button
-                        key={cell.id}
-                        type="button"
-                        title={cellTitle(cell)}
-                        aria-label={cellTitle(cell)}
-                        aria-pressed={mode === "bloquear" ? pressed : undefined}
-                        onClick={() => onCell(cell)}
-                        className={`h-[22px] w-[22px] rounded-[3px] ${cellClass(cell)} ${pressed || activeId === cell.id ? "ring-2 ring-ink" : ""}`}
-                      />
-                    );
-                  })}
-                </div>
-              ))}
-            </div>
+                {chunk(level.cells, 6).map((group) => (
+                  <div key={group[0].id} className="grid grid-cols-6 gap-0.5">
+                    {group.map((cell) => {
+                      const pressed = selected.includes(cell.id);
+                      const current = activeId === cell.id;
+                      return (
+                        <button
+                          key={cell.id}
+                          type="button"
+                          title={cellTitle(cell)}
+                          aria-label={cellTitle(cell)}
+                          aria-current={current ? "true" : undefined}
+                          aria-pressed={mode === "bloquear" ? pressed : undefined}
+                          onClick={() => onCell(cell)}
+                          className={`aspect-square w-full rounded-[3px] ${cellClass(cell)} ${markClass(pressed, current)}`}
+                        />
+                      );
+                    })}
+                  </div>
+                ))}
+              </div>
+            ))}
           </div>
         </div>
         <ul className="mt-4 flex flex-wrap gap-3 text-xs text-stone-600">
@@ -164,6 +175,31 @@ function CellDetail({ cell, canMove, unavailable }: { cell: MapCell; canMove: bo
       ) : null}
     </div>
   );
+}
+
+function chunk<T>(items: T[], size: number) {
+  const groups: T[][] = [];
+  for (let index = 0; index < items.length; index += size) groups.push(items.slice(index, index + size));
+  return groups;
+}
+
+function depthNumbers() {
+  return chunk(
+    Array.from({ length: 42 }, (_, index) => String(index + 1).padStart(2, "0")),
+    6,
+  );
+}
+
+function levelHint(level: Level) {
+  if (level === "D") return "arriba";
+  if (level === "A") return "piso";
+  return "\u00a0";
+}
+
+function markClass(pressed: boolean, current: boolean) {
+  if (pressed) return "shadow-[inset_0_0_0_2px_#e30613]";
+  if (current) return "shadow-[inset_0_0_0_2px_#071422]";
+  return "";
 }
 
 function cellTitle(cell: MapCell) {
