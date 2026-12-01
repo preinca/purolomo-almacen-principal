@@ -23,7 +23,7 @@ export default async function LotPage({
   const sesion = await exigirSesion();
   const { id } = await params;
   const query = await searchParams;
-  const detail = getLotDetail(decodeURIComponent(id));
+  const detail = await getLotDetail(decodeURIComponent(id));
   if (!detail) notFound();
   const labels = detail.stocks.length
     ? await Promise.all(
@@ -96,7 +96,7 @@ export default async function LotPage({
           suggestion={detail.suggestion}
           canRelocate={puedeReubicar(sesion.rango)}
           canMove={sesion.rango === "administrador"}
-          unavailable={sesion.rango === "administrador" ? listUnavailable() : []}
+          unavailable={sesion.rango === "administrador" ? await listUnavailable() : []}
         />
       )}
       <div className="no-print">
@@ -117,7 +117,7 @@ export default async function LotPage({
               weightPerUnit: label.weightPerUnit,
               weight: label.weight,
               pallet: label.pallet,
-              palletCount: detail.lot.palletCount,
+              palletCount: detail.lot.palletCount ?? null,
               receivedAt: detail.lot.receivedAt,
               expiresAt: detail.lot.expiresAt,
               documentRef: detail.lot.documentRef,

@@ -7,7 +7,7 @@ import { exigirSesion } from "@/lib/usuarios";
 export default async function ProductosPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const sesion = await exigirSesion();
   const params = await searchParams;
-  const products = getProductCatalog();
+  const products = await getProductCatalog();
   return (
     <div className="mx-auto grid w-full max-w-4xl gap-6">
       <PageHeader title="Productos" lede="El código de producto identifica la materia prima. Cada recepción crea un lote distinto." />

@@ -8,7 +8,7 @@ import { parseLocation } from "@/lib/warehouse";
 
 export default async function SlotHistoryPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
-  const history = getSlotHistory(id);
+  const history = await getSlotHistory(id);
   if (!history) notFound();
   const place = parseLocation(history.id);
   return (

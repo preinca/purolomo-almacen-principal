@@ -6,8 +6,8 @@ import { StatusPill } from "@/components/status-pill";
 import { expiryPhrase, formatDate, formatInt, formatKg, formatLocation, formatWhen, movementLabel } from "@/lib/format";
 import { getDashboard } from "@/lib/store";
 
-export default function HomePage() {
-  const data = getDashboard();
+export default async function HomePage() {
+  const data = await getDashboard();
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader

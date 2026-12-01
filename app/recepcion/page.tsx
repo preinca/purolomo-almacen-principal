@@ -4,8 +4,8 @@ import { ReceiveForm } from "@/components/receive-form";
 import { formatInt } from "@/lib/format";
 import { getReceptionContext } from "@/lib/store";
 
-export default function RecepcionPage() {
-  const data = getReceptionContext();
+export default async function RecepcionPage() {
+  const data = await getReceptionContext();
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
       <PageHeader

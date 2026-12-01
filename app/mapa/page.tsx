@@ -10,7 +10,7 @@ export default async function MapaPage({ searchParams }: { searchParams: Promise
   const sesion = await exigirSesion();
   const params = await searchParams;
   const requested = Number(params.rack ?? "1");
-  const data = getMap(Number.isInteger(requested) ? requested : 1);
+  const data = await getMap(Number.isInteger(requested) ? requested : 1);
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-[1280px] grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
@@ -29,7 +29,7 @@ export default async function MapaPage({ searchParams }: { searchParams: Promise
         levels={data.levels}
         canBlock={sesion.rango === "administrador"}
         canMove={sesion.rango === "administrador"}
-        unavailable={sesion.rango === "administrador" ? listUnavailable() : []}
+        unavailable={sesion.rango === "administrador" ? await listUnavailable() : []}
       />
     </div>
   );

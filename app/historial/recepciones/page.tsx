@@ -3,8 +3,8 @@ import { PageHeader } from "@/components/page-header";
 import { formatInt, formatKg, formatLocation, formatWhen } from "@/lib/format";
 import { getHistory } from "@/lib/store";
 
-export default function RecepcionesPage() {
-  const rows = getHistory("entrada");
+export default async function RecepcionesPage() {
+  const rows = await getHistory("entrada");
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader title="Historial de recepciones" lede="Todas las entradas registradas, de la más reciente a la más antigua." />

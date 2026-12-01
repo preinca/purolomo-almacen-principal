@@ -12,7 +12,7 @@ export default async function UsuariosPage({
   await exigirRango(["administrador"]);
   const params = await searchParams;
   const error = (Array.isArray(params.error) ? params.error[0] : params.error ?? "").trim();
-  const usuarios = listarUsuarios();
+  const usuarios = await listarUsuarios();
   const grupos: { titulo: string; rango: Rango; vacio: string }[] = [
     { titulo: "Usuarios de administrador", rango: "administrador", vacio: "Todavía no hay administradores." },
     { titulo: "Usuarios de recepcionista", rango: "recepcionista", vacio: "Todavía no hay recepcionistas." },

@@ -2,7 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
-  serverExternalPackages: ["qrcode"],
+  serverExternalPackages: ["postgres", "qrcode"],
 };
 
 export default nextConfig;

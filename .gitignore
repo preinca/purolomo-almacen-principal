@@ -3,3 +3,6 @@ node_modules
 data/*.json
 *.log
 tsconfig.tsbuildinfo
+.env
+.env.*
+!.env.example

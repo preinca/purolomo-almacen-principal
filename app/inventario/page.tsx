@@ -7,7 +7,7 @@ import { getLots } from "@/lib/store";
 export default async function InventarioPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const params = await searchParams;
   const query = params.q ?? "";
-  const rows = getLots(query);
+  const rows = await getLots(query);
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-6">
       <PageHeader title="Inventario" lede="Cada lote conserva su identidad. El saldo y la ubicación salen de los movimientos confirmados." />

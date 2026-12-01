@@ -5,7 +5,7 @@ import { lotQrPayload } from "@/lib/qr";
 import { getLabels } from "@/lib/store";
 
 export default async function EtiquetasPage() {
-  const labels = getLabels();
+  const labels = await getLabels();
   const cards = await Promise.all(
     labels.map(async (label) => ({
       ...label,

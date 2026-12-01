@@ -6,8 +6,8 @@ import { ALERT_DAYS } from "@/lib/warehouse";
 import { getExpirations } from "@/lib/store";
 import type { LotRow } from "@/lib/types";
 
-export default function VencimientosPage() {
-  const data = getExpirations();
+export default async function VencimientosPage() {
+  const data = await getExpirations();
   return (
     <div className="mx-auto grid w-full max-w-6xl gap-6">
       <PageHeader

@@ -106,13 +106,55 @@ function load(): Database {
   }
 }
 
-function update<T>(fn: (db: Database) => T): Promise<T> {
-  const run = chain.then(() => {
-    const db = load();
-    const result = fn(db);
-    save(db);
+function usesFile() {
+  return Boolean(process.env.ALMACEN_DATA_PATH) || !process.env.DATABASE_URL;
+}
+
+function normalize(db: Database): Database {
+  if (!Array.isArray(db.products)) db.products = [];
+  if (!Array.isArray(db.lots)) db.lots = [];
+  if (!Array.isArray(db.stocks)) db.stocks = [];
+  if (!Array.isArray(db.movements)) db.movements = [];
+  if (!Array.isArray(db.blocks)) db.blocks = [];
+  if (!Array.isArray(db.labels)) db.labels = [];
+  if (!Number.isInteger(db.seq)) db.seq = 1;
+  ensureLabels(db);
+  return db;
+}
+
+async function readDb(): Promise<Database> {
+  if (usesFile()) return load();
+  const { db } = await import("./db");
+  const rows = await db()`select documento from almacen.estado where id = 1`;
+  if (!rows.length) return emptyDb();
+  return normalize(rows[0].documento as Database);
+}
+
+async function writeLocked<T>(fn: (db: Database) => T): Promise<T> {
+  if (usesFile()) {
+    const data = load();
+    const result = fn(data);
+    save(data);
+    return result;
+  }
+  const { db } = await import("./db");
+  const sql = db();
+  return sql.begin(async (tx) => {
+    const rows = await tx`select documento from almacen.estado where id = 1 for update`;
+    const data = rows.length ? normalize(rows[0].documento as Database) : emptyDb();
+    const result = fn(data);
+    const payload = tx.json(data);
+    if (rows.length) {
+      await tx`update almacen.estado set documento = ${payload}, actualizado_en = now() where id = 1`;
+    } else {
+      await tx`insert into almacen.estado (id, documento) values (1, ${payload})`;
+    }
     return result;
   });
+}
+
+function update<T>(fn: (db: Database) => T): Promise<T> {
+  const run = chain.then(() => writeLocked(fn));
   chain = run.then(
     () => undefined,
     () => undefined,
@@ -280,8 +322,8 @@ function movementRows(db: Database, limit?: number): MovementRow[] {
   });
 }
 
-export function getDashboard() {
-  const db = load();
+export async function getDashboard() {
+  const db = await readDb();
   const occupied = occupiedSet(db);
   const blocked = blockedSet(db);
   const rows = lotRows(db);
@@ -317,8 +359,8 @@ export function getDashboard() {
   };
 }
 
-export function getReceptionContext() {
-  const db = load();
+export async function getReceptionContext() {
+  const db = await readDb();
   const occupied = occupiedSet(db);
   const blocked = blockedSet(db);
   return {
@@ -331,9 +373,9 @@ export function getReceptionContext() {
   };
 }
 
-export function getLots(query: string) {
+export async function getLots(query: string) {
   const q = query.trim().toLowerCase();
-  return lotRows(load()).filter((row) => {
+  return lotRows(await readDb()).filter((row) => {
     if (!q) return true;
     const blob = [row.id, row.productCode, row.productName, ...row.locations.map((location) => location.locationId)]
       .join(" ")
@@ -342,8 +384,8 @@ export function getLots(query: string) {
   });
 }
 
-export function getLotDetail(id: string): LotDetail | null {
-  const db = load();
+export async function getLotDetail(id: string): Promise<LotDetail | null> {
+  const db = await readDb();
   const lot = db.lots.find((item) => item.id === id);
   if (!lot) return null;
   const product = db.products.find((item) => item.id === lot.productId);
@@ -377,15 +419,15 @@ export function getLotDetail(id: string): LotDetail | null {
   };
 }
 
-export function getDispatch(productId: string | null) {
-  const db = load();
+export async function getDispatch(productId: string | null) {
+  const db = await readDb();
   const products = [...db.products].sort((a, b) => a.code.localeCompare(b.code));
   const product = products.find((item) => item.id === productId) ?? null;
   return { products, product, rows: product ? fefoForProduct(db, product.id) : [] };
 }
 
-export function getLabels() {
-  const db = load();
+export async function getLabels() {
+  const db = await readDb();
   const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
   const products = productMap(db);
   return [...db.labels]
@@ -417,8 +459,8 @@ export function getLabels() {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.lotId.localeCompare(b.lotId) || (a.pallet ?? 0) - (b.pallet ?? 0));
 }
 
-export function getHistory(type: "entrada" | "salida") {
-  const db = load();
+export async function getHistory(type: "entrada" | "salida") {
+  const db = await readDb();
   const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
   const products = productMap(db);
   return db.movements
@@ -478,10 +520,10 @@ function slotRelation(movement: Movement, id: string) {
   return null;
 }
 
-export function getSlotHistory(rawId: string) {
+export async function getSlotHistory(rawId: string) {
   const id = rawId.trim().toUpperCase();
   if (!parseLocation(id)) return null;
-  const db = load();
+  const db = await readDb();
   const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
   const products = productMap(db);
   const palletByLot = new Map<string, string>();
@@ -594,8 +636,8 @@ export function getSlotHistory(rawId: string) {
   return { id, stays, notices };
 }
 
-export function getExpirations() {
-  const rows = lotRows(load()).filter((row) => row.unitsAvailable > 0);
+export async function getExpirations() {
+  const rows = lotRows(await readDb()).filter((row) => row.unitsAvailable > 0);
   return {
     expired: rows.filter((row) => row.status === "vencido"),
     soon: rows.filter((row) => row.status === "por-vencer"),
@@ -603,8 +645,8 @@ export function getExpirations() {
   };
 }
 
-export function getProductCatalog() {
-  const db = load();
+export async function getProductCatalog() {
+  const db = await readDb();
   return [...db.products]
     .sort((a, b) => a.code.localeCompare(b.code))
     .map((product) => ({
@@ -613,13 +655,13 @@ export function getProductCatalog() {
     }));
 }
 
-export function listUnavailable() {
-  const db = load();
+export async function listUnavailable() {
+  const db = await readDb();
   return [...occupiedSet(db), ...blockedSet(db)];
 }
 
-export function getMap(rack: number) {
-  const db = load();
+export async function getMap(rack: number) {
+  const db = await readDb();
   const safeRack = rack >= 1 && rack <= RACK_COUNT ? rack : 1;
   const occupied = occupiedSet(db);
   const blocked = blockedSet(db);
@@ -880,8 +922,8 @@ function applyDispatch(db: Database, stock: Stock, units: number) {
   return { lotId: lot.id, locationId: location, freed, productId: product?.id ?? lot.productId };
 }
 
-export function previewQrDispatch(qr: string) {
-  const db = load();
+export async function previewQrDispatch(qr: string) {
+  const db = await readDb();
   const stock = resolveQrStock(db, qr);
   const lot = db.lots.find((item) => item.id === stock.lotId);
   if (!lot) fail("No se encontró el lote.");

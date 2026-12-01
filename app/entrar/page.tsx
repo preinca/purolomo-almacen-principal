@@ -14,9 +14,9 @@ export default async function EntrarPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const sesion = await leerSesion();
-  if (sesion && sesionSigueActiva(sesion)) redirect("/");
+  if (sesion && (await sesionSigueActiva(sesion))) redirect("/");
   const siguiente = texto((await searchParams).siguiente);
-  const primero = contarUsuarios() === 0;
+  const primero = (await contarUsuarios()) === 0;
 
   return (
     <main className="grid min-h-screen place-items-center px-4 py-10">

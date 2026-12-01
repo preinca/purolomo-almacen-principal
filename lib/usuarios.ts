@@ -78,12 +78,31 @@ function publico(usuario: Guardado): Usuario {
   };
 }
 
-export function contarUsuarios() {
-  return leerArchivo().usuarios.length;
+function usesFile() {
+  return Boolean(process.env.USUARIOS_DATA_PATH) || !process.env.DATABASE_URL;
 }
 
-export function listarUsuarios() {
-  return leerArchivo()
+async function leer(): Promise<Archivo> {
+  if (usesFile()) return leerArchivo();
+  const { db } = await import("./db");
+  const rows = await db()`select id, nombre, usuario, clave, rango, activo from almacen.usuarios order by id`;
+  const usuarios: Guardado[] = rows.map((row) => ({
+    id: Number(row.id),
+    nombre: String(row.nombre),
+    usuario: String(row.usuario),
+    clave: String(row.clave),
+    rango: rangoDe(row.rango),
+    activo: row.activo === true,
+  }));
+  return { nextId: usuarios.reduce((max, usuario) => Math.max(max, usuario.id), 0) + 1, usuarios };
+}
+
+export async function contarUsuarios() {
+  return (await leer()).usuarios.length;
+}
+
+export async function listarUsuarios() {
+  return (await leer())
     .usuarios.map(publico)
     .sort((a, b) => a.nombre.localeCompare(b.nombre, "es"));
 }
@@ -104,7 +123,15 @@ export function validarCuenta(input: { nombre: string; usuario: string; clave: s
   return { ok: true as const, value: { nombre, usuario, clave, rango } };
 }
 
-export function crearUsuario(input: { nombre: string; usuario: string; clave: string; rango: Rango }) {
+export async function crearUsuario(input: { nombre: string; usuario: string; clave: string; rango: Rango }) {
+  if (!usesFile()) {
+    const { db } = await import("./db");
+    const sql = db();
+    const ya = await sql`select 1 from almacen.usuarios where usuario = ${input.usuario}`;
+    if (ya.length) return { ok: false as const, error: "Ese usuario ya existe." };
+    await sql`insert into almacen.usuarios (nombre, usuario, clave, rango, activo) values (${input.nombre}, ${input.usuario}, ${hashClave(input.clave)}, ${input.rango}, true)`;
+    return { ok: true as const };
+  }
   return cambiar((data) => {
     if (data.usuarios.some((usuario) => usuario.usuario === input.usuario)) {
       return { ok: false as const, error: "Ese usuario ya existe." };
@@ -122,7 +149,16 @@ export function crearUsuario(input: { nombre: string; usuario: string; clave: st
   });
 }
 
-export function crearPrimerAdministradorCuenta(input: { nombre: string; usuario: string; clave: string }) {
+export async function crearPrimerAdministradorCuenta(input: { nombre: string; usuario: string; clave: string }) {
+  if (!usesFile()) {
+    const { db } = await import("./db");
+    return db().begin(async (tx) => {
+      const filas = await tx`select count(*)::int as total from almacen.usuarios`;
+      if (Number(filas[0]?.total ?? 0) > 0) return { ok: false as const, error: "Ya existe un administrador. Inicia sesión." };
+      await tx`insert into almacen.usuarios (nombre, usuario, clave, rango, activo) values (${input.nombre}, ${input.usuario}, ${hashClave(input.clave)}, ${"administrador"}, true)`;
+      return { ok: true as const };
+    });
+  }
   return cambiar((data) => {
     if (data.usuarios.length > 0) return { ok: false as const, error: "Ya existe un administrador. Inicia sesión." };
     data.usuarios.push({
@@ -138,14 +174,30 @@ export function crearPrimerAdministradorCuenta(input: { nombre: string; usuario:
   });
 }
 
-export function autenticar(usuario: string, clave: string) {
-  const fila = leerArchivo().usuarios.find((item) => item.usuario === usuario.trim().toLowerCase());
+export async function autenticar(usuario: string, clave: string) {
+  const buscado = usuario.trim().toLowerCase();
+  const fila = (await leer()).usuarios.find((item) => item.usuario === buscado);
   if (!fila || !fila.activo) return null;
   if (!claveValida(clave, fila.clave)) return null;
   return publico(fila);
 }
 
-export function alternarActivo(id: number, quien: Sesion) {
+export async function alternarActivo(id: number, quien: Sesion) {
+  if (!usesFile()) {
+    const { db } = await import("./db");
+    return db().begin(async (tx) => {
+      const filas = await tx`select id, rango, activo from almacen.usuarios where id = ${id}`;
+      const fila = filas[0];
+      if (!fila) return { ok: false as const, error: "No existe ese usuario." };
+      if (Number(fila.id) === quien.id) return { ok: false as const, error: "No puedes desactivar tu propio usuario." };
+      if (fila.activo === true && fila.rango === "administrador") {
+        const otros = await tx`select id from almacen.usuarios where rango = 'administrador' and activo = true and id <> ${id}`;
+        if (!otros.length) return { ok: false as const, error: "Tiene que quedar al menos un administrador activo." };
+      }
+      await tx`update almacen.usuarios set activo = not activo where id = ${id}`;
+      return { ok: true as const };
+    });
+  }
   return cambiar((data) => {
     const fila = data.usuarios.find((usuario) => usuario.id === id);
     if (!fila) return { ok: false as const, error: "No existe ese usuario." };
@@ -164,8 +216,8 @@ export async function leerSesion() {
   return leerFirma(jar.get(COOKIE)?.value);
 }
 
-export function sesionSigueActiva(sesion: Sesion) {
-  const fila = leerArchivo().usuarios.find((usuario) => usuario.id === sesion.id);
+export async function sesionSigueActiva(sesion: Sesion) {
+  const fila = (await leer()).usuarios.find((usuario) => usuario.id === sesion.id);
   return !!fila && fila.activo === true;
 }
 
@@ -178,17 +230,17 @@ export async function guardarSesion(usuario: Usuario) {
     exp: Date.now() + DURACION,
   });
   const jar = await cookies();
-  jar.set(COOKIE, token, { httpOnly: true, sameSite: "lax", path: "/", maxAge: DURACION / 1000 });
+  jar.set(COOKIE, token, { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: DURACION / 1000 });
 }
 
 export async function borrarSesion() {
   const jar = await cookies();
-  jar.set(COOKIE, "", { httpOnly: true, sameSite: "lax", path: "/", maxAge: 0 });
+  jar.set(COOKIE, "", { httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production", path: "/", maxAge: 0 });
 }
 
 export async function exigirSesion() {
   const sesion = await leerSesion();
-  if (!sesion || !sesionSigueActiva(sesion)) redirect("/entrar");
+  if (!sesion || !(await sesionSigueActiva(sesion))) redirect("/entrar");
   return sesion;
 }
 

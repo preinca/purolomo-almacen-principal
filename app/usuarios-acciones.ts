@@ -23,7 +23,7 @@ function destino(valor: string) {
 export async function entrar(_estado: EstadoAcceso, formData: FormData): Promise<EstadoAcceso> {
   const usuario = String(formData.get("usuario") ?? "");
   const clave = String(formData.get("clave") ?? "");
-  const cuenta = autenticar(usuario, clave);
+  const cuenta = await autenticar(usuario, clave);
   if (!cuenta) return { error: "Usuario o clave incorrectos." };
   await guardarSesion(cuenta);
   redirect(destino(String(formData.get("siguiente") ?? "")));
@@ -41,7 +41,7 @@ export async function crearPrimerAdministrador(_estado: EstadoAcceso, formData: 
   if (!validado.ok) return { error: validado.error };
   const creado = await crearPrimerAdministradorCuenta(validado.value);
   if (!creado.ok) return { error: creado.error };
-  const cuenta = autenticar(validado.value.usuario, clave);
+  const cuenta = await autenticar(validado.value.usuario, clave);
   if (!cuenta) return { error: "No se pudo abrir la sesión." };
   await guardarSesion(cuenta);
   redirect("/");

@@ -122,7 +122,7 @@ export async function createProduct(formData: FormData) {
 export async function previewQrDispatch(qr: string) {
   await exigirRango(["administrador", "pesador"]);
   try {
-    return { ok: true as const, preview: previewQrDispatchInStore(qr) };
+    return { ok: true as const, preview: await previewQrDispatchInStore(qr) };
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
     return { ok: false as const, error: error.message };

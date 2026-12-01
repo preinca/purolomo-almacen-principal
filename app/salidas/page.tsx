@@ -9,7 +9,7 @@ import { getDispatch } from "@/lib/store";
 
 export default async function SalidasPage({ searchParams }: { searchParams: Promise<{ producto?: string; ok?: string; error?: string }> }) {
   const params = await searchParams;
-  const data = getDispatch(params.producto ?? null);
+  const data = await getDispatch(params.producto ?? null);
   const active = data.rows.filter((row) => !row.expired);
   const expired = data.rows.filter((row) => row.expired);
   return (
