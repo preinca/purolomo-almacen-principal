@@ -84,8 +84,14 @@ function usesFile() {
 
 async function leer(): Promise<Archivo> {
   if (usesFile()) return leerArchivo();
-  const { db } = await import("./db");
-  const rows = await db()`select id, nombre, usuario, clave, rango, activo from almacen.usuarios order by id`;
+  const { db, releaseIfTimedOut } = await import("./db");
+  let rows;
+  try {
+    rows = await db()`select id, nombre, usuario, clave, rango, activo from almacen.usuarios order by id`;
+  } catch (error) {
+    await releaseIfTimedOut(error);
+    throw error;
+  }
   const usuarios: Guardado[] = rows.map((row) => ({
     id: Number(row.id),
     nombre: String(row.nombre),

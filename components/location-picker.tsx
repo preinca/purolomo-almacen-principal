@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatInt } from "@/lib/format";
 import type { Level } from "@/lib/types";
-import { DEPTH_COUNT, LEVELS, RACK_COUNT, locationId } from "@/lib/warehouse";
+import { DEPTH_COUNT, LEVELS, RACK_COUNT, fillFromOrigin, locationId } from "@/lib/warehouse";
 
 const LEVEL_NAME: Record<Level, string> = {
   A: "Nivel A · piso",
@@ -19,6 +19,8 @@ export function LocationPicker({
   value,
   onChange,
   onClose,
+  onFill,
+  notice,
   single = false,
 }: {
   open: boolean;
@@ -27,6 +29,8 @@ export function LocationPicker({
   value: string[];
   onChange: (locations: string[]) => void;
   onClose: () => void;
+  onFill?: (locations: string[]) => void;
+  notice?: string | null;
   single?: boolean;
 }) {
   const [rack, setRack] = useState<number | null>(null);
@@ -119,6 +123,11 @@ export function LocationPicker({
           </button>
         </header>
         <div className="min-h-0 overflow-y-auto px-5 py-4">
+          {notice ? (
+            <p role="status" className="mb-4 rounded-md border border-[#1f6b4a] bg-[#eef6f1] px-3 py-2 text-sm leading-6 text-[#143d2c]">
+              {notice}
+            </p>
+          ) : null}
           {rack == null ? (
             <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
               {racks.map((item) => {
@@ -183,13 +192,25 @@ export function LocationPicker({
           )}
         </div>
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
-          {rack == null ? (
-            <span className="text-sm text-stone-600">Selecciona un rack para ver sus casilleros.</span>
-          ) : (
-            <button className="btn-quiet" type="button" onClick={() => setRack(null)}>
-              Volver a los racks
-            </button>
-          )}
+          <div className="flex flex-wrap items-center gap-2">
+            {rack == null ? (
+              <span className="text-sm text-stone-600">Selecciona un rack para ver sus casilleros.</span>
+            ) : (
+              <button className="btn-quiet" type="button" onClick={() => setRack(null)}>
+                Volver a los racks
+              </button>
+            )}
+            {!single ? (
+              <button
+                className="btn"
+                type="button"
+                disabled={palletTotal === 0 || freeLeft === 0}
+                onClick={() => onFill?.(fillFromOrigin(palletTotal, unavailable))}
+              >
+                Ordenar automáticamente
+              </button>
+            ) : null}
+          </div>
           <button className="btn" type="button" onClick={onClose} disabled={pending > 0 && freeLeft > 0}>
             Listo
           </button>

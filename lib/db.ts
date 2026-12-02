@@ -19,3 +19,25 @@ export function db() {
   }
   return client;
 }
+
+function timedOut(error: unknown) {
+  if (!error || typeof error !== "object" || !("code" in error)) return false;
+  const code = String(error.code);
+  return code === "QUERY_TIMEOUT" || code === "CONNECT_TIMEOUT" || code === "CANCEL_UNANSWERED" || code === "CONNECTION_CLOSED" || code === "CONNECTION_ENDED";
+}
+
+async function resetDb() {
+  const current = client;
+  client = undefined;
+  if (!current) return;
+  try {
+    await current.end({ timeout: 1 });
+  } catch {
+    return;
+  }
+}
+
+export async function releaseIfTimedOut(error: unknown) {
+  if (!timedOut(error)) return;
+  await resetDb();
+}

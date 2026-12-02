@@ -3,23 +3,29 @@
 import { useEffect, useRef, useState } from "react";
 import type { Html5Qrcode } from "html5-qrcode";
 import { dispatchScanned, previewQrDispatch } from "@/app/actions";
-import { expiryPhrase, formatDate, formatInt, formatKg, formatLocation } from "@/lib/format";
+import { AllergenMark } from "@/components/allergen-mark";
+import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
+import type { Measure } from "@/lib/types";
 import type { ExitDestination } from "@/lib/types";
 
 type Preview = {
   qr: string;
   lotId: string;
   locationId: string;
+  printedLocationId: string | null;
   productCode: string;
   productName: string;
   unit: string;
+  measure?: Measure;
   units: number;
   weight: number;
   weightPerUnit: number;
   pallet: number | null;
+  shared?: boolean;
   expiresAt: string;
   expired: boolean;
   priority: number | null;
+  allergen: boolean;
 };
 
 export function ExitScanner({ destination }: { destination: ExitDestination }) {
@@ -78,6 +84,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
   }, [camera, destination]);
 
   const discard = destination === "descarte";
+  const meters = preview?.measure === "m";
   const sacks = Number(units);
   const sackCount = Number.isInteger(sacks) && sacks >= 1 && preview != null && sacks <= preview.units ? sacks : 0;
   const kilos = preview != null && sackCount > 0 ? sackCount * preview.weightPerUnit : 0;
@@ -90,7 +97,9 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
           <h2 className="font-semibold">{discard ? "Escanear paleta a descartar" : "Escanear salida"}</h2>
           <p className="mt-1 text-sm text-[#5c5c5c]">
             {discard
-              ? "Escanea el QR de la paleta e indica los sacos. Esos kilos se descuentan de la paleta original."
+              ? meters
+                ? "Escanea el QR de la paleta e indica los rollos. Esos metros se descuentan de la paleta original."
+                : "Escanea el QR de la paleta e indica los sacos. Esos kilos se descuentan de la paleta original."
               : "La cámara lee el QR del lote. Ese código trae la ubicación y, si retiras todo el saldo, el espacio queda libre."}
           </p>
         </div>
@@ -132,13 +141,19 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
           <p className="font-mono text-lg font-semibold">{preview.lotId}</p>
           <p>
             {preview.productCode} · {preview.productName}
-            {preview.pallet != null ? ` · Paleta ${String(preview.pallet).padStart(2, "0")}` : ""}
+            {preview.shared ? " · Sobrante, comparte casillero" : preview.pallet != null ? ` · Paleta ${String(preview.pallet).padStart(2, "0")}` : ""}
           </p>
+          {preview.allergen ? <p><AllergenMark /></p> : null}
           <p>
             <span className="font-mono">{preview.locationId}</span> · {formatLocation(preview.locationId)}
           </p>
+          {preview.printedLocationId ? (
+            <p className="text-sm">
+              El QR impreso dice <span className="font-mono">{preview.printedLocationId}</span>. La paleta está ahora en <span className="font-mono">{preview.locationId}</span>.
+            </p>
+          ) : null}
           <p className="tabular-nums">
-            Saldo {formatInt(preview.units)} {preview.unit} · {formatKg(preview.weight)}
+            Saldo {formatInt(preview.units)} {preview.unit} · {formatQty(preview.weight, meters ? "m" : "kg")}
           </p>
           <p>
             Vence {formatDate(preview.expiresAt)} · {expiryPhrase(preview.expiresAt)}
@@ -153,7 +168,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
               {preview.expired ? <p className="text-sm text-blocked">Este lote está vencido. El descarte sí se registra y descuenta la paleta.</p> : null}
               <div className="flex flex-wrap items-end gap-3">
                 <label className="text-sm font-medium">
-                  {discard ? "Sacos a descartar" : "Paquetes que salen"}
+                  {discard ? (meters ? "Rollos a descartar" : "Sacos a descartar") : meters ? "Rollos que salen" : "Paquetes que salen"}
                   <input
                     className="field w-28"
                     name="units"
@@ -178,12 +193,12 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
               </div>
               {!discard && !fullExit && sackCount > 0 ? (
                 <p className="text-sm">
-                  Al continuar se genera un QR para pegar en estos {formatInt(sackCount)} sacos ({formatKg(kilos)}). La paleta original queda con el resto.
+                  Al continuar se genera un QR para pegar en estos {formatInt(sackCount)} {meters ? preview.unit : "sacos"} ({formatQty(kilos, meters ? "m" : "kg")}). La paleta original queda con el resto.
                 </p>
               ) : null}
               {discard && sackCount > 0 ? (
                 <p className="text-sm tabular-nums">
-                  Se descuentan {formatKg(kilos)} de la paleta. Quedan {formatInt(preview.units - sackCount)} {preview.unit} · {formatKg(preview.weight - kilos)}.
+                  Se descuentan {formatQty(kilos, meters ? "m" : "kg")} de la paleta. Quedan {formatInt(preview.units - sackCount)} {preview.unit} · {formatQty(preview.weight - kilos, meters ? "m" : "kg")}.
                 </p>
               ) : null}
             </div>

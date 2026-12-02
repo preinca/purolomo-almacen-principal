@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
-import { formatInt, formatKg, formatLocation, formatWhen } from "@/lib/format";
+import { formatInt, formatQty, formatLocation, formatWhen } from "@/lib/format";
 import { getHistory } from "@/lib/store";
 
 export default async function RecepcionesPage() {
@@ -41,7 +41,7 @@ export default async function RecepcionesPage() {
                   </td>
                   <td className="tabular-nums">
                     {formatInt(row.units)} {row.unit}
-                    <span className="mt-1 block text-xs text-stone-600">{formatKg(row.weight)}</span>
+                    <span className="mt-1 block text-xs text-stone-600">{formatQty(row.weight, row.measure)}</span>
                     {row.note.startsWith("Paleta") ? <span className="mt-1 block text-xs text-stone-600">{row.note}</span> : null}
                   </td>
                   <td>{row.documentRef || "—"}</td>

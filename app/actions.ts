@@ -3,11 +3,11 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { esDestino } from "@/lib/destinos";
-import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, dispatchByQr, dispatchStock as dispatchStockInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, relocate as relocateInStore, unblockSlots as unblockSlotsInStore } from "@/lib/store";
+import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, dispatchByQr, dispatchStock as dispatchStockInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, relocate as relocateInStore, setProductAllergen as setProductAllergenInStore, setProductPackaging as setProductPackagingInStore, unblockSlots as unblockSlotsInStore } from "@/lib/store";
 import type { ExitDestination, Level, LocationMode } from "@/lib/types";
 import { exigirRango } from "@/lib/usuarios";
 
-export type ActionState = { error: string } | null;
+export type ActionState = { error: string } | { saved: true; allergen: boolean; packaging?: boolean; lotId?: string } | null;
 export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
 
 function str(formData: FormData, key: string) {
@@ -48,7 +48,7 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
   const weightPerUnit = num(formData, "kgPerUnit");
   const mode = str(formData, "mode");
   if (totalKg == null || palletCount == null || unitsPerPallet == null || weightPerUnit == null) {
-    return { error: "Revisa los kilos totales y el arreglo de paletas." };
+    return { error: "Revisa el total y el arreglo de paletas." };
   }
   if (mode !== "auto" && mode !== "manual" && mode !== "pasillo" && mode !== "slots") return { error: "No se indicó la ubicación." };
   const counts = fieldList(formData, "exCount");
@@ -94,30 +94,64 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
       level,
       depth,
       locations,
+      riderLocation: str(formData, "riderLocation") || null,
     });
     lotId = created.lotId;
   } catch (error) {
     if (error instanceof StoreError) return { error: error.message };
     throw error;
   }
-  refresh();
-  redirect(`/inventario/${lotId}?ok=entrada`);
+  return { saved: true, allergen: false, lotId };
 }
 
-export async function createProduct(formData: FormData) {
+export async function createProduct(_state: ActionState, formData: FormData): Promise<ActionState> {
   await exigirRango(["administrador"]);
   try {
-    await createProductInStore({
+    const product = await createProductInStore({
       code: str(formData, "code"),
       name: str(formData, "name"),
       unit: str(formData, "unit"),
+      allergen: formData.get("allergen") === "on",
+      packaging: formData.get("packaging") === "on",
+    });
+    revalidatePath("/productos");
+    return { saved: true, allergen: product.allergen === true, packaging: product.packaging === true };
+  } catch (error) {
+    if (error instanceof StoreError) return { error: error.message };
+    return { error: "No se pudo guardar el producto. Inténtalo de nuevo." };
+  }
+}
+
+export async function setProductAllergen(formData: FormData) {
+  await exigirRango(["administrador"]);
+  let message = "";
+  try {
+    await setProductAllergenInStore({
+      productId: str(formData, "productId"),
+      allergen: str(formData, "allergen") === "1",
     });
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
-    redirect(`/productos?error=${encodeURIComponent(error.message)}`);
+    message = error.message;
   }
   refresh();
-  redirect("/productos?ok=producto");
+  redirect(message ? `/productos?error=${encodeURIComponent(message)}` : "/productos?ok=alergeno");
+}
+
+export async function setProductPackaging(formData: FormData) {
+  await exigirRango(["administrador"]);
+  let message = "";
+  try {
+    await setProductPackagingInStore({
+      productId: str(formData, "productId"),
+      packaging: str(formData, "packaging") === "1",
+    });
+  } catch (error) {
+    if (!(error instanceof StoreError)) throw error;
+    message = error.message;
+  }
+  refresh();
+  redirect(message ? `/productos?error=${encodeURIComponent(message)}` : "/productos?ok=empaque");
 }
 
 export async function previewQrDispatch(qr: string) {
@@ -157,15 +191,17 @@ export async function dispatchStock(formData: FormData) {
   const units = int(formData, "units");
   if (!destino) redirect(`${back}${back.includes("?") ? "&" : "?"}error=${encodeURIComponent("Elige el destino de la salida.")}`);
   if (units == null) redirect(`${back}&error=${encodeURIComponent(destino === "descarte" ? "Indica cuántos sacos se descartan." : "Indica cuántos paquetes salen.")}`);
+  let target = "";
   try {
     const result = await dispatchStockInStore({ stockId: str(formData, "stockId"), units, qr: str(formData, "qr"), destination: destino });
     refresh();
     const etiqueta = result.partialLabelId ? `&etiqueta=${encodeURIComponent(result.partialLabelId)}` : "";
-    redirect(`${back}&ok=${okDeSalida(destino, result.freed, result.partialLabelId)}${etiqueta}`);
+    target = `${back}&ok=${okDeSalida(destino, result.freed, result.partialLabelId)}${etiqueta}`;
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
-    redirect(`${back}&error=${encodeURIComponent(error.message)}`);
+    target = `${back}&error=${encodeURIComponent(error.message)}`;
   }
+  redirect(target);
 }
 
 export async function dispatchScanned(formData: FormData) {
@@ -178,6 +214,7 @@ export async function dispatchScanned(formData: FormData) {
   if (!destino) redirect(`${back}${back.includes("?") ? "&" : "?"}error=${encodeURIComponent("Elige el destino de la salida.")}`);
   if (destino === "descarte" && units == null) redirect(`${back}&error=${encodeURIComponent("Indica cuántos sacos se descartan.")}`);
   if (unitsText && units == null) redirect(`${back}&error=${encodeURIComponent("Indica cuántas unidades salen.")}`);
+  let target = "";
   try {
     const result = await dispatchByQr({ qr, units, destination: destino });
     refresh();
@@ -186,11 +223,12 @@ export async function dispatchScanned(formData: FormData) {
     if (destino !== "descarte" && result.productId) params.set("producto", result.productId);
     if (result.partialLabelId) params.set("etiqueta", result.partialLabelId);
     params.set("ok", okDeSalida(destino, result.freed, result.partialLabelId));
-    redirect(`/salidas?${params}`);
+    target = `/salidas?${params}`;
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
-    redirect(`${back}&error=${encodeURIComponent(error.message)}`);
+    target = `${back}&error=${encodeURIComponent(error.message)}`;
   }
+  redirect(target);
 }
 
 export async function relocateStock(formData: FormData) {
@@ -210,28 +248,30 @@ export async function relocateStock(formData: FormData) {
     }
     level = levelRaw;
   }
+  let message = "";
   try {
     await relocateInStore({ stockId: str(formData, "stockId"), mode, rack, level, depth });
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
-    redirect(`${back}?error=${encodeURIComponent(error.message)}`);
+    message = error.message;
   }
   refresh();
-  redirect(`${back}?ok=reubicacion`);
+  redirect(message ? `${back}?error=${encodeURIComponent(message)}` : `${back}?ok=reubicacion`);
 }
 
 export async function movePallet(formData: FormData) {
   await exigirRango(["administrador"]);
   const lotId = str(formData, "lotId");
   const back = `/inventario/${encodeURIComponent(lotId)}`;
+  let message = "";
   try {
     await movePalletInStore({ stockId: str(formData, "stockId"), locationId: str(formData, "locationId") });
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
-    redirect(`${back}?error=${encodeURIComponent(error.message)}`);
+    message = error.message;
   }
   refresh();
-  redirect(`${back}?ok=cambio`);
+  redirect(message ? `${back}?error=${encodeURIComponent(message)}` : `${back}?ok=cambio`);
 }
 
 export async function blockSlots(ids: string[], reason: string): Promise<ActionResult> {

@@ -1,4 +1,5 @@
-import { formatKg } from "./format";
+import { formatKg, formatQty } from "./format";
+import type { Measure } from "./types";
 import { round3 } from "./warehouse";
 
 export const MAX_PALLETS = 400;
@@ -15,6 +16,7 @@ export type PlanLine = {
   weightPerUnit: number;
   palletKg: number;
   totalKg: number;
+  shared?: boolean;
 };
 
 export type ReceptionPlan =
@@ -22,6 +24,7 @@ export type ReceptionPlan =
   | {
       ok: true;
       pallets: PlannedPallet[];
+      rider: PlannedPallet | null;
       totalKg: number;
       totalUnits: number;
       lines: PlanLine[];
@@ -31,7 +34,8 @@ export function sameWeight(left: number, right: number) {
   return Math.abs(round3(left) - round3(right)) < 0.0005;
 }
 
-export function weightGapMessage(arrangedKg: number, totalKg: number) {
+export function weightGapMessage(arrangedKg: number, totalKg: number, measure: Measure = "kg") {
+  if (measure === "m") return `El arreglo suma ${formatQty(arrangedKg, "m")} y los metros totales son ${formatQty(totalKg, "m")}.`;
   return `El arreglo suma ${formatKg(arrangedKg)} y los kilos totales son ${formatKg(totalKg)}.`;
 }
 
@@ -49,30 +53,50 @@ export function planReception(input: {
   palletCount: number | null;
   unitsPerPallet: number | null;
   weightPerUnit: number | null;
+  packaging?: boolean;
+  measure?: Measure;
   exceptions: { count: number | null; units: number | null; weightPerUnit: number | null }[];
 }): ReceptionPlan {
+  const meters = input.measure === "m";
   const countError = wholeNumber(input.palletCount, "Indica cuántas paletas trae el lote, hasta 400.", MAX_PALLETS);
   if (countError) return { ok: false, error: countError };
   const unitsError = wholeNumber(input.unitsPerPallet, "Indica las unidades enteras de cada paleta del arreglo.", 100000);
   if (unitsError) return { ok: false, error: unitsError };
-  const kgError = kilos(input.weightPerUnit, "Indica los kilos de cada unidad en el arreglo.");
+  const kgError = kilos(input.weightPerUnit, meters ? "Indica los metros de cada rollo en el arreglo." : "Indica los kilos de cada unidad en el arreglo.");
   if (kgError) return { ok: false, error: kgError };
 
   const palletCount = input.palletCount ?? 0;
   const unitsPerPallet = input.unitsPerPallet ?? 0;
   const weightPerUnit = input.weightPerUnit ?? 0;
   const exceptions: { count: number; units: number; weightPerUnit: number }[] = [];
+  const riders: { units: number; weightPerUnit: number }[] = [];
 
   for (const row of input.exceptions) {
     if (row.count == null && row.units == null && row.weightPerUnit == null) continue;
-    const rowCount = wholeNumber(row.count, "Indica cuántas paletas cambian de arreglo.", MAX_PALLETS);
-    if (rowCount) return { ok: false, error: rowCount };
-    const rowUnits = wholeNumber(row.units, "Indica las unidades enteras de las paletas con otro arreglo.", 100000);
+    if (row.count == null || !Number.isInteger(row.count) || row.count < 0 || row.count > MAX_PALLETS) {
+      return { ok: false, error: "Indica cuántas paletas cambian de arreglo." };
+    }
+    if (row.count === 0 && !input.packaging) return { ok: false, error: "Solo el material de empaque puede registrar un sobrante sin paleta." };
+    const rowUnits = wholeNumber(row.units, row.count === 0 ? "Indica las unidades enteras del sobrante." : "Indica las unidades enteras de las paletas con otro arreglo.", 100000);
     if (rowUnits) return { ok: false, error: rowUnits };
-    const rowKg = kilos(row.weightPerUnit, "Indica los kilos de cada unidad en las paletas con otro arreglo.");
+    const rowKg = kilos(
+      row.weightPerUnit,
+      row.count === 0
+        ? meters
+          ? "Indica los metros de cada rollo del sobrante."
+          : "Indica los kilos de cada unidad del sobrante."
+        : meters
+          ? "Indica los metros de cada rollo en las paletas con otro arreglo."
+          : "Indica los kilos de cada unidad en las paletas con otro arreglo.",
+    );
     if (rowKg) return { ok: false, error: rowKg };
-    exceptions.push({ count: row.count ?? 0, units: row.units ?? 0, weightPerUnit: row.weightPerUnit ?? 0 });
+    if (row.count === 0) {
+      riders.push({ units: row.units ?? 0, weightPerUnit: row.weightPerUnit ?? 0 });
+      continue;
+    }
+    exceptions.push({ count: row.count, units: row.units ?? 0, weightPerUnit: row.weightPerUnit ?? 0 });
   }
+  if (riders.length > 1) return { ok: false, error: "Solo puede haber un sobrante sin paleta." };
 
   const changed = exceptions.reduce((sum, row) => sum + row.count, 0);
   if (changed > palletCount) return { ok: false, error: "Las paletas con otro arreglo superan las paletas del lote." };
@@ -96,12 +120,24 @@ export function planReception(input: {
   const standard = palletCount - changed;
   if (standard > 0) pushGroup(standard, unitsPerPallet, weightPerUnit);
   for (const row of exceptions) pushGroup(row.count, row.units, row.weightPerUnit);
+  const rider = riders[0] ? { units: riders[0].units, weightPerUnit: riders[0].weightPerUnit, weight: round3(riders[0].units * riders[0].weightPerUnit) } : null;
+  if (rider) {
+    lines.push({
+      count: 0,
+      units: rider.units,
+      weightPerUnit: rider.weightPerUnit,
+      palletKg: rider.weight,
+      totalKg: rider.weight,
+      shared: true,
+    });
+  }
 
   return {
     ok: true,
     pallets,
-    totalKg: round3(pallets.reduce((sum, pallet) => sum + pallet.weight, 0)),
-    totalUnits: pallets.reduce((sum, pallet) => sum + pallet.units, 0),
+    rider,
+    totalKg: round3(pallets.reduce((sum, pallet) => sum + pallet.weight, 0) + (rider?.weight ?? 0)),
+    totalUnits: pallets.reduce((sum, pallet) => sum + pallet.units, 0) + (rider?.units ?? 0),
     lines,
   };
 }

@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useMemo, useState } from "react";
-import { formatInt, formatKg, formatLocation, formatWhen } from "@/lib/format";
+import { formatInt, formatQty, formatLocation, formatWhen } from "@/lib/format";
 import type { SlotNotice, SlotStay } from "@/lib/types";
 
 function monthName(value: string) {
@@ -57,7 +57,7 @@ export function SlotHistory({ stays, notices }: { stays: SlotStay[]; notices: Sl
                 {stay.palletLabel ? ` · Paleta ${stay.palletLabel}` : ""}
               </p>
               <p className="tabular-nums">
-                {formatInt(stay.units)} {stay.unit} · {formatKg(stay.weight)}
+                {formatInt(stay.units)} {stay.unit} · {formatQty(stay.weight, stay.measure)}
                 {stay.documentRef ? ` · Documento ${stay.documentRef}` : ""}
               </p>
               {stay.knownArrival ? (
@@ -74,10 +74,10 @@ export function SlotHistory({ stays, notices }: { stays: SlotStay[]; notices: Sl
                 <p key={`${step.createdAt}-${index}`}>
                   {formatWhen(step.createdAt)}
                   {step.kind === "reubicacion"
-                    ? ` · Se reubicó en ${step.toLocation ? formatLocation(step.toLocation) : "otro casillero"} · ${formatInt(step.units)} ${stay.unit} · ${formatKg(step.weight)}.`
+                    ? ` · Se reubicó en ${step.toLocation ? formatLocation(step.toLocation) : "otro casillero"} · ${formatInt(step.units)} ${stay.unit} · ${formatQty(step.weight, stay.measure)}.`
                     : step.freed
-                      ? ` · Salió el saldo y el casillero quedó libre · ${formatInt(step.units)} ${stay.unit} · ${formatKg(step.weight)}.`
-                      : ` · Salida parcial · ${formatInt(step.units)} ${stay.unit} · ${formatKg(step.weight)}. Quedó saldo.`}
+                      ? ` · Salió el saldo y el casillero quedó libre · ${formatInt(step.units)} ${stay.unit} · ${formatQty(step.weight, stay.measure)}.`
+                      : ` · Salida parcial · ${formatInt(step.units)} ${stay.unit} · ${formatQty(step.weight, stay.measure)}. Quedó saldo.`}
                 </p>
               ))}
               <p className="font-semibold">

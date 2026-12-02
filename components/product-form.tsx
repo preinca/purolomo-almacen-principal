@@ -1,0 +1,62 @@
+"use client";
+
+import { useActionState, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { createProduct, type ActionState } from "@/app/actions";
+
+export function ProductForm() {
+  const router = useRouter();
+  const [generation, setGeneration] = useState(0);
+  const [state, action, pending] = useActionState<ActionState, FormData>(createProduct, null);
+  const saved = state && "saved" in state ? state : null;
+  const refreshed = useRef<ActionState>(null);
+
+  useEffect(() => {
+    if (!saved || refreshed.current === state) return;
+    refreshed.current = state;
+    setGeneration((current) => current + 1);
+    router.refresh();
+  }, [saved, state, router]);
+
+  return (
+    <form action={action} className="panel grid gap-4 md:grid-cols-4">
+      {state && "error" in state ? (
+        <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900 md:col-span-4">
+          {state.error}
+        </p>
+      ) : null}
+      {saved ? (
+        <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950 md:col-span-4">
+          {saved.packaging ? "Producto agregado. Quedó como material de empaque." : saved.allergen ? "Producto agregado. Quedó identificado como alérgeno." : "Producto agregado al catálogo."}
+        </p>
+      ) : null}
+      <div key={generation} className="grid gap-4 md:col-span-4 md:grid-cols-4">
+        <label className="text-sm font-medium md:col-span-1">
+          Código
+          <input className="field font-mono" name="code" required maxLength={20} placeholder="MP-0001" />
+        </label>
+        <label className="text-sm font-medium md:col-span-2">
+          Nombre
+          <input className="field" name="name" required maxLength={80} placeholder="Nombre de la materia prima" />
+        </label>
+        <label className="text-sm font-medium">
+          Unidad
+          <input className="field" name="unit" required maxLength={20} placeholder="saco" />
+        </label>
+        <label className="flex items-center gap-2 text-sm font-medium md:col-span-2">
+          <input className="h-4 w-4 accent-[#e30613]" name="allergen" type="checkbox" />
+          Es alérgeno
+        </label>
+        <label className="flex items-center gap-2 text-sm font-medium md:col-span-2">
+          <input className="h-4 w-4 accent-[#e30613]" name="packaging" type="checkbox" />
+          Es material de empaque
+        </label>
+      </div>
+      <div className="md:col-span-4">
+        <button className="btn" type="submit" disabled={pending}>
+          {pending ? "Guardando…" : "Agregar producto"}
+        </button>
+      </div>
+    </form>
+  );
+}

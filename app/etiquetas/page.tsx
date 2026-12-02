@@ -11,7 +11,7 @@ export default async function EtiquetasPage() {
   const cards = await Promise.all(
     labels.map(async (label) => ({
       ...label,
-      qr: await QRCode.toDataURL(lotQrPayload(label.lotId, label.locationId, label.pallet), { margin: 1, width: 240, errorCorrectionLevel: "M" }),
+      qr: await QRCode.toDataURL(lotQrPayload(label.lotId, label.locationId, label.shared ? 0 : label.pallet), { margin: 1, width: 240, errorCorrectionLevel: "M" }),
     })),
   );
   const parcialCards = await Promise.all(

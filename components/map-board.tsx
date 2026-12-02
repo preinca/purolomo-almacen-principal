@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useMemo, useState, useTransition } from "react";
 import { blockSlots, unblockSlots } from "@/app/actions";
+import { AllergenMark } from "@/components/allergen-mark";
 import { MovePallet } from "@/components/move-pallet";
 import { formatLocation } from "@/lib/format";
 import type { Level, MapCell } from "@/lib/types";
@@ -160,11 +161,23 @@ function CellDetail({ cell, canMove, unavailable }: { cell: MapCell; canMove: bo
     <div className="mt-2 text-sm leading-6">
       <p className="font-mono text-lg font-semibold">{cell.id}</p>
       <p>{formatLocation(cell.id)}</p>
-      <p className="capitalize">{cell.state}</p>
+      <p className="capitalize">{cell.shared ? "Sobrante de empaque" : cell.state}</p>
       {cell.productCode ? (
         <p>
           {cell.productCode} · {cell.units} unidades
         </p>
+      ) : null}
+      {cell.allergen ? <p><AllergenMark /></p> : null}
+      {cell.shares && cell.shares.length > 0 ? (
+        <div className="mt-2 grid gap-1">
+          <p className="font-medium">También en este casillero</p>
+          {cell.shares.map((share) => (
+            <p key={share.stockId}>
+              Sobrante · {share.productCode} · {share.productName} · {share.units} unidades
+              {share.allergen ? " · Alérgeno" : ""}
+            </p>
+          ))}
+        </div>
       ) : null}
       {cell.reason ? <p>Motivo: {cell.reason}</p> : null}
       <Link className="mt-2 inline-block font-semibold text-copper hover:underline" href={`/mapa/historial/${cell.id}`}>
@@ -203,7 +216,10 @@ function markClass(pressed: boolean, current: boolean) {
 }
 
 function cellTitle(cell: MapCell) {
-  if (cell.state === "ocupado") return `${cell.id}, ocupado, lote ${cell.lotId}, ${cell.productCode}`;
+  if (cell.state === "ocupado") {
+    const extra = cell.shares && cell.shares.length > 0 ? `, con sobrante de ${cell.shares.map((share) => share.productCode).join(", ")}` : "";
+    return `${cell.id}, ${cell.shared ? "sobrante de empaque" : "ocupado"}, lote ${cell.lotId}, ${cell.productCode}${cell.allergen ? ", alérgeno" : ""}${extra}`;
+  }
   if (cell.state === "bloqueado") return `${cell.id}, bloqueado, ${cell.reason}`;
   return `${cell.id}, libre`;
 }

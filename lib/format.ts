@@ -1,12 +1,22 @@
 import { daysUntil, todayISO } from "./dates";
-import type { MovementType } from "./types";
+import type { Measure, MovementType } from "./types";
 
 export function formatInt(value: number) {
   return new Intl.NumberFormat("es-VE", { maximumFractionDigits: 0 }).format(value);
 }
 
+export function formatQty(value: number, measure: Measure = "kg") {
+  const number = new Intl.NumberFormat("es-VE", { maximumFractionDigits: 3 }).format(value);
+  return `${number} ${measure === "m" ? "mts" : "kg"}`;
+}
+
 export function formatKg(value: number) {
-  return `${new Intl.NumberFormat("es-VE", { maximumFractionDigits: 3 }).format(value)} kg`;
+  return formatQty(value, "kg");
+}
+
+export function medidaDe(source: { code?: string; measure?: Measure | null } | null | undefined): Measure {
+  if (source?.code === "MECM00189" || source?.measure === "m") return "m";
+  return "kg";
 }
 
 export function formatPct(value: number) {
@@ -61,13 +71,16 @@ function depthRanges(depths: number[]) {
   return parts.join(", ");
 }
 
-export function describeLocations(locations: { locationId: string }[]) {
-  if (locations.length === 0) return { title: "Sin saldo", lines: [] as string[] };
-  if (locations.length === 1) return { title: locations[0].locationId, lines: [formatLocation(locations[0].locationId)] };
+export function describeLocations(locations: { locationId: string; shared?: boolean }[]) {
+  const placed = locations.filter((location) => !location.shared);
+  const shared = locations.filter((location) => location.shared);
+  const sharedLine = shared.length === 0 ? null : shared.length === 1 ? `Sobrante en ${shared[0].locationId}` : `Sobrantes en ${shared.map((item) => item.locationId).join(", ")}`;
+  if (placed.length === 0) return { title: shared.length > 0 ? "Sobrante" : "Sin saldo", lines: sharedLine ? [sharedLine] : [] };
+  if (placed.length === 1) return { title: placed[0].locationId, lines: [formatLocation(placed[0].locationId), ...(sharedLine ? [sharedLine] : [])] };
   const groups = new Map<string, { rack: string; level: string; depths: number[] }>();
   let aisle = 0;
   const loose: string[] = [];
-  for (const location of locations) {
+  for (const location of placed) {
     if (location.locationId === "PASILLO") {
       aisle += 1;
       continue;
@@ -88,7 +101,24 @@ export function describeLocations(locations: { locationId: string }[]) {
   if (aisle === 1) lines.push("1 en el pasillo");
   if (aisle > 1) lines.push(`${aisle} en el pasillo`);
   lines.push(...loose);
-  return { title: `${formatInt(locations.length)} paletas`, lines };
+  if (sharedLine) lines.push(sharedLine);
+  return { title: `${formatInt(placed.length)} paletas`, lines };
+}
+
+export function placementNotice(ids: string[], aisle = 0) {
+  const slots = ids.filter((id) => id !== "PASILLO");
+  const overflow = aisle + ids.filter((id) => id === "PASILLO").length;
+  if (slots.length === 0 && overflow === 0) return "No hay casilleros libres desde el rack 01, piso A, profundidad 01.";
+  const described = describeLocations([
+    ...slots.map((locationId) => ({ locationId })),
+    ...Array.from({ length: overflow }, () => ({ locationId: "PASILLO" })),
+  ]);
+  const racks = [...new Set(slots.map((id) => id.slice(0, 2)))].sort();
+  const count = slots.length + overflow;
+  const head = count === 1 ? "Se colocó 1 paleta" : `Se colocaron ${formatInt(count)} paletas`;
+  const bridge = racks.length > 1 ? ` El rack ${racks[0]} se llenó y se continuó hasta el rack ${racks[racks.length - 1]}.` : " Desde el rack 01, piso A, profundidad 01.";
+  const where = described.lines.join(". ");
+  return where ? `${head}.${bridge} ${where}.` : `${head}.${bridge}`;
 }
 
 export function expiryPhrase(iso: string, today = todayISO()) {

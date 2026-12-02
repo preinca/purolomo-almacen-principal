@@ -1,5 +1,7 @@
 export type Level = "A" | "B" | "C" | "D";
 
+export type Measure = "kg" | "m";
+
 export type LotStatus = "vigente" | "por-vencer" | "vencido" | "agotado";
 
 export type Product = {
@@ -7,6 +9,9 @@ export type Product = {
   code: string;
   name: string;
   unit: string;
+  allergen?: boolean;
+  packaging?: boolean;
+  measure?: Measure;
 };
 
 export type Lot = {
@@ -19,6 +24,8 @@ export type Lot = {
   expiresAt: string;
   documentRef: string;
   createdAt: string;
+  allergen?: boolean;
+  measure?: Measure;
 };
 
 export type Stock = {
@@ -29,6 +36,7 @@ export type Stock = {
   temporary: boolean;
   pallet?: number;
   weightPerUnit?: number;
+  shared?: boolean;
 };
 
 export type MovementType = "entrada" | "salida" | "reubicacion" | "bloqueo" | "desbloqueo";
@@ -62,6 +70,7 @@ export type LabelRecord = {
   palletCount?: number;
   units?: number;
   weightPerUnit?: number;
+  shared?: boolean;
 };
 
 export type PartialLabel = {
@@ -107,6 +116,7 @@ export type LotLocation = {
   temporary: boolean;
   pallet: number | null;
   weightPerUnit: number;
+  shared?: boolean;
 };
 
 export type LotRow = {
@@ -122,6 +132,8 @@ export type LotRow = {
   receivedAt: string;
   expiresAt: string;
   status: LotStatus;
+  allergen: boolean;
+  measure: Measure;
   locations: LotLocation[];
 };
 
@@ -136,6 +148,9 @@ export type MapCell = {
   units: number | null;
   status: LotStatus | null;
   reason: string | null;
+  allergen?: boolean;
+  shared?: boolean;
+  shares?: { stockId: string; lotId: string; productCode: string; productName: string; units: number; allergen?: boolean }[];
 };
 
 export type FefoInput = {
@@ -162,7 +177,7 @@ export type FefoRow = {
   status: LotStatus;
 };
 
-export type MovementRow = Movement & { productCode: string | null };
+export type MovementRow = Movement & { productCode: string | null; measure: Measure };
 
 export type SlotStayStep = {
   createdAt: string;
@@ -179,6 +194,7 @@ export type SlotStay = {
   productCode: string;
   productName: string;
   unit: string;
+  measure: Measure;
   documentRef: string;
   palletLabel: string | null;
   arrivedAt: string;
@@ -210,7 +226,9 @@ export type PasilloItem = {
   unit: string;
   units: number;
   weight: number;
+  measure: Measure;
   expiresAt: string;
+  allergen?: boolean;
 };
 
 export type LotDetail = {

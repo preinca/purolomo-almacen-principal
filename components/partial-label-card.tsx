@@ -2,8 +2,8 @@
 
 import Link from "next/link";
 import { destinoLabel } from "@/lib/destinos";
-import { formatDate, formatInt, formatKg, formatLocation, formatWhen } from "@/lib/format";
-import type { ExitDestination } from "@/lib/types";
+import { formatDate, formatInt, formatQty, formatLocation, formatWhen } from "@/lib/format";
+import type { ExitDestination, Measure } from "@/lib/types";
 
 export type EtiquetaParcial = {
   id: string;
@@ -17,12 +17,15 @@ export type EtiquetaParcial = {
   createdAt: string;
   productCode: string;
   productName: string;
+  allergen?: boolean;
   unit: string;
+  measure?: Measure;
   expiresAt: string;
   qr: string;
 };
 
 export function PartialLabelCard({ label }: { label: EtiquetaParcial }) {
+  const meters = label.measure === "m";
   const paleta = label.pallet != null && label.pallet > 0 ? String(label.pallet).padStart(2, "0") : "";
   return (
     <>
@@ -35,9 +38,10 @@ export function PartialLabelCard({ label }: { label: EtiquetaParcial }) {
           {label.locationId}
         </p>
         <p className="truncate text-center text-[7pt] leading-tight">
-          {formatInt(label.units)} sacos · {formatKg(label.weightPerUnit)} c/u
+          {formatInt(label.units)} {meters ? label.unit : "sacos"} · {formatQty(label.weightPerUnit, meters ? "m" : "kg")} c/u
         </p>
-        <p className="truncate text-center text-[7pt] font-semibold leading-tight">Total {formatKg(label.weight)}</p>
+        <p className="truncate text-center text-[7pt] font-semibold leading-tight">Total {formatQty(label.weight, meters ? "m" : "kg")}</p>
+        {label.allergen ? <p className="truncate text-center text-[7pt] font-bold leading-tight text-[#9f0a14]">ALÉRGENO</p> : null}
       </article>
       <article className="solo-pantalla break-inside-avoid rounded-xl border border-line bg-white p-4 text-[#071422]">
         <div className="flex items-start justify-between gap-3 border-b border-line pb-2">
@@ -59,17 +63,17 @@ export function PartialLabelCard({ label }: { label: EtiquetaParcial }) {
           <dl className="grid grid-cols-1 gap-x-3 gap-y-1 text-[11px] min-[420px]:grid-cols-2">
             <Dato etiqueta="Origen" valor={paleta ? `Paleta ${paleta} · ${label.locationId}` : label.locationId} />
             <Dato etiqueta="Casillero" valor={formatLocation(label.locationId)} />
-            <Dato etiqueta="Producto" valor={label.productName} />
+            <Dato etiqueta="Producto" valor={label.allergen ? `${label.productName} · Alérgeno` : label.productName} />
             <Dato etiqueta="Código" valor={label.productCode} />
-            <Dato etiqueta="Sacos" valor={`${formatInt(label.units)} ${label.unit}`} />
-            <Dato etiqueta="Kg por saco" valor={formatKg(label.weightPerUnit)} />
-            <Dato etiqueta="Peso total" valor={formatKg(label.weight)} />
+            <Dato etiqueta={meters ? "Rollos" : "Sacos"} valor={`${formatInt(label.units)} ${label.unit}`} />
+            <Dato etiqueta={meters ? `Mts por ${label.unit}` : "Kg por saco"} valor={formatQty(label.weightPerUnit, meters ? "m" : "kg")} />
+            <Dato etiqueta={meters ? "Metros" : "Peso total"} valor={formatQty(label.weight, meters ? "m" : "kg")} />
             <Dato etiqueta="Destino" valor={destinoLabel(label.destination)} />
             <Dato etiqueta="Vencimiento" valor={label.expiresAt ? formatDate(label.expiresAt) : "—"} />
             <Dato etiqueta="Registrada" valor={formatWhen(label.createdAt)} />
           </dl>
         </div>
-        <p className="mt-3 text-sm text-stone-600">Este QR se pega en los sacos que salieron. No sirve para despachar la paleta original.</p>
+        <p className="mt-3 text-sm text-stone-600">{meters ? "Este QR se pega en los rollos que salieron." : "Este QR se pega en los sacos que salieron."} No sirve para despachar la paleta original.</p>
         <div className="no-print mt-3">
           <button type="button" className="btn" onClick={() => imprimirEtiqueta(label.id)}>
             Imprimir etiqueta

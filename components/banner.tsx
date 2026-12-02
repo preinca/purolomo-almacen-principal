@@ -1,5 +1,5 @@
 const messages: Record<string, string> = {
-  entrada: "Entrada registrada. Las etiquetas de las paletas están listas para imprimir juntas.",
+  entrada: "Entrada registrada. Imprime las etiquetas y, aparte, la lista para quien coloca las paletas.",
   salida: "Salida registrada. Queda saldo en la misma ubicación.",
   "salida-parcial": "Salida parcial registrada. Imprime el QR para pegarlo en esos sacos. La paleta original conserva el resto.",
   "salida-libre": "Salida registrada. La ubicación del QR quedó libre.",
@@ -8,6 +8,8 @@ const messages: Record<string, string> = {
   reubicacion: "El lote quedó en un rack. Reimprime la etiqueta para que el QR lleve la ubicación nueva.",
   cambio: "La paleta cambió de casillero. Imprime de nuevo su etiqueta: el QR anterior ya no sirve para la salida.",
   producto: "Producto agregado al catálogo.",
+  alergeno: "La materia prima quedó identificada.",
+  empaque: "El producto quedó clasificado.",
 };
 
 export function Banner({ code, error }: { code?: string; error?: string }) {

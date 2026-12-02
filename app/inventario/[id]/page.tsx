@@ -1,15 +1,17 @@
 import Link from "next/link";
 import QRCode from "qrcode";
 import { notFound } from "next/navigation";
+import { AllergenMark } from "@/components/allergen-mark";
 import { Banner } from "@/components/banner";
 import { LabelCard } from "@/components/label-card";
+import { PlacementList } from "@/components/placement-list";
 import { PrintButton } from "@/components/print-button";
 import { StatusPill } from "@/components/status-pill";
 import { StockPlaces } from "@/components/stock-places";
-import { expiryPhrase, formatDate, formatInt, formatKg, formatLocation, formatWhen, movementLabel } from "@/lib/format";
+import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation, formatWhen, medidaDe, movementLabel } from "@/lib/format";
 import { lotQrPayload } from "@/lib/qr";
 import { puedeReubicar } from "@/lib/acceso";
-import { getLotDetail, listUnavailable } from "@/lib/store";
+import { getLotDetail, listHostSlots, listUnavailable } from "@/lib/store";
 import { exigirSesion } from "@/lib/usuarios";
 import type { LotStatus } from "@/lib/types";
 
@@ -25,6 +27,7 @@ export default async function LotPage({
   const query = await searchParams;
   const detail = await getLotDetail(decodeURIComponent(id));
   if (!detail) notFound();
+  const measure = medidaDe(detail.product);
   const labels = detail.stocks.length
     ? await Promise.all(
         detail.stocks.map(async (stock) => ({
@@ -34,7 +37,8 @@ export default async function LotPage({
           weight: stock.weight,
           weightPerUnit: stock.weightPerUnit,
           pallet: stock.pallet,
-          qr: await QRCode.toDataURL(lotQrPayload(detail.lot.id, stock.locationId, stock.pallet), { margin: 1, width: 240, errorCorrectionLevel: "M" }),
+          shared: stock.shared === true,
+          qr: await QRCode.toDataURL(lotQrPayload(detail.lot.id, stock.locationId, stock.shared ? 0 : stock.pallet), { margin: 1, width: 240, errorCorrectionLevel: "M" }),
         })),
       )
     : [
@@ -60,6 +64,7 @@ export default async function LotPage({
         <div>
           <p className="font-mono text-sm text-stone-600">{detail.product.code}</p>
           <h1 className="text-2xl font-semibold">{detail.product.name}</h1>
+          {detail.product.allergen || detail.lot.allergen ? <p className="mt-2"><AllergenMark /></p> : null}
           <p className="mt-1 font-mono text-lg">{detail.lot.id}</p>
         </div>
         <StatusPill status={detail.status} />
@@ -70,7 +75,7 @@ export default async function LotPage({
           <p className="mt-1 text-2xl font-semibold tabular-nums">
             {formatInt(detail.unitsAvailable)} {detail.product.unit}
           </p>
-          <p className="text-sm text-stone-600">{formatKg(detail.weightAvailable)}</p>
+          <p className="text-sm text-stone-600">{formatQty(detail.weightAvailable, measure)}</p>
         </article>
         <article className="panel">
           <p className="text-xs uppercase tracking-wide text-stone-500">Vencimiento</p>
@@ -92,16 +97,29 @@ export default async function LotPage({
         <StockPlaces
           stocks={detail.stocks}
           unit={detail.product.unit}
+          measure={measure}
           lotId={detail.lot.id}
           suggestion={detail.suggestion}
           canRelocate={puedeReubicar(sesion.rango)}
           canMove={sesion.rango === "administrador"}
           unavailable={sesion.rango === "administrador" ? await listUnavailable() : []}
+          hosts={sesion.rango === "administrador" ? await listHostSlots() : []}
         />
       )}
-      <div className="no-print">
+      <div className="no-print flex flex-wrap gap-2">
         <PrintButton label={labels.length > 1 ? "Imprimir todas las etiquetas" : "Imprimir etiqueta"} />
+        {detail.stocks.length > 0 ? <PrintButton modo="lista" label="Imprimir lista de ubicación" /> : null}
       </div>
+      {detail.stocks.length > 0 ? (
+        <PlacementList
+          productName={detail.product.name}
+          allergen={detail.lot.allergen === true || detail.product.allergen === true}
+          lotId={detail.lot.id}
+          receivedAt={detail.lot.receivedAt}
+          documentRef={detail.lot.documentRef}
+          rows={detail.stocks.map((stock) => ({ pallet: stock.pallet, locationId: stock.locationId, shared: stock.shared === true }))}
+        />
+      ) : null}
       <div className="print-sheet grid gap-4">
         {labels.map((label) => (
           <LabelCard
@@ -121,6 +139,9 @@ export default async function LotPage({
               receivedAt: detail.lot.receivedAt,
               expiresAt: detail.lot.expiresAt,
               documentRef: detail.lot.documentRef,
+              allergen: detail.lot.allergen === true || detail.product.allergen === true,
+              measure,
+              shared: "shared" in label ? label.shared === true : false,
               qr: label.qr,
             }}
           />
@@ -135,7 +156,7 @@ export default async function LotPage({
                 {movementLabel(movement.type)} · {formatLocation(movement.locationId)}
               </p>
               <p className="text-stone-600">
-                {formatInt(movement.units)} · {formatKg(movement.weight)}
+                {formatInt(movement.units)} · {formatQty(movement.weight, measure)}
                 {movement.note ? ` · ${movement.note}` : ""}
               </p>
               <p className="text-xs text-stone-500">{formatWhen(movement.createdAt)}</p>

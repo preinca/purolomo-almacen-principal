@@ -56,6 +56,7 @@ function RackTile({ rack, active }: { rack: RackSummary; active: boolean }) {
   return (
     <Link
       href={`/mapa?rack=${rack.rack}`}
+      prefetch={false}
       title={title}
       aria-label={title}
       aria-current={active ? "page" : undefined}

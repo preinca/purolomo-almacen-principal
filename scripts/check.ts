@@ -4,7 +4,9 @@ import os from "node:os";
 import path from "node:path";
 import { addDays, todayISO } from "../lib/dates";
 import { lotQrPayload, parseLotQr, partialQrPayload } from "../lib/qr";
-import { MAX_CAPACITY, allLocationIds, rankFefo, resolveAssignment, round3 } from "../lib/warehouse";
+import { MAX_CAPACITY, allLocationIds, fillFromOrigin, rankFefo, resolveAssignment, round3 } from "../lib/warehouse";
+import { placementNotice } from "../lib/format";
+import { planReception } from "../lib/pallets";
 
 const today = todayISO();
 const ranked = rankFefo(
@@ -23,6 +25,28 @@ assert.equal(ranked[2].priority, 2);
 assert.throws(() => resolveAssignment({ requestedId: "PASILLO", suggestedId: "01A01" }), /pasillo/i);
 assert.deepEqual(resolveAssignment({ requestedId: null, suggestedId: null }), { locationId: "PASILLO", temporary: true });
 assert.equal(MAX_CAPACITY, 2688);
+assert.deepEqual(fillFromOrigin(2, ["01A01"]), ["01A02", "01A03"]);
+assert.equal(fillFromOrigin(1, allLocationIds()).length, 0);
+assert.equal(fillFromOrigin(169, [])[168], "02A01");
+assert.match(placementNotice(["01A01", "01A02", "02A01"]), /rack 01 se llenó/i);
+assert.match(placementNotice(["01A01"]), /01A01|piso A/i);
+const riderPlan = planReception({
+  packaging: true,
+  palletCount: 2,
+  unitsPerPallet: 10,
+  weightPerUnit: 1,
+  exceptions: [{ count: 0, units: 4, weightPerUnit: 0.5 }],
+});
+assert.equal(riderPlan.ok && riderPlan.pallets.length, 2);
+assert.equal(riderPlan.ok && riderPlan.rider?.units, 4);
+assert.equal(riderPlan.ok && riderPlan.totalKg, 22);
+const rawRider = planReception({
+  palletCount: 1,
+  unitsPerPallet: 1,
+  weightPerUnit: 1,
+  exceptions: [{ count: 0, units: 1, weightPerUnit: 1 }],
+});
+assert.equal(rawRider.ok, false);
 assert.equal(lotQrPayload("lt-1", "01a01", 3), "LT-1|01A01|03");
 assert.deepEqual(parseLotQr("LT-1|01A01|03"), { lotId: "LT-1", locationId: "01A01", pallet: 3 });
 assert.equal(parseLotQr("LT-1|01A01").pallet, null);
@@ -256,6 +280,111 @@ async function main() {
   assert.equal((await store.getSlotHistory("08A09"))?.stays[0]?.fromLocation, "08A07");
   assert.equal((await store.getSlotHistory("08A09"))?.stays[0]?.status, "presente");
   assert.equal((await store.getDashboard()).movements.some((movement) => movement.note === "08A07 → 08A09"), true);
+  const soya = await store.createProduct({ code: "MP-SOYA", name: "Aislado de soja", unit: "saco" });
+  assert.equal(soya.allergen, true);
+  const soyaAlias = await store.createProduct({ code: "MP-SOYA2", name: "Aislado de soya", unit: "saco" });
+  assert.equal(soyaAlias.allergen, true);
+  const soyaIn = await store.receive({
+    productId: soya.id,
+    totalKg: 20,
+    palletCount: 1,
+    unitsPerPallet: 2,
+    weightPerUnit: 10,
+    exceptions: [],
+    receivedAt: today,
+    expiresAt: addDays(today, 40),
+    documentRef: "SOYA",
+    mode: "auto",
+    rack: null,
+    level: null,
+    depth: null,
+    locations: null,
+  });
+  const soyaDetail = await store.getLotDetail(soyaIn.lotId);
+  assert.equal(soyaDetail?.lot.allergen, true);
+  assert.equal(soyaDetail?.product.allergen, true);
+  assert.equal((await store.getLots("soja")).find((row) => row.id === soyaIn.lotId)?.allergen, true);
+  assert.match(soyaDetail?.movements[0]?.note ?? "", /al[eé]rgeno/i);
+  const plain = await store.createProduct({ code: "MP-SAL", name: "Sal", unit: "saco", allergen: false });
+  assert.equal(plain.allergen, false);
+  await assert.rejects(
+    () => store.setProductAllergen({ productId: soya.id, allergen: false }),
+    (error: unknown) => error instanceof store.StoreError && /soja/i.test(error.message),
+  );
+  const followed = await store.previewQrDispatch(`${placed.lotId}|08A07|01`);
+  assert.equal(followed.locationId, "08A09");
+  assert.equal(followed.printedLocationId, "08A07");
+  const stayed = await store.previewQrDispatch(`${placed.lotId}|08A06|02`);
+  assert.equal(stayed.locationId, "08A06");
+  assert.equal(stayed.printedLocationId, null);
+  await assert.rejects(
+    () => store.previewQrDispatch(`${placed.lotId}|08A07`),
+    (error: unknown) => error instanceof store.StoreError && /saldo/i.test(error.message),
+  );
+  await store.unblockSlots(["12A01", "12A02", "12A03"]);
+  const occupiedBefore = (await store.getReceptionContext()).capacity.occupied;
+  const tape = (await store.getProductCatalog()).find((item) => item.code === "MECM00189");
+  assert.equal(tape?.packaging, true);
+  assert.equal(tape?.measure, "m");
+  assert.equal(tape?.name, "Cinta de Embalar");
+  await assert.rejects(
+    () => store.receive(reception(1, 1, { exceptions: [{ count: 0, units: 2, weightPerUnit: 1 }], totalKg: 3, palletCount: 1, unitsPerPallet: 1 })),
+    (error: unknown) => error instanceof store.StoreError && /sobrante/i.test(error.message),
+  );
+  assert.ok(tape);
+  const packed = await store.receive({
+    productId: tape.id,
+    totalKg: 11.5,
+    palletCount: 1,
+    unitsPerPallet: 10,
+    weightPerUnit: 1,
+    exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5 }],
+    receivedAt: today,
+    expiresAt: addDays(today, 40),
+    documentRef: "CINTA",
+    mode: "slots",
+    rack: null,
+    level: null,
+    depth: null,
+    locations: ["12A01"],
+    riderLocation: "12A01",
+  });
+  const packedDetail = await store.getLotDetail(packed.lotId);
+  assert.equal(packedDetail?.lot.measure, "m");
+  assert.equal(packedDetail?.stocks.filter((stock) => stock.locationId === "12A01").length, 2);
+  assert.equal(packedDetail?.stocks.some((stock) => stock.shared), true);
+  assert.equal((await store.getReceptionContext()).capacity.occupied, occupiedBefore + 1);
+  await assert.rejects(
+    () => store.receive({
+      productId: tape.id,
+      totalKg: 11.5,
+      palletCount: 1,
+      unitsPerPallet: 10,
+      weightPerUnit: 1,
+      exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5 }],
+      receivedAt: today,
+      expiresAt: addDays(today, 40),
+      documentRef: "CINTA-2",
+      mode: "slots",
+      rack: null,
+      level: null,
+      depth: null,
+      locations: ["12A02"],
+      riderLocation: "12A03",
+    }),
+    (error: unknown) => error instanceof store.StoreError && /compart/i.test(error.message),
+  );
+  const host = packedDetail?.stocks.find((stock) => !stock.shared);
+  assert.ok(host);
+  await store.movePallet({ stockId: host.stockId, locationId: "12A02" });
+  const followedRider = await store.getLotDetail(packed.lotId);
+  assert.equal(followedRider?.stocks.every((stock) => stock.locationId === "12A02"), true);
+  const riderQr = await store.previewQrDispatch(`${packed.lotId}|12A01|00`);
+  assert.equal(riderQr.locationId, "12A02");
+  assert.equal(riderQr.shared, true);
+  const fromOldQr = await store.dispatchByQr({ qr: `${placed.lotId}|08A07|01`, units: 1, destination: "produccion" });
+  assert.equal(fromOldQr.locationId, "08A09");
+  assert.equal(fromOldQr.freed, true);
 
   delete process.env.ALMACEN_EMPTY;
   process.env.ALMACEN_DATA_PATH = path.join(dir, "semilla.json");

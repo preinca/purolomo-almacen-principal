@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { CapacityPanel } from "@/components/capacity-panel";
+import { AllergenMark } from "@/components/allergen-mark";
 import { PageHeader } from "@/components/page-header";
 import { RackOverview } from "@/components/rack-overview";
 import { StatusPill } from "@/components/status-pill";
-import { describeLocations, expiryPhrase, formatDate, formatInt, formatKg, formatLocation, formatWhen, movementLabel } from "@/lib/format";
+import { describeLocations, expiryPhrase, formatDate, formatInt, formatQty, formatLocation, formatWhen, movementLabel } from "@/lib/format";
 import { getDashboard } from "@/lib/store";
 
 export default async function HomePage() {
@@ -27,7 +28,7 @@ export default async function HomePage() {
       <section className="panel">
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
           <h2 className="text-lg font-semibold">Mapa de racks</h2>
-          <Link href="/mapa" className="text-sm font-semibold text-copper hover:underline">
+          <Link href="/mapa" prefetch={false} className="text-sm font-semibold text-copper hover:underline">
             Abrir mapa
           </Link>
         </div>
@@ -48,9 +49,10 @@ export default async function HomePage() {
                   </Link>
                   <p className="break-words">
                     {item.productCode} · {item.productName}
+                    {item.allergen ? <span className="ml-2 align-middle"><AllergenMark /></span> : null}
                   </p>
                   <p className="text-stone-600">
-                    {formatInt(item.units)} {item.unit} · {formatKg(item.weight)} · {expiryPhrase(item.expiresAt)}
+                    {formatInt(item.units)} {item.unit} · {formatQty(item.weight, item.measure)} · {expiryPhrase(item.expiresAt)}
                   </p>
                 </div>
                 <Link href={`/inventario/${item.lotId}`} className="btn-quiet shrink-0">
@@ -78,6 +80,7 @@ export default async function HomePage() {
                       </Link>
                       <p className="break-words">
                         {row.productName} · {formatDate(row.expiresAt)} · {expiryPhrase(row.expiresAt)}
+                        {row.allergen ? <span className="ml-2 align-middle"><AllergenMark /></span> : null}
                       </p>
                       {lugar.lines.map((line) => (
                         <p key={line} className="break-words text-stone-600">
@@ -104,7 +107,7 @@ export default async function HomePage() {
                 </p>
                 <p className="break-words text-stone-600">
                   {formatLocation(movement.locationId)}
-                  {movement.units > 0 && movement.type !== "bloqueo" && movement.type !== "desbloqueo" ? ` · ${formatInt(movement.units)} · ${formatKg(movement.weight)}` : ""}
+                  {movement.units > 0 && movement.type !== "bloqueo" && movement.type !== "desbloqueo" ? ` · ${formatInt(movement.units)} · ${formatQty(movement.weight, movement.measure)}` : ""}
                 </p>
                 <p className="break-words text-xs text-stone-500">
                   {formatWhen(movement.createdAt)}
@@ -121,7 +124,7 @@ export default async function HomePage() {
 
 function Alert({ href, value, label }: { href: string; value: number; label: string }) {
   return (
-    <Link href={href} className="panel block min-w-0 p-3 hover:border-copper sm:p-5">
+    <Link href={href} prefetch={false} className="panel block min-w-0 p-3 hover:border-copper sm:p-5">
       <p className="text-2xl font-semibold tabular-nums sm:text-3xl">{formatInt(value)}</p>
       <p className="mt-1 text-xs leading-4 text-stone-700 sm:text-sm">{label}</p>
     </Link>

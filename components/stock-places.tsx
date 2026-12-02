@@ -3,8 +3,8 @@
 import { useMemo, useState } from "react";
 import { RelocateForm } from "@/components/relocate-form";
 import { MovePallet } from "@/components/move-pallet";
-import { formatInt, formatKg, formatLocation } from "@/lib/format";
-import type { LotLocation } from "@/lib/types";
+import { formatInt, formatQty, formatLocation } from "@/lib/format";
+import type { LotLocation, Measure } from "@/lib/types";
 
 type Place = LotLocation & { weight: number };
 
@@ -34,19 +34,23 @@ function groupTitle(key: string) {
 export function StockPlaces({
   stocks,
   unit,
+  measure = "kg",
   lotId,
   suggestion,
   canRelocate = false,
   canMove = false,
   unavailable = [],
+  hosts = [],
 }: {
   stocks: Place[];
   unit: string;
+  measure?: Measure;
   lotId: string;
   suggestion: string | null;
   canRelocate?: boolean;
   canMove?: boolean;
   unavailable?: string[];
+  hosts?: string[];
 }) {
   const [query, setQuery] = useState("");
   const needle = fold(query);
@@ -72,7 +76,10 @@ export function StockPlaces({
     <section className="no-print panel">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <h2 className="font-semibold">Ubicación y saldo</h2>
-        <p className="text-sm text-stone-600">{formatInt(stocks.length)} {stocks.length === 1 ? "paleta" : "paletas"}</p>
+        <p className="text-sm text-stone-600">
+          {formatInt(stocks.filter((stock) => !stock.shared).length)} {stocks.filter((stock) => !stock.shared).length === 1 ? "paleta" : "paletas"}
+          {stocks.some((stock) => stock.shared) ? ` · ${formatInt(stocks.filter((stock) => stock.shared).length)} sobrante` : ""}
+        </p>
       </div>
       {stocks.length > 6 ? (
         <label className="mt-3 block text-sm font-medium">
@@ -91,15 +98,17 @@ export function StockPlaces({
                 {group.items.map((stock) => (
                   <li key={stock.stockId} className="rounded-lg border border-line px-3 py-2 text-sm">
                     <p className="font-mono font-semibold">
-                      {stock.pallet != null ? `P${String(stock.pallet).padStart(2, "0")} · ` : ""}
+                      {stock.shared ? "Sobrante · " : stock.pallet != null ? `P${String(stock.pallet).padStart(2, "0")} · ` : ""}
                       {stock.locationId === "PASILLO" ? "Pasillo" : stock.locationId}
                     </p>
-                    <p className="text-xs text-stone-600">{formatLocation(stock.locationId)}</p>
+                    <p className="text-xs text-stone-600">{stock.shared ? "Comparte este casillero. " : ""}{formatLocation(stock.locationId)}</p>
                     <p className="tabular-nums">
-                      {formatInt(stock.units)} {unit} · {formatKg(stock.weight)}
+                      {formatInt(stock.units)} {unit} · {formatQty(stock.weight, measure)}
                     </p>
                     {canRelocate && stock.temporary ? <RelocateForm stockId={stock.stockId} lotId={lotId} suggestion={suggestion} /> : null}
-                    {canMove && !stock.temporary ? (
+                    {canMove && !stock.temporary && stock.shared ? (
+                      <MovePallet stockId={stock.stockId} lotId={lotId} unavailable={unavailable} share hosts={hosts} current={stock.locationId} label="Cambiar la paleta de apoyo" />
+                    ) : canMove && !stock.temporary ? (
                       <MovePallet stockId={stock.stockId} lotId={lotId} unavailable={unavailable} />
                     ) : null}
                   </li>

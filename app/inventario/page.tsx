@@ -1,7 +1,9 @@
 import Link from "next/link";
+import { AvailabilitySummary, RemainingMeter } from "@/components/availability";
+import { AllergenMark } from "@/components/allergen-mark";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status-pill";
-import { describeLocations, expiryPhrase, formatDate, formatInt, formatKg } from "@/lib/format";
+import { describeLocations, expiryPhrase, formatDate, formatInt, formatQty } from "@/lib/format";
 import { getLots } from "@/lib/store";
 
 export default async function InventarioPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
@@ -9,8 +11,8 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
   const query = params.q ?? "";
   const rows = await getLots(query);
   return (
-    <div className="mx-auto grid w-full max-w-6xl gap-6">
-      <PageHeader title="Inventario" lede="Cada lote conserva su identidad. El saldo y la ubicación salen de los movimientos confirmados." />
+    <div className="mx-auto grid w-full min-w-0 max-w-6xl gap-6">
+      <PageHeader title="Inventario" lede="Cada lote conserva su identidad. El porcentaje es el saldo que sigue disponible sobre lo recibido." />
       <form className="flex flex-wrap gap-2" action="/inventario">
         <label className="sr-only" htmlFor="q">
           Buscar
@@ -20,6 +22,7 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
           Buscar
         </button>
       </form>
+      {rows.length > 0 ? <AvailabilitySummary rows={rows} title={query ? "Disponible en esta búsqueda" : "Disponible"} /> : null}
       <div className="overflow-x-auto rounded-xl border border-line bg-card">
         <table className="sheet min-w-[860px]">
           <thead>
@@ -48,10 +51,14 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
                   <td>
                     {row.productCode}
                     <span className="mt-1 block text-stone-600">{row.productName}</span>
+                    {row.allergen ? <span className="mt-1 block"><AllergenMark /></span> : null}
                   </td>
                   <td className="tabular-nums">
-                    {formatInt(row.unitsAvailable)} {row.unit}
-                    <span className="mt-1 block text-xs text-stone-600">{formatKg(row.weightAvailable)}</span>
+                    <RemainingMeter available={row.unitsAvailable} received={row.unitsReceived} status={row.status} />
+                    <span className="mt-1 block text-xs text-stone-700">
+                      {formatInt(row.unitsAvailable)} de {formatInt(row.unitsReceived)} {row.unit}
+                    </span>
+                    <span className="block text-xs text-stone-600">{formatQty(row.weightAvailable, row.measure)}</span>
                   </td>
                   <td>
                     {formatDate(row.expiresAt)}

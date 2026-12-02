@@ -10,15 +10,46 @@ export function MovePallet({
   lotId,
   unavailable,
   label = "Cambiar casillero",
+  share = false,
+  hosts = [],
+  current = "",
 }: {
   stockId: string;
   lotId: string;
   unavailable: string[];
   label?: string;
+  share?: boolean;
+  hosts?: string[];
+  current?: string;
 }) {
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
   const target = chosen[0] ?? "";
+  if (share) {
+    const options = hosts.filter((id) => id !== current);
+    return (
+      <form action={movePallet} className="mt-3 grid gap-2">
+        <input type="hidden" name="stockId" value={stockId} />
+        <input type="hidden" name="lotId" value={lotId} />
+        <label className="text-sm font-medium">
+          Paleta de apoyo
+          <select className="field" name="locationId" required defaultValue="">
+            <option value="" disabled>
+              Elige un casillero ocupado
+            </option>
+            {options.map((id) => (
+              <option key={id} value={id}>
+                {id}
+              </option>
+            ))}
+          </select>
+        </label>
+        <button className="btn" type="submit" disabled={options.length === 0}>
+          {label}
+        </button>
+      </form>
+    );
+  }
 
   return (
     <div className="mt-3">

@@ -18,6 +18,7 @@ export function Nav({ groups }: { groups: { title: string; links: Enlace[] }[] }
           <li key={link.href} className="shrink-0">
             <Link
               href={link.href}
+              prefetch={false}
               aria-current={activo(path, link.href) ? "page" : undefined}
               className={`block whitespace-nowrap rounded-lg px-3 py-2 text-sm ${activo(path, link.href) ? "bg-copper font-semibold text-white" : "text-white/80 hover:bg-white/10"}`}
             >
@@ -35,6 +36,7 @@ export function Nav({ groups }: { groups: { title: string; links: Enlace[] }[] }
                 <li key={link.href}>
                   <Link
                     href={link.href}
+                    prefetch={false}
                     aria-current={activo(path, link.href) ? "page" : undefined}
                     className={`block rounded-lg px-3 py-2.5 text-sm ${activo(path, link.href) ? "bg-copper font-semibold text-white" : "text-white/80 hover:bg-white/10"}`}
                   >

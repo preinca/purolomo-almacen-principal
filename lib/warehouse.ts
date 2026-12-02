@@ -47,6 +47,23 @@ export function firstFree(occupied: Set<string>, blocked: Set<string>) {
   return null;
 }
 
+export function fillFromOrigin(count: number, unavailable: Iterable<string>) {
+  const taken = new Set(unavailable);
+  const ids: string[] = [];
+  if (!(count > 0)) return ids;
+  for (let rack = 1; rack <= RACK_COUNT && ids.length < count; rack += 1) {
+    for (const level of LEVELS) {
+      for (let depth = 1; depth <= DEPTH_COUNT; depth += 1) {
+        const id = locationId(rack, level, depth);
+        if (taken.has(id)) continue;
+        ids.push(id);
+        if (ids.length === count) return ids;
+      }
+    }
+  }
+  return ids;
+}
+
 export function capacityFromSets(occupied: Set<string>, blocked: Set<string>, max = MAX_CAPACITY): Capacity {
   let occupiedCount = 0;
   for (const id of occupied) if (parseLocation(id)) occupiedCount += 1;

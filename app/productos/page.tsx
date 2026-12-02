@@ -1,36 +1,32 @@
-import { createProduct } from "@/app/actions";
+import { setProductAllergen, setProductPackaging } from "@/app/actions";
+import { AllergenMark } from "@/components/allergen-mark";
 import { Banner } from "@/components/banner";
 import { PageHeader } from "@/components/page-header";
-import { getProductCatalog } from "@/lib/store";
+import { ProductForm } from "@/components/product-form";
+import { nombreEsAisladoDeSoya } from "@/lib/alergenos";
+import { StoreError, getProductCatalog } from "@/lib/store";
 import { exigirSesion } from "@/lib/usuarios";
 
 export default async function ProductosPage({ searchParams }: { searchParams: Promise<{ ok?: string; error?: string }> }) {
   const sesion = await exigirSesion();
   const params = await searchParams;
-  const products = await getProductCatalog();
+  let products: Awaited<ReturnType<typeof getProductCatalog>> = [];
+  let aviso = "";
+  try {
+    products = await getProductCatalog();
+  } catch (error) {
+    aviso = error instanceof StoreError ? error.message : "No se pudo actualizar la lista. Si acabas de guardar, el producto sigue en el catálogo.";
+  }
   return (
     <div className="mx-auto grid w-full max-w-4xl gap-6">
-      <PageHeader title="Productos" lede="El código de producto identifica la materia prima. Cada recepción crea un lote distinto." />
+      <PageHeader title="Productos" lede="El código identifica la materia prima o el material de empaque. Si es alérgeno, márcala: el aislado de soja queda identificado siempre. Cada recepción crea un lote distinto." />
       <Banner code={params.ok} error={params.error} />
-      {sesion.rango === "administrador" ? <form action={createProduct} className="panel grid gap-4 md:grid-cols-4">
-        <label className="text-sm font-medium md:col-span-1">
-          Código
-          <input className="field font-mono" name="code" required maxLength={20} placeholder="MP-0001" />
-        </label>
-        <label className="text-sm font-medium md:col-span-2">
-          Nombre
-          <input className="field" name="name" required maxLength={80} placeholder="Nombre de la materia prima" />
-        </label>
-        <label className="text-sm font-medium">
-          Unidad
-          <input className="field" name="unit" required maxLength={20} placeholder="saco" />
-        </label>
-        <div className="md:col-span-4">
-          <button className="btn" type="submit">
-            Agregar producto
-          </button>
-        </div>
-      </form> : null}
+      {aviso ? (
+        <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
+          {aviso}
+        </p>
+      ) : null}
+      {sesion.rango === "administrador" ? <ProductForm /> : null}
       <div className="overflow-x-auto rounded-xl border border-line bg-card">
         <table className="sheet">
           <thead>
@@ -38,18 +34,54 @@ export default async function ProductosPage({ searchParams }: { searchParams: Pr
               <th>Código</th>
               <th>Nombre</th>
               <th>Unidad</th>
+              <th>Tipo</th>
+              <th>Alérgeno</th>
               <th>Lotes</th>
             </tr>
           </thead>
           <tbody>
-            {products.map((product) => (
+            {products.map((product) => {
+              const soya = nombreEsAisladoDeSoya(product.name);
+              return (
               <tr key={product.id}>
                 <td className="font-mono">{product.code}</td>
                 <td>{product.name}</td>
-                <td>{product.unit}</td>
+                <td>
+                  {product.unit}
+                  {product.measure === "m" ? <span className="mt-1 block text-xs text-stone-500">Se recibe en metros por rollo.</span> : null}
+                </td>
+                <td>
+                  <p>{product.packaging ? "Empaque" : "Materia prima"}</p>
+                  {product.code === "MECM00189" ? (
+                    <p className="mt-2 text-xs text-stone-500">Queda como material de empaque.</p>
+                  ) : sesion.rango === "administrador" ? (
+                    <form action={setProductPackaging} className="mt-2">
+                      <input type="hidden" name="productId" value={product.id} />
+                      <input type="hidden" name="packaging" value={product.packaging ? "0" : "1"} />
+                      <button className="text-sm font-semibold text-copper hover:underline" type="submit">
+                        {product.packaging ? "Pasar a materia prima" : "Marcar empaque"}
+                      </button>
+                    </form>
+                  ) : null}
+                </td>
+                <td>
+                  {product.allergen ? <AllergenMark /> : <span className="text-sm text-stone-500">No</span>}
+                  {soya ? (
+                    <p className="mt-2 text-xs text-stone-500">Queda identificado siempre.</p>
+                  ) : sesion.rango === "administrador" ? (
+                    <form action={setProductAllergen} className="mt-2">
+                      <input type="hidden" name="productId" value={product.id} />
+                      <input type="hidden" name="allergen" value={product.allergen ? "0" : "1"} />
+                      <button className="text-sm font-semibold text-copper hover:underline" type="submit">
+                        {product.allergen ? "Quitar marca" : "Marcar alérgeno"}
+                      </button>
+                    </form>
+                  ) : null}
+                </td>
                 <td className="tabular-nums">{product.lots}</td>
               </tr>
-            ))}
+              );
+            })}
           </tbody>
         </table>
       </div>

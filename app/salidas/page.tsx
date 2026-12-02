@@ -5,11 +5,12 @@ import { DestinationPicker } from "@/components/destination-picker";
 import { DispatchPicker } from "@/components/dispatch-picker";
 import { ExitScanner } from "@/components/exit-scanner";
 import { FefoExit } from "@/components/fefo-exit";
+import { AllergenMark } from "@/components/allergen-mark";
 import { PageHeader } from "@/components/page-header";
 import { PartialLabelCard } from "@/components/partial-label-card";
 import { StatusPill } from "@/components/status-pill";
 import { esDestino } from "@/lib/destinos";
-import { expiryPhrase, formatDate, formatInt, formatKg, formatLocation } from "@/lib/format";
+import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
 import { partialQrPayload } from "@/lib/qr";
 import { getDispatch, getPartialLabel } from "@/lib/store";
 
@@ -46,18 +47,19 @@ export default async function SalidasPage({ searchParams }: { searchParams: Prom
                       <p className="mt-1 font-semibold">
                         {row.productCode} · {row.productName}
                       </p>
+                      {row.allergen ? <p className="mt-1"><AllergenMark /></p> : null}
                       <Link className="font-mono font-semibold text-copper hover:underline" href={`/inventario/${row.lotId}`}>
                         {row.lotId}
                       </Link>
                     </div>
                     <p className="text-right text-sm tabular-nums">
                       {formatInt(row.units)} {row.unit}
-                      <span className="mt-1 block text-xs text-stone-600">{formatKg(row.weight)}</span>
+                      <span className="mt-1 block text-xs text-stone-600">{formatQty(row.weight, row.measure)}</span>
                     </p>
                   </div>
                   <p className="text-sm">
                     <span className="font-mono font-semibold">{row.locationId}</span>
-                    <span className="mt-1 block text-stone-600">{formatLocation(row.locationId)}</span>
+                    <span className="mt-1 block text-stone-600">{row.shared ? "Sobrante · comparte casillero. " : ""}{formatLocation(row.locationId)}</span>
                   </p>
                   <p className="text-sm">
                     Vence {formatDate(row.expiresAt)}
@@ -76,10 +78,11 @@ export default async function SalidasPage({ searchParams }: { searchParams: Prom
                   <p className="font-semibold">
                     {row.productCode} · {row.productName}
                   </p>
+                  {row.allergen ? <p className="mt-1"><AllergenMark /></p> : null}
                   <p className="font-mono">{row.lotId}</p>
                   <p>
                     <span className="font-mono font-semibold">{row.locationId}</span>
-                    <span className="mt-1 block text-stone-600">{formatLocation(row.locationId)}</span>
+                    <span className="mt-1 block text-stone-600">{row.shared ? "Sobrante · comparte casillero. " : ""}{formatLocation(row.locationId)}</span>
                   </p>
                   <p className="tabular-nums">
                     {formatInt(row.units)} {row.unit} · vence {formatDate(row.expiresAt)}

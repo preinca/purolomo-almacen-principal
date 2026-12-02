@@ -1,13 +1,21 @@
 "use client";
 
-export function PrintButton({ label = "Imprimir etiqueta" }: { label?: string }) {
+export function PrintButton({ label = "Imprimir etiqueta", modo = "etiquetas" }: { label?: string; modo?: "etiquetas" | "lista" }) {
   return (
     <button
       type="button"
       className="btn-quiet"
       onClick={() => {
-        document.body.classList.remove("imprimir-una");
+        document.body.classList.remove("imprimir-una", "imprimir-lista");
         document.querySelectorAll(".imprimir-esta").forEach((etiqueta) => etiqueta.classList.remove("imprimir-esta"));
+        if (modo === "lista") {
+          document.body.classList.add("imprimir-lista");
+          const limpiar = () => {
+            document.body.classList.remove("imprimir-lista");
+            window.removeEventListener("afterprint", limpiar);
+          };
+          window.addEventListener("afterprint", limpiar);
+        }
         window.print();
       }}
     >

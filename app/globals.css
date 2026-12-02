@@ -101,4 +101,27 @@ body {
     background: white;
     box-shadow: none;
   }
+  .lista-ubicacion {
+    display: none !important;
+  }
+  body.imprimir-lista .lista-ubicacion {
+    display: block !important;
+    margin: 0;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: white;
+    box-shadow: none;
+  }
+  body.imprimir-lista .print-sheet,
+  body.imprimir-lista .solo-impresion {
+    display: none !important;
+  }
+  body.imprimir-lista .lista-ubicacion tr {
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+  body.imprimir-lista .lista-ubicacion thead {
+    display: table-header-group;
+  }
 }
