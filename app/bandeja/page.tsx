@@ -28,7 +28,7 @@ export default async function BandejaPage({
     <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">
       <PageHeader
         title="Bandeja de salida"
-        lede="Las paletas marcadas para salir esperan aquí. Calidad las aprueba para que salgan del inventario, o las rechaza para que se queden."
+        lede="Las paletas marcadas para salir esperan aquí. Calidad las aprueba para que salgan del inventario, o las rechaza para que se queden. Por ahora el administrador también puede hacerlo."
       />
       <Banner code={params.ok} error={params.error} />
       {parcial && parcialQr ? <PartialLabelCard label={{ ...parcial, qr: parcialQr }} /> : null}

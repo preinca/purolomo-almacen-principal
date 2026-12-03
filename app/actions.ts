@@ -201,7 +201,7 @@ export async function dispatchScanned(_state: TrayState, formData: FormData): Pr
 }
 
 export async function resolverSalida(_state: TrayState, formData: FormData): Promise<TrayState> {
-  const sesion = await exigirRango(["calidad"]);
+  const sesion = await exigirRango(["calidad", "administrador"]);
   const id = str(formData, "id");
   const decision = str(formData, "decision") === "rechazada" ? "rechazada" : "aprobada";
   try {

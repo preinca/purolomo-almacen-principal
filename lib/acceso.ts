@@ -29,7 +29,8 @@ export function puedeReubicar(rango: Rango) {
 }
 
 export function puedeAprobarSalida(rango: Rango) {
-  return rango === "calidad";
+  // Temporal, para pruebas: el administrador también aprueba la bandeja.
+  return rango === "calidad" || rango === "administrador";
 }
 
 function coincide(rutas: string[], pathname: string) {
