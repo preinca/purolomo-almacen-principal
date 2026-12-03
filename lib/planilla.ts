@@ -144,23 +144,20 @@ function anclaFilas(alto: (row: number) => number, hasta: number) {
   return starts;
 }
 
-function qrEnLote(hoja: string, lote: string) {
+function qrEnCantidades(hoja: string) {
   const columnas = inicioColumnas(anchos(hoja));
   const alto = altoFila(hoja);
-  const filas = anclaFilas(alto, 21);
-  const izquierda = columnas[4];
+  const filas = anclaFilas(alto, 29);
+  const izquierda = columnas[8];
   const derecha = columnas[10];
-  const arriba = filas[14];
-  const abajo = filas[20];
-  const borde = Math.round(0.2 * EMU_POR_PULGADA);
-  const hueco = Math.round(0.25 * EMU_POR_PULGADA);
-  const texto = Math.round(lote.length * 100 * 0.62 * EMU_POR_PUNTO);
-  const libre = Math.floor((derecha - izquierda - texto) / 2) - hueco - borde;
-  const altoCaja = abajo - arriba - borde * 2;
-  const deseado = Math.round(3.3 * EMU_POR_PULGADA);
-  const size = Math.max(0, Math.min(deseado, libre, altoCaja));
-  const x = derecha - borde - size;
-  const y = arriba + Math.max(borde, Math.round((abajo - arriba - size) / 2));
+  const arriba = filas[24];
+  const abajo = filas[28];
+  const borde = Math.round(0.12 * EMU_POR_PULGADA);
+  const ancho = Math.max(0, derecha - izquierda - borde * 2);
+  const altoCaja = Math.max(0, abajo - arriba - borde * 2);
+  const size = Math.min(ancho, altoCaja);
+  const x = izquierda + borde + Math.round((ancho - size) / 2);
+  const y = arriba + borde + Math.round((altoCaja - size) / 2);
   const desdeX = ancla(columnas, x);
   const hastaX = ancla(columnas, x + size);
   const desdeY = ancla(filas, y);
@@ -168,7 +165,7 @@ function qrEnLote(hoja: string, lote: string) {
   return { x, y, size, desdeX, hastaX, desdeY, hastaY };
 }
 
-function dibujoConQr(dibujo: string, qr: ReturnType<typeof qrEnLote>) {
+function dibujoConQr(dibujo: string, qr: ReturnType<typeof qrEnCantidades>) {
   const anclaQr = `<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>${qr.desdeX.index}</xdr:col><xdr:colOff>${qr.desdeX.off}</xdr:colOff><xdr:row>${qr.desdeY.index}</xdr:row><xdr:rowOff>${qr.desdeY.off}</xdr:rowOff></xdr:from><xdr:to><xdr:col>${qr.hastaX.index}</xdr:col><xdr:colOff>${qr.hastaX.off}</xdr:colOff><xdr:row>${qr.hastaY.index}</xdr:row><xdr:rowOff>${qr.hastaY.off}</xdr:rowOff></xdr:to><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="4" name="QR paleta"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="${Math.round(qr.x)}" y="${Math.round(qr.y)}"/><a:ext cx="${qr.size}" cy="${qr.size}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`;
   return dibujo.replace("</xdr:wsDr>", `${anclaQr}</xdr:wsDr>`);
 }
@@ -217,7 +214,7 @@ export async function planillaDeRecepcion(paletas: PlanillaPaleta[]) {
       if (!hoja.includes(pagina) || !hoja.includes(columnas) || !hoja.includes(margenes)) {
         throw new Error("La planilla cambió el tamaño de impresión.");
       }
-      const qr = qrEnLote(hoja, paleta.lotId);
+      const qr = qrEnCantidades(hoja);
       const png = await QRCode.toBuffer(lotQrPayload(paleta.lotId, paleta.locationId, paleta.shared ? 0 : paleta.pallet), {
         type: "png",
         margin: 1,
