@@ -84,13 +84,14 @@ function usesFile() {
 
 async function leer(): Promise<Archivo> {
   if (usesFile()) return leerArchivo();
-  const { db, releaseIfTimedOut } = await import("./db");
+  const { connectionDied, withDb } = await import("./db");
+  const consulta = () => withDb((sql) => sql`select id, nombre, usuario, clave, rango, activo from almacen.usuarios order by id`);
   let rows;
   try {
-    rows = await db()`select id, nombre, usuario, clave, rango, activo from almacen.usuarios order by id`;
+    rows = await consulta();
   } catch (error) {
-    await releaseIfTimedOut(error);
-    throw error;
+    if (!connectionDied(error)) throw error;
+    rows = await consulta();
   }
   const usuarios: Guardado[] = rows.map((row) => ({
     id: Number(row.id),
@@ -131,18 +132,19 @@ export function validarCuenta(input: { nombre: string; usuario: string; clave: s
 
 export async function crearUsuario(input: { nombre: string; usuario: string; clave: string; rango: Rango }) {
   if (!usesFile()) {
-    const { db } = await import("./db");
-    const sql = db();
-    const ya = await sql`select 1 from almacen.usuarios where usuario = ${input.usuario}`;
-    if (ya.length) return { ok: false as const, error: "Ese usuario ya existe." };
-    try {
-      await sql`insert into almacen.usuarios (nombre, usuario, clave, rango, activo) values (${input.nombre}, ${input.usuario}, ${hashClave(input.clave)}, ${input.rango}, true)`;
-    } catch (error) {
-      const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
-      if (code === "23514") return { ok: false as const, error: "La base de usuarios todavía no acepta ese rango." };
-      throw error;
-    }
-    return { ok: true as const };
+    const { withDb } = await import("./db");
+    return withDb(async (sql) => {
+      const ya = await sql`select 1 from almacen.usuarios where usuario = ${input.usuario}`;
+      if (ya.length) return { ok: false as const, error: "Ese usuario ya existe." };
+      try {
+        await sql`insert into almacen.usuarios (nombre, usuario, clave, rango, activo) values (${input.nombre}, ${input.usuario}, ${hashClave(input.clave)}, ${input.rango}, true)`;
+      } catch (error) {
+        const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+        if (code === "23514") return { ok: false as const, error: "La base de usuarios todavía no acepta ese rango." };
+        throw error;
+      }
+      return { ok: true as const };
+    });
   }
   return cambiar((data) => {
     if (data.usuarios.some((usuario) => usuario.usuario === input.usuario)) {
@@ -163,13 +165,13 @@ export async function crearUsuario(input: { nombre: string; usuario: string; cla
 
 export async function crearPrimerAdministradorCuenta(input: { nombre: string; usuario: string; clave: string }) {
   if (!usesFile()) {
-    const { db } = await import("./db");
-    return db().begin(async (tx) => {
+    const { withDb } = await import("./db");
+    return withDb((sql) => sql.begin(async (tx) => {
       const filas = await tx`select count(*)::int as total from almacen.usuarios`;
       if (Number(filas[0]?.total ?? 0) > 0) return { ok: false as const, error: "Ya existe un administrador. Inicia sesión." };
       await tx`insert into almacen.usuarios (nombre, usuario, clave, rango, activo) values (${input.nombre}, ${input.usuario}, ${hashClave(input.clave)}, ${"administrador"}, true)`;
       return { ok: true as const };
-    });
+    }));
   }
   return cambiar((data) => {
     if (data.usuarios.length > 0) return { ok: false as const, error: "Ya existe un administrador. Inicia sesión." };
@@ -196,8 +198,8 @@ export async function autenticar(usuario: string, clave: string) {
 
 export async function alternarActivo(id: number, quien: Sesion) {
   if (!usesFile()) {
-    const { db } = await import("./db");
-    return db().begin(async (tx) => {
+    const { withDb } = await import("./db");
+    return withDb((sql) => sql.begin(async (tx) => {
       const filas = await tx`select id, rango, activo from almacen.usuarios where id = ${id}`;
       const fila = filas[0];
       if (!fila) return { ok: false as const, error: "No existe ese usuario." };
@@ -208,7 +210,7 @@ export async function alternarActivo(id: number, quien: Sesion) {
       }
       await tx`update almacen.usuarios set activo = not activo where id = ${id}`;
       return { ok: true as const };
-    });
+    }));
   }
   return cambiar((data) => {
     const fila = data.usuarios.find((usuario) => usuario.id === id);

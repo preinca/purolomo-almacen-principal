@@ -175,17 +175,15 @@ async function readDb(): Promise<Database> {
 }
 
 async function readRemote(allowRetry: boolean): Promise<Database> {
-  const { db, dropClient, releaseIfTimedOut } = await import("./db");
+  const { connectionDied, withDb } = await import("./db");
   try {
-    const rows = await db()`select documento from almacen.estado where id = 1`;
-    if (!rows.length) return emptyDb();
-    return documentoDe(rows[0]?.documento);
+    return await withDb(async (sql) => {
+      const rows = await sql`select documento from almacen.estado where id = 1`;
+      if (!rows.length) return emptyDb();
+      return documentoDe(rows[0]?.documento);
+    });
   } catch (error) {
-    await releaseIfTimedOut(error);
-    if (allowRetry && error instanceof StoreError) {
-      await dropClient();
-      return readRemote(false);
-    }
+    if (allowRetry && connectionDied(error)) return readRemote(false);
     throw error;
   }
 }
@@ -197,9 +195,8 @@ async function writeLocked<T>(fn: (db: Database) => T): Promise<T> {
     save(data);
     return result;
   }
-  const { db } = await import("./db");
-  const sql = db();
-  return sql.begin(async (tx) => {
+  const { withDb } = await import("./db");
+  return withDb((sql) => sql.begin(async (tx) => {
     const rows = await tx`select documento from almacen.estado where id = 1 for update`;
     const data = rows.length ? documentoDe(rows[0]?.documento) : emptyDb();
     const result = fn(data);
@@ -210,7 +207,7 @@ async function writeLocked<T>(fn: (db: Database) => T): Promise<T> {
       await tx`insert into almacen.estado (id, documento) values (1, ${payload})`;
     }
     return result;
-  });
+  }));
 }
 
 function update<T>(fn: (db: Database) => T): Promise<T> {

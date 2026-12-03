@@ -20,10 +20,43 @@ export function db() {
   return client;
 }
 
+type Sql = ReturnType<typeof postgres>;
+
+let tail: Promise<void> = Promise.resolve();
+
 function timedOut(error: unknown) {
   if (!error || typeof error !== "object" || !("code" in error)) return false;
   const code = String(error.code);
-  return code === "QUERY_TIMEOUT" || code === "CONNECT_TIMEOUT" || code === "CANCEL_UNANSWERED" || code === "CONNECTION_CLOSED" || code === "CONNECTION_ENDED";
+  return (
+    code === "QUERY_TIMEOUT" ||
+    code === "CONNECT_TIMEOUT" ||
+    code === "CANCEL_UNANSWERED" ||
+    code === "CONNECTION_CLOSED" ||
+    code === "CONNECTION_ENDED" ||
+    code === "CONNECTION_DESTROYED"
+  );
+}
+
+export function connectionDied(error: unknown) {
+  if (!error || typeof error !== "object" || !("code" in error)) return false;
+  const code = String(error.code);
+  return code === "CONNECTION_DESTROYED" || code === "CONNECTION_CLOSED" || code === "CONNECTION_ENDED";
+}
+
+export function withDb<T>(fn: (sql: Sql) => Promise<T>): Promise<T> {
+  const run = tail.then(async () => {
+    try {
+      return await fn(db());
+    } catch (error) {
+      if (timedOut(error)) await dropClient();
+      throw error;
+    }
+  });
+  tail = run.then(
+    () => undefined,
+    () => undefined,
+  );
+  return run;
 }
 
 export async function dropClient() {
