@@ -108,12 +108,12 @@ export default async function LotPage({
         />
       )}
       <div className="no-print flex flex-wrap gap-2">
-        <PrintButton label={labels.length > 1 ? "Imprimir todas las etiquetas" : "Imprimir etiqueta"} />
         <a className="btn" href={enlacePlanilla(detail.lot.id)}>
-          Descargar planilla 22-LIF-018
+          Imprimir planillas
         </a>
         {detail.stocks.length > 0 ? <PrintButton modo="lista" label="Imprimir lista de ubicación" /> : null}
       </div>
+      <p className="no-print text-sm text-stone-600">Cada paleta sale en su hoja del formulario 22-LIF-018, con el QR. El archivo se abre en Excel para imprimirlo.</p>
       {detail.stocks.length > 0 ? (
         <PlacementList
           productName={detail.product.name}

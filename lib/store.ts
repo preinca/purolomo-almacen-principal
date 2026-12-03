@@ -584,6 +584,70 @@ export async function datosParaPlanilla(lotId: string) {
   };
 }
 
+export async function filasDePlanilla(pedidos: { lotId: string; locationId: string; pallet: number | null; shared?: boolean }[]) {
+  const db = await readDb();
+  const products = productMap(db);
+  const cache = new Map<string, { lot: (typeof db.lots)[number]; product: NonNullable<ReturnType<typeof products.get>> }>();
+  const filas = [];
+  for (const pedido of pedidos) {
+    let par = cache.get(pedido.lotId);
+    if (!par) {
+      const lot = db.lots.find((item) => item.id === pedido.lotId);
+      const product = lot ? products.get(lot.productId) : undefined;
+      if (!lot || !product) continue;
+      par = { lot, product };
+      cache.set(pedido.lotId, par);
+    }
+    const { lot, product } = par;
+    const stocks = db.stocks
+      .filter((stock) => stock.lotId === lot.id && stock.units > 0)
+      .map((stock) => ({
+        locationId: stock.locationId,
+        pallet: stock.pallet ?? null,
+        shared: stock.shared === true,
+        units: stock.units,
+        weightPerUnit: kgPerUnit(stock, lot),
+      }));
+    const labels = db.labels
+      .filter((label) => label.lotId === lot.id)
+      .map((label) => ({
+        locationId: label.locationId,
+        pallet: label.pallet ?? null,
+        shared: label.shared === true,
+        units: label.units ?? lot.unitsReceived,
+        weightPerUnit: label.weightPerUnit ?? lot.weightPerUnit,
+      }));
+    const misma = (fila: { locationId: string; pallet: number | null; shared: boolean }) => {
+      if (fila.locationId !== pedido.locationId) return false;
+      if (pedido.shared || pedido.pallet === 0) return fila.shared || fila.pallet === 0;
+      return fila.pallet === pedido.pallet && !fila.shared;
+    };
+    const porLugar = stocks.find(misma);
+    const porPaleta =
+      !porLugar && !pedido.shared && pedido.pallet != null
+        ? stocks.find((fila) => fila.pallet === pedido.pallet && !fila.shared)
+        : undefined;
+    const fila = porLugar ?? porPaleta ?? labels.find(misma);
+    if (!fila) continue;
+    filas.push({
+      lotId: lot.id,
+      locationId: fila.locationId,
+      pallet: fila.pallet,
+      shared: fila.shared,
+      productCode: product.code,
+      productName: product.name,
+      allergen: loteEsAlergeno(lot, product),
+      units: fila.units,
+      weightPerUnit: fila.weightPerUnit,
+      receivedAt: lot.receivedAt,
+      expiresAt: lot.expiresAt,
+      documentRef: lot.documentRef,
+      measure: medidaDe(product),
+    });
+  }
+  return filas;
+}
+
 export async function getDispatch(productId: string | null) {
   const db = await readDb();
   const products = [...db.products].sort((a, b) => a.code.localeCompare(b.code));

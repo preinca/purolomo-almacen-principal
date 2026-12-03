@@ -36,29 +36,8 @@ export function LabelCard({ label }: { label: EtiquetaVista }) {
         : "—";
   const meters = label.measure === "m";
   const archivo = `qr-${label.lotId}${label.pallet != null ? `-p${String(label.pallet).padStart(2, "0")}` : ""}.png`;
-  const paletaCorta = label.shared ? "SOBRANTE" : label.pallet != null ? `P${String(label.pallet).padStart(2, "0")}` : "";
   return (
-    <>
-      <article className="solo-impresion print-label" data-etiqueta={label.id}>
-        <img
-          src={label.qr}
-          alt={`Código QR del lote ${label.lotId} en ${label.locationId}`}
-          width={240}
-          height={240}
-          className="mx-auto h-[24mm] w-[24mm]"
-        />
-        <p className="mt-0.5 truncate text-center font-mono text-[8pt] font-bold leading-none">{label.lotId}</p>
-        <p className="truncate text-center font-mono text-[8pt] font-semibold leading-tight">
-          {paletaCorta ? `${paletaCorta} · ` : ""}
-          {label.locationId}
-        </p>
-        <p className="truncate text-center text-[7pt] leading-tight">
-          {label.allergen ? <span className="font-bold text-[#9f0a14]">ALÉRGENO · </span> : null}
-          {label.productName}
-        </p>
-        <p className="truncate text-center text-[7pt] leading-tight">Vence {formatDate(label.expiresAt)}</p>
-      </article>
-      <article className="solo-pantalla break-inside-avoid rounded-xl border border-line bg-white p-4 text-[#071422]">
+    <article className="solo-pantalla break-inside-avoid rounded-xl border border-line bg-white p-4 text-[#071422]">
       <div className="flex items-start justify-between gap-3 border-b border-line pb-2">
         <div>
           <img src="/logo-purolomo.png" alt="Purolomo" className="mb-1 h-7 w-auto object-contain" />
@@ -100,29 +79,11 @@ export function LabelCard({ label }: { label: EtiquetaVista }) {
           Descargar QR
         </a>
         <a href={enlacePlanilla(label.lotId, label)} className="btn-quiet h-8 px-2.5 text-sm">
-          Planilla 22-LIF-018
+          Planilla de esta paleta
         </a>
-        <button type="button" className="btn-quiet h-8 px-2.5 text-sm" onClick={() => imprimirEtiqueta(label.id)}>
-          Imprimir etiqueta
-        </button>
       </div>
     </article>
-    </>
   );
-}
-
-function imprimirEtiqueta(id: string) {
-  document.body.classList.add("imprimir-una");
-  document.querySelectorAll<HTMLElement>(".print-label").forEach((etiqueta) => {
-    etiqueta.classList.toggle("imprimir-esta", etiqueta.dataset.etiqueta === id);
-  });
-  const limpiar = () => {
-    document.body.classList.remove("imprimir-una");
-    document.querySelectorAll(".imprimir-esta").forEach((etiqueta) => etiqueta.classList.remove("imprimir-esta"));
-    window.removeEventListener("afterprint", limpiar);
-  };
-  window.addEventListener("afterprint", limpiar);
-  window.print();
 }
 
 function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {

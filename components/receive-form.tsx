@@ -240,10 +240,10 @@ export function ReceiveForm({
     return (
       <div className="panel">
         <p role="status" className="max-w-xl text-sm leading-6">
-          Entrada registrada. Abriendo las etiquetas para imprimirlas.
+          Entrada registrada. Abriendo la recepción para imprimir las planillas, una hoja por paleta.
         </p>
         <Link className="btn mt-4" href={`/inventario/${registeredLot}?ok=entrada`}>
-          Ver etiquetas
+          Imprimir planillas
         </Link>
       </div>
     );

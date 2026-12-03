@@ -1,8 +1,8 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { ImprimirPlanillas } from "@/components/imprimir-planillas";
 import { LabelCard, type EtiquetaVista } from "@/components/label-card";
-import { PrintButton } from "@/components/print-button";
 
 function fold(value: string) {
   return value.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
@@ -43,7 +43,7 @@ export function LabelBrowser({ labels }: { labels: EtiquetaVista[] }) {
             className="field mt-0 h-11 text-base font-normal"
           />
         </label>
-        <PrintButton label="Imprimir etiquetas" />
+        <ImprimirPlanillas labels={visibles} />
       </div>
       {visibles.length === 0 ? (
         <p className="rounded-xl border border-dashed border-line bg-white px-4 py-8 text-center text-sm text-stone-600">Ninguna etiqueta coincide con esa búsqueda.</p>
