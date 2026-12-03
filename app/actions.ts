@@ -194,11 +194,10 @@ export async function dispatchStock(formData: FormData) {
   let target = "";
   try {
     await requestExit({ stockId: str(formData, "stockId"), units, qr: str(formData, "qr"), destination: destino, requestedBy: sesion.nombre });
-    refresh();
     target = `${back}&ok=bandeja`;
   } catch (error) {
-    if (!(error instanceof StoreError)) throw error;
-    target = `${back}&error=${encodeURIComponent(error.message)}`;
+    const message = error instanceof StoreError ? error.message : "No se pudo enviar a la bandeja. Inténtalo de nuevo.";
+    target = `${back}&error=${encodeURIComponent(message)}`;
   }
   redirect(target);
 }
@@ -216,14 +215,13 @@ export async function dispatchScanned(formData: FormData) {
   let target = "";
   try {
     await requestExitByQr({ qr, units, destination: destino, requestedBy: sesion.nombre });
-    refresh();
     const params = new URLSearchParams();
     params.set("destino", destino);
     params.set("ok", "bandeja");
     target = `/salidas?${params}`;
   } catch (error) {
-    if (!(error instanceof StoreError)) throw error;
-    target = `${back}&error=${encodeURIComponent(error.message)}`;
+    const message = error instanceof StoreError ? error.message : "No se pudo enviar a la bandeja. Inténtalo de nuevo.";
+    target = `${back}&error=${encodeURIComponent(message)}`;
   }
   redirect(target);
 }
@@ -235,7 +233,6 @@ export async function resolverSalida(formData: FormData) {
   let target = "/bandeja";
   try {
     const result = await decideExit({ id, decision, decidedBy: sesion.nombre });
-    refresh();
     if (result.decision === "rechazada") {
       target = "/bandeja?ok=rechazada";
     } else {
@@ -245,8 +242,8 @@ export async function resolverSalida(formData: FormData) {
       target = `/bandeja?${params}`;
     }
   } catch (error) {
-    if (!(error instanceof StoreError)) throw error;
-    target = `/bandeja?error=${encodeURIComponent(error.message)}`;
+    const message = error instanceof StoreError ? error.message : "No se pudo resolver la salida. Inténtalo de nuevo.";
+    target = `/bandeja?error=${encodeURIComponent(message)}`;
   }
   redirect(target);
 }
