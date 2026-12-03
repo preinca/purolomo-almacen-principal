@@ -171,13 +171,21 @@ function normalize(db: Database): Database {
 
 async function readDb(): Promise<Database> {
   if (usesFile()) return load();
-  const { db, releaseIfTimedOut } = await import("./db");
+  return readRemote(true);
+}
+
+async function readRemote(allowRetry: boolean): Promise<Database> {
+  const { db, dropClient, releaseIfTimedOut } = await import("./db");
   try {
     const rows = await db()`select documento from almacen.estado where id = 1`;
     if (!rows.length) return emptyDb();
     return documentoDe(rows[0]?.documento);
   } catch (error) {
     await releaseIfTimedOut(error);
+    if (allowRetry && error instanceof StoreError) {
+      await dropClient();
+      return readRemote(false);
+    }
     throw error;
   }
 }

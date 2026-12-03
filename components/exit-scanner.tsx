@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
 import type { Html5Qrcode } from "html5-qrcode";
-import { dispatchScanned, previewQrDispatch } from "@/app/actions";
+import Link from "next/link";
+import { dispatchScanned, previewQrDispatch, type TrayState } from "@/app/actions";
 import { AllergenMark } from "@/components/allergen-mark";
 import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
 import type { Measure } from "@/lib/types";
@@ -36,6 +37,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
   const [units, setUnits] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [tray, sendTray, sending] = useActionState<TrayState, FormData>(dispatchScanned, null);
   const scannerRef = useRef<Html5Qrcode | null>(null);
 
   useEffect(() => {
@@ -135,8 +137,15 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
           {error}
         </p>
       ) : null}
-      {preview ? (
-        <form action={dispatchScanned} className="grid gap-3 rounded-lg border border-line bg-paper p-4">
+      {tray && "saved" in tray ? (
+        <p className="text-sm text-[#143d2c]">
+          {tray.message}{" "}
+          <Link href="/bandeja" prefetch={false} className="font-semibold text-copper hover:underline">
+            Abrir bandeja
+          </Link>
+        </p>
+      ) : preview ? (
+        <form action={sendTray} className="grid gap-3 rounded-lg border border-line bg-paper p-4">
           <input type="hidden" name="qr" value={preview.qr} />
           <input type="hidden" name="destino" value={destination} />
           <p className="font-mono text-lg font-semibold">{preview.lotId}</p>
@@ -185,10 +194,15 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
                     onChange={(event) => setUnits(event.target.value)}
                   />
                 </label>
-                <button className="btn" type="submit">
-                  Enviar a la bandeja
+                <button className="btn" type="submit" disabled={sending}>
+                  {sending ? "Enviando…" : "Enviar a la bandeja"}
                 </button>
               </div>
+              {tray && "error" in tray ? (
+                <p role="alert" className="text-sm text-blocked">
+                  {tray.error}
+                </p>
+              ) : null}
               <p className="text-sm">La paleta sigue en su casillero hasta que Calidad apruebe.</p>
               {!discard && !fullExit && sackCount > 0 ? (
                 <p className="text-sm">

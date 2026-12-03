@@ -26,7 +26,7 @@ function timedOut(error: unknown) {
   return code === "QUERY_TIMEOUT" || code === "CONNECT_TIMEOUT" || code === "CANCEL_UNANSWERED" || code === "CONNECTION_CLOSED" || code === "CONNECTION_ENDED";
 }
 
-async function resetDb() {
+export async function dropClient() {
   const current = client;
   client = undefined;
   if (!current) return;
@@ -39,5 +39,5 @@ async function resetDb() {
 
 export async function releaseIfTimedOut(error: unknown) {
   if (!timedOut(error)) return;
-  await resetDb();
+  await dropClient();
 }

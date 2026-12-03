@@ -1,10 +1,10 @@
 import Link from "next/link";
 import QRCode from "qrcode";
-import { resolverSalida } from "@/app/actions";
 import { AllergenMark } from "@/components/allergen-mark";
 import { Banner } from "@/components/banner";
 import { PageHeader } from "@/components/page-header";
 import { PartialLabelCard } from "@/components/partial-label-card";
+import { TrayActions } from "@/components/tray-actions";
 import { puedeAprobarSalida } from "@/lib/acceso";
 import { destinoLabel } from "@/lib/destinos";
 import { formatInt, formatLocation, formatQty, formatWhen } from "@/lib/format";
@@ -69,31 +69,7 @@ export default async function BandejaPage({
               <p className="text-sm text-stone-600">
                 La marcó {item.requestedBy} · {formatWhen(item.requestedAt)}
               </p>
-              {aprueba ? (
-                item.available ? (
-                  <form action={resolverSalida} className="flex flex-wrap gap-2">
-                    <input type="hidden" name="id" value={item.id} />
-                    <button className="btn" name="decision" value="aprobada" type="submit">
-                      Aprobar y dar salida
-                    </button>
-                    <button className="btn-quiet" name="decision" value="rechazada" type="submit">
-                      Rechazar
-                    </button>
-                  </form>
-                ) : (
-                  <form action={resolverSalida} className="grid gap-2">
-                    <input type="hidden" name="id" value={item.id} />
-                    <p className="text-sm text-blocked">El saldo de esta paleta cambió. Rechaza la solicitud para que la vuelvan a marcar.</p>
-                    <div>
-                      <button className="btn-quiet" name="decision" value="rechazada" type="submit">
-                        Rechazar
-                      </button>
-                    </div>
-                  </form>
-                )
-              ) : (
-                <p className="text-sm text-stone-600">Espera la aprobación de Calidad.</p>
-              )}
+              {aprueba ? <TrayActions id={item.id} blocked={!item.available} /> : <p className="text-sm text-stone-600">Espera la aprobación de Calidad.</p>}
             </article>
           ))}
         </section>
