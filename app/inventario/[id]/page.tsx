@@ -9,6 +9,7 @@ import { PrintButton } from "@/components/print-button";
 import { StatusPill } from "@/components/status-pill";
 import { StockPlaces } from "@/components/stock-places";
 import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation, formatWhen, medidaDe, movementLabel } from "@/lib/format";
+import { enlacePlanilla } from "@/lib/planilla-enlace";
 import { lotQrPayload } from "@/lib/qr";
 import { puedeReubicar } from "@/lib/acceso";
 import { getLotDetail, listHostSlots, listUnavailable } from "@/lib/store";
@@ -108,6 +109,9 @@ export default async function LotPage({
       )}
       <div className="no-print flex flex-wrap gap-2">
         <PrintButton label={labels.length > 1 ? "Imprimir todas las etiquetas" : "Imprimir etiqueta"} />
+        <a className="btn" href={enlacePlanilla(detail.lot.id)}>
+          Descargar planilla 22-LIF-018
+        </a>
         {detail.stocks.length > 0 ? <PrintButton modo="lista" label="Imprimir lista de ubicación" /> : null}
       </div>
       {detail.stocks.length > 0 ? (

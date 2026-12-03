@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
+import { enlacePlanilla } from "@/lib/planilla-enlace";
 import type { Measure } from "@/lib/types";
 
 export type EtiquetaVista = {
@@ -97,6 +98,9 @@ export function LabelCard({ label }: { label: EtiquetaVista }) {
       <div className="no-print mt-3 flex flex-wrap gap-2">
         <a href={label.qr} download={archivo} className="btn-quiet h-8 px-2.5 text-sm">
           Descargar QR
+        </a>
+        <a href={enlacePlanilla(label.lotId, label)} className="btn-quiet h-8 px-2.5 text-sm">
+          Planilla 22-LIF-018
         </a>
         <button type="button" className="btn-quiet h-8 px-2.5 text-sm" onClick={() => imprimirEtiqueta(label.id)}>
           Imprimir etiqueta

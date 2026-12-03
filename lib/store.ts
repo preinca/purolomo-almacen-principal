@@ -546,6 +546,44 @@ export async function getLotDetail(id: string): Promise<LotDetail | null> {
   };
 }
 
+export async function datosParaPlanilla(lotId: string) {
+  const db = await readDb();
+  const lot = db.lots.find((item) => item.id === lotId);
+  const product = lot ? db.products.find((item) => item.id === lot.productId) : undefined;
+  if (!lot || !product) return null;
+  const filaDe = (item: { locationId: string; pallet?: number | null; shared?: boolean; units: number; weightPerUnit: number }) => ({
+    locationId: item.locationId,
+    pallet: item.pallet ?? null,
+    shared: item.shared === true,
+    units: item.units,
+    weightPerUnit: item.weightPerUnit,
+  });
+  return {
+    lotId: lot.id,
+    productCode: product.code,
+    productName: product.name,
+    allergen: loteEsAlergeno(lot, product),
+    receivedAt: lot.receivedAt,
+    expiresAt: lot.expiresAt,
+    documentRef: lot.documentRef,
+    measure: medidaDe(product),
+    stocks: db.stocks
+      .filter((stock) => stock.lotId === lot.id && stock.units > 0)
+      .map((stock) => filaDe({ locationId: stock.locationId, pallet: stock.pallet ?? null, shared: stock.shared, units: stock.units, weightPerUnit: kgPerUnit(stock, lot) })),
+    labels: db.labels
+      .filter((label) => label.lotId === lot.id)
+      .map((label) =>
+        filaDe({
+          locationId: label.locationId,
+          pallet: label.pallet ?? null,
+          shared: label.shared,
+          units: label.units ?? lot.unitsReceived,
+          weightPerUnit: label.weightPerUnit ?? lot.weightPerUnit,
+        }),
+      ),
+  };
+}
+
 export async function getDispatch(productId: string | null) {
   const db = await readDb();
   const products = [...db.products].sort((a, b) => a.code.localeCompare(b.code));
