@@ -14,6 +14,7 @@ import type {
   LocationMode,
   LabelRecord,
   ExitDestination,
+  ExitRequest,
   LotDetail,
   PartialLabel,
   LotRow,
@@ -85,7 +86,7 @@ function dataFile() {
 }
 
 function emptyDb(): Database {
-  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], partialLabels: [], seq: 1 };
+  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], partialLabels: [], exitRequests: [], seq: 1 };
 }
 
 function save(db: Database) {
@@ -135,6 +136,7 @@ function normalize(db: Database): Database {
   if (!Array.isArray(db.blocks)) db.blocks = [];
   if (!Array.isArray(db.labels)) db.labels = [];
   if (!Array.isArray(db.partialLabels)) db.partialLabels = [];
+  if (!Array.isArray(db.exitRequests)) db.exitRequests = [];
   if (!Number.isInteger(db.seq)) db.seq = 1;
   for (const product of db.products) {
     product.allergen = productoEsAlergeno(product);
@@ -210,6 +212,66 @@ function update<T>(fn: (db: Database) => T): Promise<T> {
     () => undefined,
   );
   return run;
+}
+
+function pendingUnits(db: Database, stockId: string) {
+  let total = 0;
+  for (const item of db.exitRequests) {
+    if (item.status === "pendiente" && item.stockId === stockId) total += item.units;
+  }
+  return total;
+}
+
+function pendingByStock(db: Database) {
+  const reserved = new Map<string, number>();
+  for (const item of db.exitRequests) {
+    if (item.status !== "pendiente") continue;
+    reserved.set(item.stockId, (reserved.get(item.stockId) ?? 0) + item.units);
+  }
+  return reserved;
+}
+
+function assertQr(stock: Stock, lotId: string, qr: string) {
+  if (!qr) return;
+  let parsed: ReturnType<typeof parseLotQr>;
+  try {
+    parsed = parseLotQr(qr);
+  } catch (error) {
+    fail(error instanceof Error ? error.message : "El QR no se pudo leer.");
+  }
+  if (parsed.lotId !== lotId.toUpperCase()) fail("El código escaneado no corresponde a este lote.");
+  if (parsed.pallet != null && stock.pallet != null && parsed.pallet !== stock.pallet) fail("El QR corresponde a otra paleta.");
+  const samePallet = parsed.pallet != null && stock.pallet === parsed.pallet;
+  if (parsed.locationId && parsed.locationId !== stock.locationId.toUpperCase() && !samePallet) fail("El QR corresponde a otra ubicación.");
+}
+
+function queueExit(db: Database, stock: Stock, units: number, destination: ExitDestination, requestedBy: string) {
+  const lot = db.lots.find((item) => item.id === stock.lotId);
+  if (!lot) fail("No se encontró el lote.");
+  const discard = destination === "descarte";
+  if (!discard && lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
+  if (!Number.isInteger(units) || units <= 0) fail(discard ? "Indica cuántos sacos se descartan." : "Indica cuántas unidades salen.");
+  const libre = stock.units - pendingUnits(db, stock.id);
+  if (units > libre) {
+    fail(libre < stock.units ? "Parte de esta paleta ya está en la bandeja. Solo puedes marcar el saldo que queda." : "La cantidad supera el saldo de la paleta.");
+  }
+  const request: ExitRequest = {
+    id: nextId(db, "BS"),
+    stockId: stock.id,
+    lotId: lot.id,
+    locationId: stock.locationId,
+    pallet: stock.pallet ?? null,
+    units,
+    weight: round3(units * kgPerUnit(stock, lot)),
+    destination,
+    requestedBy: requestedBy.trim() || "Almacén",
+    requestedAt: new Date().toISOString(),
+    status: "pendiente",
+    decidedBy: null,
+    decidedAt: null,
+  };
+  db.exitRequests.push(request);
+  return { id: request.id };
 }
 
 function nextId(db: Database, prefix: string) {
@@ -410,6 +472,7 @@ export async function getDashboard() {
       expired: rows.filter((row) => row.status === "vencido").length,
       soon: rows.filter((row) => row.status === "por-vencer").length,
       pasillo: pasillo.length,
+      pendingExits: db.exitRequests.filter((item) => item.status === "pendiente").length,
     },
     watch: rows.filter((row) => row.unitsAvailable > 0 && (row.status === "vencido" || row.status === "por-vencer")).slice(0, 6),
     movements: movementRows(db, 8),
@@ -516,14 +579,18 @@ function dispatchRows(db: Database, productId: string | null) {
       temporary: stock.temporary,
     });
   }
+  const reserved = pendingByStock(db);
   return rankFefo(inputs, today).map((row) => {
     const product = meta.get(row.stockId);
+    const held = reserved.get(row.stockId) ?? 0;
+    const units = Math.max(0, row.units - held);
     return {
       stockId: row.stockId,
       lotId: row.lotId,
       locationId: row.locationId,
-      units: row.units,
-      weight: row.weight,
+      units,
+      weight: round3(units * row.weightPerUnit),
+      reserved: held > 0,
       expiresAt: row.expiresAt,
       temporary: row.temporary,
       expired: row.expired,
@@ -1234,6 +1301,8 @@ export async function previewQrDispatch(qr: string) {
   const product = db.products.find((item) => item.id === lot.productId);
   if (!product) fail("No se encontró la materia prima.");
   const ranked = fefoForProduct(db, product.id).find((row) => row.stockId === stock.id);
+  const held = pendingUnits(db, stock.id);
+  const units = Math.max(0, stock.units - held);
   return {
     qr: qr.trim().toUpperCase(),
     lotId: lot.id,
@@ -1244,8 +1313,9 @@ export async function previewQrDispatch(qr: string) {
     productName: product.name,
     unit: product.unit,
     measure: medidaDe(product),
-    units: stock.units,
-    weight: round3(stock.units * kgPerUnit(stock, lot)),
+    units,
+    weight: round3(units * kgPerUnit(stock, lot)),
+    reserved: held > 0,
     weightPerUnit: kgPerUnit(stock, lot),
     pallet: stock.pallet ?? null,
     shared: stock.shared === true,
@@ -1286,6 +1356,89 @@ export function dispatchByQr(input: { qr: string; units: number | null; destinat
     const units = input.units ?? (input.destination === "descarte" ? 0 : stock.units);
     return applyDispatch(db, stock, units, input.destination ?? null);
   });
+}
+
+export function requestExit(input: { stockId: string; units: number; destination: ExitDestination; requestedBy: string; qr?: string | null }) {
+  return update((db) => {
+    const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
+    if (!stock) fail("Ese saldo ya no está disponible.");
+    const lot = db.lots.find((item) => item.id === stock.lotId);
+    if (!lot) fail("No se encontró el lote.");
+    assertQr(stock, lot.id, input.qr?.trim() ?? "");
+    return queueExit(db, stock, input.units, input.destination, input.requestedBy);
+  });
+}
+
+export function requestExitByQr(input: { qr: string; units: number | null; destination: ExitDestination; requestedBy: string }) {
+  return update((db) => {
+    const stock = resolveQrStock(db, input.qr);
+    const libre = stock.units - pendingUnits(db, stock.id);
+    if (libre <= 0) fail("Esta paleta ya está en la bandeja de salida.");
+    return queueExit(db, stock, input.units ?? libre, input.destination, input.requestedBy);
+  });
+}
+
+export function decideExit(input: { id: string; decision: "aprobada" | "rechazada"; decidedBy: string }) {
+  return update((db) => {
+    const request = db.exitRequests.find((item) => item.id === input.id && item.status === "pendiente");
+    if (!request) fail("Esa salida ya no está pendiente.");
+    const decidedAt = new Date().toISOString();
+    const decidedBy = input.decidedBy.trim() || "Calidad";
+    if (input.decision === "rechazada") {
+      request.status = "rechazada";
+      request.decidedBy = decidedBy;
+      request.decidedAt = decidedAt;
+      return { decision: "rechazada" as const, freed: false, partialLabelId: null as string | null, destination: request.destination };
+    }
+    const stock = db.stocks.find((item) => item.id === request.stockId && item.units > 0);
+    if (!stock || request.units > stock.units) fail("El saldo de esa paleta cambió. Rechaza la solicitud y vuelve a marcar la salida.");
+    request.status = "aprobada";
+    request.decidedBy = decidedBy;
+    request.decidedAt = decidedAt;
+    const result = applyDispatch(db, stock, request.units, request.destination);
+    return { decision: "aprobada" as const, freed: result.freed, partialLabelId: result.partialLabelId, destination: request.destination };
+  });
+}
+
+export async function getExitTray() {
+  const db = await readDb();
+  const products = productMap(db);
+  const view = (item: ExitRequest) => {
+    const stock = db.stocks.find((row) => row.id === item.stockId && row.units > 0);
+    const lot = db.lots.find((row) => row.id === item.lotId);
+    const product = lot ? products.get(lot.productId) : undefined;
+    return {
+      id: item.id,
+      lotId: item.lotId,
+      locationId: stock?.locationId ?? item.locationId,
+      pallet: stock?.pallet ?? item.pallet,
+      units: item.units,
+      weight: item.weight,
+      destination: item.destination,
+      requestedBy: item.requestedBy,
+      requestedAt: item.requestedAt,
+      status: item.status,
+      decidedBy: item.decidedBy,
+      decidedAt: item.decidedAt,
+      productCode: product?.code ?? "",
+      productName: product?.name ?? "",
+      unit: product?.unit ?? "unidad",
+      measure: medidaDe({ code: product?.code, measure: lot?.measure }),
+      allergen: loteEsAlergeno(lot, product),
+      shared: (stock?.shared ?? false) === true,
+      available: stock != null && stock.units >= item.units,
+    };
+  };
+  const pending = db.exitRequests
+    .filter((item) => item.status === "pendiente")
+    .map(view)
+    .sort((a, b) => a.requestedAt.localeCompare(b.requestedAt));
+  const recent = db.exitRequests
+    .filter((item) => item.status !== "pendiente")
+    .map(view)
+    .sort((a, b) => (b.decidedAt ?? "").localeCompare(a.decidedAt ?? ""))
+    .slice(0, 8);
+  return { pending, recent };
 }
 
 export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack: number | null; level: Level | null; depth: number | null }) {

@@ -33,8 +33,9 @@ export function FefoExit({
         Paquetes a retirar
         <input className="field mt-1 w-28" name="units" type="number" min={1} max={max} step={1} required autoFocus aria-label={`Paquetes de ${lotId}`} placeholder="Cant." />
       </label>
+      <p className="w-full text-xs text-stone-600">Queda en la bandeja hasta que Calidad la apruebe.</p>
       <button className="btn" type="submit">
-        Dar Salida
+        Enviar a la bandeja
       </button>
       <button type="button" className="btn-quiet" onClick={() => setOpen(false)}>
         Cancelar

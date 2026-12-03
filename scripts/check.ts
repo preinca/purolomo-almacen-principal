@@ -5,6 +5,7 @@ import path from "node:path";
 import { addDays, todayISO } from "../lib/dates";
 import { lotQrPayload, parseLotQr, partialQrPayload } from "../lib/qr";
 import { MAX_CAPACITY, allLocationIds, fillFromOrigin, rankFefo, resolveAssignment, round3 } from "../lib/warehouse";
+import { menuDe, puedeEntrar } from "../lib/acceso";
 import { placementNotice } from "../lib/format";
 import { planReception } from "../lib/pallets";
 
@@ -51,6 +52,17 @@ assert.equal(lotQrPayload("lt-1", "01a01", 3), "LT-1|01A01|03");
 assert.deepEqual(parseLotQr("LT-1|01A01|03"), { lotId: "LT-1", locationId: "01A01", pallet: 3 });
 assert.equal(parseLotQr("LT-1|01A01").pallet, null);
 assert.throws(() => parseLotQr("PARCIAL|SP-1|LT-1|01A01|01|2|25.000|50.000"), /parcial/i);
+assert.equal(puedeEntrar("calidad", "/usuarios"), false);
+assert.equal(puedeEntrar("calidad", "/bandeja"), true);
+assert.equal(puedeEntrar("calidad", "/recepcion"), true);
+assert.equal(puedeEntrar("calidad", "/salidas"), true);
+assert.equal(puedeEntrar("consulta", "/bandeja"), true);
+assert.equal(puedeEntrar("consulta", "/salidas"), false);
+assert.equal(puedeEntrar("pesador", "/bandeja"), true);
+const enlacesCalidad = menuDe("calidad").flatMap((grupo) => grupo.links.map((enlace) => enlace.href));
+assert.ok(enlacesCalidad.includes("/bandeja"));
+assert.ok(enlacesCalidad.includes("/mapa"));
+assert.equal(enlacesCalidad.includes("/usuarios"), false);
 
 async function main() {
   const dir = mkdtempSync(path.join(os.tmpdir(), "almacen-"));
@@ -385,6 +397,25 @@ async function main() {
   const fromOldQr = await store.dispatchByQr({ qr: `${placed.lotId}|08A07|01`, units: 1, destination: "produccion" });
   assert.equal(fromOldQr.locationId, "08A09");
   assert.equal(fromOldQr.freed, true);
+
+  const trayRows = (await store.getDispatch(null)).rows.filter((row) => !row.expired && row.units >= 2);
+  const target = trayRows[0];
+  assert.ok(target);
+  const before = target.units;
+  const pedido = await store.requestExit({ stockId: target.stockId, units: 1, destination: "venta", requestedBy: "Pesador" });
+  assert.equal((await store.getDispatch(null)).rows.find((row) => row.stockId === target.stockId)?.units, before - 1);
+  assert.equal((await store.getLotDetail(target.lotId))?.stocks.find((stock) => stock.stockId === target.stockId)?.units, before);
+  await assert.rejects(
+    () => store.requestExit({ stockId: target.stockId, units: before, destination: "venta", requestedBy: "Pesador" }),
+    (error: unknown) => error instanceof store.StoreError && /bandeja|saldo/i.test(error.message),
+  );
+  await store.decideExit({ id: pedido.id, decision: "rechazada", decidedBy: "Calidad" });
+  assert.equal((await store.getDispatch(null)).rows.find((row) => row.stockId === target.stockId)?.units, before);
+  const pedidoOk = await store.requestExit({ stockId: target.stockId, units: 1, destination: "produccion", requestedBy: "Pesador" });
+  const approved = await store.decideExit({ id: pedidoOk.id, decision: "aprobada", decidedBy: "Calidad" });
+  assert.ok(approved.partialLabelId);
+  assert.equal((await store.getLotDetail(target.lotId))?.stocks.find((stock) => stock.stockId === target.stockId)?.units, before - 1);
+  assert.equal((await store.getExitTray()).pending.length, 0);
 
   delete process.env.ALMACEN_EMPTY;
   process.env.ALMACEN_DATA_PATH = path.join(dir, "semilla.json");

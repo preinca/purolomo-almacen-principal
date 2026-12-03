@@ -18,7 +18,7 @@ create table almacen.usuarios (
   rango text not null,
   activo boolean not null default true,
   constraint usuarios_usuario_formato check (usuario ~ '^[a-z0-9._-]{3,20}$'),
-  constraint usuarios_rango_valido check (rango in ('administrador', 'consulta', 'recepcionista', 'pesador')),
+  constraint usuarios_rango_valido check (rango in ('administrador', 'consulta', 'recepcionista', 'pesador', 'calidad')),
   constraint usuarios_usuario_unico unique (usuario)
 );
 

@@ -1,8 +1,8 @@
-export type Rango = "administrador" | "consulta" | "recepcionista" | "pesador";
+export type Rango = "administrador" | "consulta" | "recepcionista" | "pesador" | "calidad";
 
-const TODOS: Rango[] = ["administrador", "consulta", "recepcionista", "pesador"];
+const TODOS: Rango[] = ["administrador", "consulta", "recepcionista", "pesador", "calidad"];
 
-const RUTAS_CONSULTA = ["/", "/inventario", "/mapa", "/vencimientos", "/productos", "/etiquetas", "/historial"];
+const RUTAS_CONSULTA = ["/", "/inventario", "/mapa", "/vencimientos", "/productos", "/etiquetas", "/historial", "/bandeja"];
 const RUTAS_RECEPCION = ["/recepcion"];
 const RUTAS_PESAJE = ["/salidas"];
 
@@ -12,6 +12,7 @@ export function nombreRango(rango: Rango) {
   if (rango === "administrador") return "Administrador";
   if (rango === "recepcionista") return "Recepcionista";
   if (rango === "pesador") return "Pesador";
+  if (rango === "calidad") return "Calidad";
   return "Consulta";
 }
 
@@ -27,12 +28,17 @@ export function puedeReubicar(rango: Rango) {
   return rango === "administrador" || rango === "recepcionista";
 }
 
+export function puedeAprobarSalida(rango: Rango) {
+  return rango === "calidad";
+}
+
 function coincide(rutas: string[], pathname: string) {
   return rutas.some((ruta) => pathname === ruta || (ruta !== "/" && pathname.startsWith(`${ruta}/`)));
 }
 
 export function puedeEntrar(rango: Rango, pathname: string) {
   if (rango === "administrador") return true;
+  if (rango === "calidad") return pathname !== "/usuarios" && !pathname.startsWith("/usuarios/");
   if (coincide(RUTAS_CONSULTA, pathname)) return true;
   if (rango === "recepcionista" && coincide(RUTAS_RECEPCION, pathname)) return true;
   if (rango === "pesador" && coincide(RUTAS_PESAJE, pathname)) return true;
@@ -45,8 +51,9 @@ export function menuDe(rango: Rango): { title: string; links: Enlace[] }[] {
     {
       title: "Operación",
       links: [
-        { href: "/recepcion", label: "Recepción", roles: ["administrador", "recepcionista"] },
-        { href: "/salidas", label: "Salidas", roles: ["administrador", "pesador"] },
+        { href: "/recepcion", label: "Recepción", roles: ["administrador", "recepcionista", "calidad"] },
+        { href: "/salidas", label: "Salidas", roles: ["administrador", "pesador", "calidad"] },
+        { href: "/bandeja", label: "Bandeja de salida", roles: TODOS },
         { href: "/inventario", label: "Inventario", roles: TODOS },
         { href: "/mapa", label: "Mapa", roles: TODOS },
         { href: "/vencimientos", label: "Vencimientos", roles: TODOS },

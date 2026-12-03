@@ -53,7 +53,7 @@ export async function leerFirma(token: string | undefined | null): Promise<Sesio
   try {
     const datos = JSON.parse(new TextDecoder().decode(base64urlToBytes(cuerpo))) as Sesion;
     if (!Number.isFinite(datos.exp) || datos.exp < Date.now()) return null;
-    if (datos.rango !== "administrador" && datos.rango !== "consulta" && datos.rango !== "recepcionista" && datos.rango !== "pesador") {
+    if (datos.rango !== "administrador" && datos.rango !== "consulta" && datos.rango !== "recepcionista" && datos.rango !== "pesador" && datos.rango !== "calidad") {
       return null;
     }
     if (!Number.isInteger(datos.id) || !datos.usuario || !datos.nombre) return null;

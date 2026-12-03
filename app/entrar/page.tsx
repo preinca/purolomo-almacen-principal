@@ -30,7 +30,7 @@ export default async function EntrarPage({
           <h1 className="text-2xl font-semibold tracking-tight">{primero ? "Crear administrador" : "Iniciar sesión"}</h1>
           <p className="mt-1 text-sm leading-6 text-stone-700">
             {primero
-              ? "La primera vez se crea el usuario administrador. Después, desde Usuarios, se agregan recepcionista, pesador y consulta."
+              ? "La primera vez se crea el usuario administrador. Después, desde Usuarios, se agregan recepcionista, pesador, calidad y consulta."
               : "Entra con tu usuario para ver el almacén."}
           </p>
         </div>

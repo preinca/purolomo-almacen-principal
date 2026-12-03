@@ -19,6 +19,7 @@ type Preview = {
   measure?: Measure;
   units: number;
   weight: number;
+  reserved?: boolean;
   weightPerUnit: number;
   pallet: number | null;
   shared?: boolean;
@@ -161,11 +162,14 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
           {!discard && preview.priority != null && preview.priority > 1 ? (
             <p className="text-sm text-[#8a6a10]">FEFO recomienda otro lote antes. Confirma la salida solo si retiraste este.</p>
           ) : null}
-          {preview.expired && !discard ? (
+          {preview.units <= 0 ? (
+            <p className="text-sm text-stone-700">Esta paleta ya está completa en la bandeja de salida.</p>
+          ) : preview.expired && !discard ? (
             <p className="text-sm text-blocked">Este lote está vencido y no se despacha.</p>
           ) : (
             <div className="grid gap-3">
-              {preview.expired ? <p className="text-sm text-blocked">Este lote está vencido. El descarte sí se registra y descuenta la paleta.</p> : null}
+              {preview.reserved ? <p className="text-sm text-stone-600">Parte de esta paleta ya espera en la bandeja. Puedes marcar el saldo que queda.</p> : null}
+              {preview.expired ? <p className="text-sm text-blocked">Este lote está vencido. El descarte se envía a la bandeja y, si Calidad lo aprueba, se descuenta de la paleta.</p> : null}
               <div className="flex flex-wrap items-end gap-3">
                 <label className="text-sm font-medium">
                   {discard ? (meters ? "Rollos a descartar" : "Sacos a descartar") : meters ? "Rollos que salen" : "Paquetes que salen"}
@@ -182,23 +186,18 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
                   />
                 </label>
                 <button className="btn" type="submit">
-                  {discard
-                    ? fullExit
-                      ? "Descartar la paleta y liberar ubicación"
-                      : "Descontar de la paleta"
-                    : fullExit
-                      ? "Registrar salida y liberar ubicación"
-                      : "Continuar"}
+                  Enviar a la bandeja
                 </button>
               </div>
+              <p className="text-sm">La paleta sigue en su casillero hasta que Calidad apruebe.</p>
               {!discard && !fullExit && sackCount > 0 ? (
                 <p className="text-sm">
-                  Al continuar se genera un QR para pegar en estos {formatInt(sackCount)} {meters ? preview.unit : "sacos"} ({formatQty(kilos, meters ? "m" : "kg")}). La paleta original queda con el resto.
+                  Si Calidad aprueba, se imprime un QR para pegar en estos {formatInt(sackCount)} {meters ? preview.unit : "sacos"} ({formatQty(kilos, meters ? "m" : "kg")}). La paleta original conserva el resto.
                 </p>
               ) : null}
               {discard && sackCount > 0 ? (
                 <p className="text-sm tabular-nums">
-                  Se descuentan {formatQty(kilos, meters ? "m" : "kg")} de la paleta. Quedan {formatInt(preview.units - sackCount)} {preview.unit} · {formatQty(preview.weight - kilos, meters ? "m" : "kg")}.
+                  Si Calidad aprueba, se descuentan {formatQty(kilos, meters ? "m" : "kg")} de la paleta. Quedarían {formatInt(preview.units - sackCount)} {preview.unit} · {formatQty(preview.weight - kilos, meters ? "m" : "kg")}.
                 </p>
               ) : null}
             </div>

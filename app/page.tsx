@@ -20,6 +20,11 @@ export default async function HomePage() {
         <Alert href="/vencimientos" value={data.alerts.soon} label="Por vencer en 30 días" />
         <Alert href="/inventario?q=PASILLO" value={data.alerts.pasillo} label="Lotes en pasillo" />
       </div>
+      {data.alerts.pendingExits > 0 ? (
+        <Link href="/bandeja" prefetch={false} className="rounded-md border border-[#1f6b4a] bg-[#eef6f1] px-3 py-2 text-sm text-[#143d2c]">
+          {formatInt(data.alerts.pendingExits)} {data.alerts.pendingExits === 1 ? "salida espera" : "salidas esperan"} la aprobación de Calidad.
+        </Link>
+      ) : null}
       <CapacityPanel
         title="Capacidad del almacén"
         capacity={data.capacity}

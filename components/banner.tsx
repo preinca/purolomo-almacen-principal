@@ -10,6 +10,8 @@ const messages: Record<string, string> = {
   producto: "Producto agregado al catálogo.",
   alergeno: "La materia prima quedó identificada.",
   empaque: "El producto quedó clasificado.",
+  bandeja: "La salida quedó en la bandeja. La paleta sigue en su casillero hasta que Calidad la apruebe.",
+  rechazada: "La salida se rechazó. La paleta sigue en su casillero.",
 };
 
 export function Banner({ code, error }: { code?: string; error?: string }) {

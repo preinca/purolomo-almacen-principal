@@ -17,6 +17,7 @@ export default async function UsuariosPage({
     { titulo: "Usuarios de administrador", rango: "administrador", vacio: "Todavía no hay administradores." },
     { titulo: "Usuarios de recepcionista", rango: "recepcionista", vacio: "Todavía no hay recepcionistas." },
     { titulo: "Usuarios de pesador", rango: "pesador", vacio: "Todavía no hay pesadores." },
+    { titulo: "Usuarios de calidad", rango: "calidad", vacio: "Todavía no hay usuarios de calidad." },
     { titulo: "Usuarios de consulta", rango: "consulta", vacio: "Todavía no hay usuarios de consulta." },
   ];
 
@@ -24,7 +25,7 @@ export default async function UsuariosPage({
     <div className="mx-auto grid w-full max-w-5xl gap-6">
       <PageHeader
         title="Usuarios"
-        lede="El administrador usa todo el almacén. Recepcionista registra entradas. Pesador registra salidas. Consulta solo visualiza."
+        lede="El administrador usa todo el almacén. Recepcionista registra entradas. Pesador marca salidas. Calidad las aprueba en la bandeja y solo modifica esa pestaña. Consulta solo visualiza."
       />
       {error ? (
         <p role="alert" className="text-sm text-blocked">

@@ -9,12 +9,16 @@ import { AllergenMark } from "@/components/allergen-mark";
 import { PageHeader } from "@/components/page-header";
 import { PartialLabelCard } from "@/components/partial-label-card";
 import { StatusPill } from "@/components/status-pill";
+import { puedeSalida } from "@/lib/acceso";
 import { esDestino } from "@/lib/destinos";
 import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
 import { partialQrPayload } from "@/lib/qr";
 import { getDispatch, getPartialLabel } from "@/lib/store";
+import { exigirSesion } from "@/lib/usuarios";
 
 export default async function SalidasPage({ searchParams }: { searchParams: Promise<{ producto?: string; destino?: string; ok?: string; error?: string; etiqueta?: string }> }) {
+  const sesion = await exigirSesion();
+  const opera = puedeSalida(sesion.rango);
   const params = await searchParams;
   const destino = params.destino && esDestino(params.destino) ? params.destino : null;
   const parcial = params.etiqueta ? await getPartialLabel(params.etiqueta) : null;
@@ -24,16 +28,16 @@ export default async function SalidasPage({ searchParams }: { searchParams: Prom
   const expired = data.rows.filter((row) => row.expired);
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">
-      <PageHeader title="Salidas" lede="Elige el destino. Queda registrado en cada salida." />
+      <PageHeader title="Salidas" lede="Elige el destino. La paleta queda en la bandeja y sale del inventario cuando Calidad la aprueba." />
       <DestinationPicker selected={destino} producto={data.product?.id ?? null} />
       <Banner code={params.ok} error={params.error} />
       {parcial && parcialQr ? <PartialLabelCard label={{ ...parcial, qr: parcialQr }} /> : null}
       {destino === "descarte" ? (
-        <ExitScanner destination="descarte" />
+        opera ? <ExitScanner destination="descarte" /> : <p className="panel text-sm text-stone-700">Puedes ver el descarte. Marcar la salida corresponde al pesador.</p>
       ) : destino ? (
         <>
           <DispatchPicker products={data.products} selected={data.product?.id ?? ""} destino={destino} />
-          <ExitScanner destination={destino} />
+          {opera ? <ExitScanner destination={destino} /> : <p className="text-sm text-stone-700">Puedes consultar las salidas. Marcarlas corresponde al pesador, y Calidad las aprueba en la bandeja.</p>}
           <section className="grid gap-3">
             <h2 className="font-semibold">{data.product ? `${data.product.code} · ${data.product.name}` : "Materias primas en orden FEFO"}</h2>
             {active.length === 0 ? (
@@ -65,7 +69,16 @@ export default async function SalidasPage({ searchParams }: { searchParams: Prom
                     Vence {formatDate(row.expiresAt)}
                     <span className="mt-1 block text-xs text-stone-600">{expiryPhrase(row.expiresAt)}</span>
                   </p>
-                  <FefoExit destino={destino} productId={row.productId} stockId={row.stockId} lotId={row.lotId} max={row.units} />
+                  {opera ? (
+                    row.units > 0 ? (
+                      <>
+                        {row.reserved ? <p className="text-sm text-stone-600">Parte de esta paleta ya espera en la bandeja.</p> : null}
+                        <FefoExit destino={destino} productId={row.productId} stockId={row.stockId} lotId={row.lotId} max={row.units} />
+                      </>
+                    ) : (
+                      <p className="text-sm text-stone-600">Esta paleta espera en la bandeja de salida.</p>
+                    )
+                  ) : null}
                 </article>
               ))
             )}

@@ -64,7 +64,7 @@ function cambiar<T>(fn: (data: Archivo) => T): Promise<T> {
 }
 
 function rangoDe(valor: unknown): Rango {
-  if (valor === "administrador" || valor === "recepcionista" || valor === "pesador" || valor === "consulta") return valor;
+  if (valor === "administrador" || valor === "recepcionista" || valor === "pesador" || valor === "consulta" || valor === "calidad") return valor;
   return "consulta";
 }
 
@@ -122,7 +122,7 @@ export function validarCuenta(input: { nombre: string; usuario: string; clave: s
     return { ok: false as const, error: "El usuario lleva de 3 a 20 letras o números, sin espacios." };
   }
   if (clave.length < 4) return { ok: false as const, error: "La clave tiene que tener al menos 4 caracteres." };
-  if (input.rango !== "administrador" && input.rango !== "consulta" && input.rango !== "recepcionista" && input.rango !== "pesador") {
+  if (input.rango !== "administrador" && input.rango !== "consulta" && input.rango !== "recepcionista" && input.rango !== "pesador" && input.rango !== "calidad") {
     return { ok: false as const, error: "Elige el rango del usuario." };
   }
   const rango: Rango = input.rango;
@@ -135,7 +135,13 @@ export async function crearUsuario(input: { nombre: string; usuario: string; cla
     const sql = db();
     const ya = await sql`select 1 from almacen.usuarios where usuario = ${input.usuario}`;
     if (ya.length) return { ok: false as const, error: "Ese usuario ya existe." };
-    await sql`insert into almacen.usuarios (nombre, usuario, clave, rango, activo) values (${input.nombre}, ${input.usuario}, ${hashClave(input.clave)}, ${input.rango}, true)`;
+    try {
+      await sql`insert into almacen.usuarios (nombre, usuario, clave, rango, activo) values (${input.nombre}, ${input.usuario}, ${hashClave(input.clave)}, ${input.rango}, true)`;
+    } catch (error) {
+      const code = error && typeof error === "object" && "code" in error ? String(error.code) : "";
+      if (code === "23514") return { ok: false as const, error: "La base de usuarios todavía no acepta ese rango." };
+      throw error;
+    }
     return { ok: true as const };
   }
   return cambiar((data) => {

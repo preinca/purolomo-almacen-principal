@@ -86,6 +86,22 @@ export type PartialLabel = {
   createdAt: string;
 };
 
+export type ExitRequest = {
+  id: string;
+  stockId: string;
+  lotId: string;
+  locationId: string;
+  pallet: number | null;
+  units: number;
+  weight: number;
+  destination: ExitDestination;
+  requestedBy: string;
+  requestedAt: string;
+  status: "pendiente" | "aprobada" | "rechazada";
+  decidedBy: string | null;
+  decidedAt: string | null;
+};
+
 export type Database = {
   products: Product[];
   lots: Lot[];
@@ -94,6 +110,7 @@ export type Database = {
   blocks: Block[];
   labels: LabelRecord[];
   partialLabels: PartialLabel[];
+  exitRequests: ExitRequest[];
   seq: number;
 };
 

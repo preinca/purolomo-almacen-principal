@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { esDestino } from "@/lib/destinos";
-import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, dispatchByQr, dispatchStock as dispatchStockInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, relocate as relocateInStore, setProductAllergen as setProductAllergenInStore, setProductPackaging as setProductPackagingInStore, unblockSlots as unblockSlotsInStore } from "@/lib/store";
+import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, decideExit, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, relocate as relocateInStore, requestExit, requestExitByQr, setProductAllergen as setProductAllergenInStore, setProductPackaging as setProductPackagingInStore, unblockSlots as unblockSlotsInStore } from "@/lib/store";
 import type { ExitDestination, Level, LocationMode } from "@/lib/types";
 import { exigirRango } from "@/lib/usuarios";
 
@@ -184,7 +184,7 @@ function okDeSalida(destino: ExitDestination | null, freed: boolean, partialLabe
 }
 
 export async function dispatchStock(formData: FormData) {
-  await exigirRango(["administrador", "pesador"]);
+  const sesion = await exigirRango(["administrador", "pesador"]);
   const productId = str(formData, "productId");
   const destino = destinoDe(formData);
   const back = salidaBack(destino ?? "", productId);
@@ -193,10 +193,9 @@ export async function dispatchStock(formData: FormData) {
   if (units == null) redirect(`${back}&error=${encodeURIComponent(destino === "descarte" ? "Indica cuántos sacos se descartan." : "Indica cuántos paquetes salen.")}`);
   let target = "";
   try {
-    const result = await dispatchStockInStore({ stockId: str(formData, "stockId"), units, qr: str(formData, "qr"), destination: destino });
+    await requestExit({ stockId: str(formData, "stockId"), units, qr: str(formData, "qr"), destination: destino, requestedBy: sesion.nombre });
     refresh();
-    const etiqueta = result.partialLabelId ? `&etiqueta=${encodeURIComponent(result.partialLabelId)}` : "";
-    target = `${back}&ok=${okDeSalida(destino, result.freed, result.partialLabelId)}${etiqueta}`;
+    target = `${back}&ok=bandeja`;
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
     target = `${back}&error=${encodeURIComponent(error.message)}`;
@@ -205,7 +204,7 @@ export async function dispatchStock(formData: FormData) {
 }
 
 export async function dispatchScanned(formData: FormData) {
-  await exigirRango(["administrador", "pesador"]);
+  const sesion = await exigirRango(["administrador", "pesador"]);
   const destino = destinoDe(formData);
   const back = salidaBack(destino ?? "", "");
   const qr = str(formData, "qr");
@@ -216,17 +215,38 @@ export async function dispatchScanned(formData: FormData) {
   if (unitsText && units == null) redirect(`${back}&error=${encodeURIComponent("Indica cuántas unidades salen.")}`);
   let target = "";
   try {
-    const result = await dispatchByQr({ qr, units, destination: destino });
+    await requestExitByQr({ qr, units, destination: destino, requestedBy: sesion.nombre });
     refresh();
     const params = new URLSearchParams();
     params.set("destino", destino);
-    if (destino !== "descarte" && result.productId) params.set("producto", result.productId);
-    if (result.partialLabelId) params.set("etiqueta", result.partialLabelId);
-    params.set("ok", okDeSalida(destino, result.freed, result.partialLabelId));
+    params.set("ok", "bandeja");
     target = `/salidas?${params}`;
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
     target = `${back}&error=${encodeURIComponent(error.message)}`;
+  }
+  redirect(target);
+}
+
+export async function resolverSalida(formData: FormData) {
+  const sesion = await exigirRango(["calidad"]);
+  const id = str(formData, "id");
+  const decision = str(formData, "decision") === "rechazada" ? "rechazada" : "aprobada";
+  let target = "/bandeja";
+  try {
+    const result = await decideExit({ id, decision, decidedBy: sesion.nombre });
+    refresh();
+    if (result.decision === "rechazada") {
+      target = "/bandeja?ok=rechazada";
+    } else {
+      const params = new URLSearchParams();
+      params.set("ok", okDeSalida(result.destination, result.freed, result.partialLabelId));
+      if (result.partialLabelId) params.set("etiqueta", result.partialLabelId);
+      target = `/bandeja?${params}`;
+    }
+  } catch (error) {
+    if (!(error instanceof StoreError)) throw error;
+    target = `/bandeja?error=${encodeURIComponent(error.message)}`;
   }
   redirect(target);
 }

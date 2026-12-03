@@ -1,10 +1,13 @@
 import Link from "next/link";
 import { PageHeader } from "@/components/page-header";
 import { ReceiveForm } from "@/components/receive-form";
+import { puedeRecepcion } from "@/lib/acceso";
 import { formatInt } from "@/lib/format";
 import { getReceptionContext } from "@/lib/store";
+import { exigirSesion } from "@/lib/usuarios";
 
 export default async function RecepcionPage() {
+  const sesion = await exigirSesion();
   const data = await getReceptionContext();
   return (
     <div className="mx-auto grid w-full max-w-3xl gap-6">
@@ -19,8 +22,10 @@ export default async function RecepcionPage() {
         <p className="panel text-sm">
           Primero agrega un producto en el <Link className="font-semibold text-copper hover:underline" href="/productos">catálogo</Link>.
         </p>
-      ) : (
+      ) : puedeRecepcion(sesion.rango) ? (
         <ReceiveForm products={data.products} today={data.today} freeSlots={data.capacity.free} unavailable={data.unavailable} occupied={data.occupied} />
+      ) : (
+        <p className="panel text-sm text-stone-700">Puedes consultar la recepción. Registrar entradas corresponde a Recepción.</p>
       )}
     </div>
   );

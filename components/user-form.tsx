@@ -26,6 +26,7 @@ export function UserForm() {
           <option value="consulta">Consulta</option>
           <option value="recepcionista">Recepcionista</option>
           <option value="pesador">Pesador</option>
+          <option value="calidad">Calidad</option>
           <option value="administrador">Administrador</option>
         </select>
       </label>
