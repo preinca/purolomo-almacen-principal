@@ -6,6 +6,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import { receiveLot, type ActionState } from "@/app/actions";
 import { AllergenMark } from "@/components/allergen-mark";
 import { LocationPicker } from "@/components/location-picker";
+import { ProveedorCampo } from "@/components/proveedor-campo";
 import { formatInt, formatQty, placementNotice } from "@/lib/format";
 import { planReception, sameWeight, weightGapMessage } from "@/lib/pallets";
 import type { Product } from "@/lib/types";
@@ -17,7 +18,7 @@ type ExceptionDraft = { key: number; count: string; units: string; kg: string };
 type ReceptionDraft = {
   v: 1;
   productId: string;
-  documentRef: string;
+  supplierId: string;
   totalKg: string;
   palletCount: string;
   unitsPerPallet: string;
@@ -42,7 +43,7 @@ function freshDraft(products: Product[], today: string): ReceptionDraft {
   return {
     v: 1,
     productId: firstProduct(products),
-    documentRef: "",
+    supplierId: "",
     totalKg: "",
     palletCount: "30",
     unitsPerPallet: "20",
@@ -80,7 +81,7 @@ function draftFrom(raw: unknown, products: Product[], today: string): ReceptionD
   return {
     v: 1,
     productId,
-    documentRef: clip(data.documentRef, 80),
+    supplierId: clip(data.supplierId, 40),
     totalKg: clip(data.totalKg, 16),
     palletCount: clip(data.palletCount, 8),
     unitsPerPallet: clip(data.unitsPerPallet, 12),
@@ -122,12 +123,14 @@ function toNumber(raw: string) {
 
 export function ReceiveForm({
   products,
+  suppliers,
   today,
   freeSlots,
   unavailable,
   occupied,
 }: {
   products: Product[];
+  suppliers: { id: string; name: string }[];
   today: string;
   freeSlots: number;
   unavailable: string[];
@@ -164,7 +167,7 @@ export function ReceiveForm({
     return () => document.removeEventListener("keydown", onKey);
   }, [confirmCancel]);
   const productId = draft?.productId ?? firstProduct(products);
-  const documentRef = draft?.documentRef ?? "";
+  const supplierId = suppliers.some((item) => item.id === draft?.supplierId) ? (draft?.supplierId ?? "") : "";
   const totalKg = draft?.totalKg ?? "";
   const palletCount = draft?.palletCount ?? "";
   const unitsPerPallet = draft?.unitsPerPallet ?? "";
@@ -309,10 +312,7 @@ export function ReceiveForm({
             <AllergenMark /> Esta materia prima es alérgeno. La recepción quedará identificada.
           </p>
         ) : null}
-        <label className="block text-sm font-medium">
-          Documento de recepción
-          <input className="field" name="documentRef" maxLength={80} placeholder="Factura, guía u orden" value={documentRef} onChange={(event) => update({ documentRef: event.target.value })} />
-        </label>
+        <ProveedorCampo suppliers={suppliers} value={supplierId} onChange={(id) => update({ supplierId: id })} />
         <label className="block text-sm font-medium md:col-span-2">
           {meters ? "Metros totales" : "Kilos totales"}
           <input className="field" name="totalKg" type="number" min="0.001" step="0.001" required value={totalKg} onChange={(event) => update({ totalKg: event.target.value })} />

@@ -58,7 +58,7 @@ export function SlotHistory({ stays, notices }: { stays: SlotStay[]; notices: Sl
               </p>
               <p className="tabular-nums">
                 {formatInt(stay.units)} {stay.unit} · {formatQty(stay.weight, stay.measure)}
-                {stay.documentRef ? ` · Documento ${stay.documentRef}` : ""}
+                {stay.documentRef ? ` · Proveedor ${stay.documentRef}` : ""}
               </p>
               {stay.knownArrival ? (
                 <p>

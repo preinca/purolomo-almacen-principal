@@ -51,10 +51,11 @@ export function ProductForm() {
           <input className="h-4 w-4 accent-[#e30613]" name="packaging" type="checkbox" />
           Es material de empaque
         </label>
+        <p className="text-sm text-stone-600 md:col-span-4">Alérgeno y material de empaque se indican solo al crear el producto.</p>
       </div>
       <div className="md:col-span-4">
         <button className="btn" type="submit" disabled={pending}>
-          {pending ? "Guardando…" : "Agregar producto"}
+          {pending ? "Guardando…" : "Agregar al catálogo"}
         </button>
       </div>
     </form>

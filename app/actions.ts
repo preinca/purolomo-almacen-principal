@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { esDestino } from "@/lib/destinos";
-import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, decideExit, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, relocate as relocateInStore, requestExit, requestExitByQr, setProductAllergen as setProductAllergenInStore, setProductPackaging as setProductPackagingInStore, unblockSlots as unblockSlotsInStore } from "@/lib/store";
+import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
 import type { ExitDestination, Level, LocationMode } from "@/lib/types";
 import { exigirRango } from "@/lib/usuarios";
 
@@ -78,6 +78,7 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
     locations = fieldList(formData, "locationId").map((value) => value.toUpperCase()).filter((value) => value.length > 0);
     if (locations.length === 0) return { error: "Elige un casillero para cada paleta." };
   }
+  if (!str(formData, "supplierId")) return { error: "Elige el proveedor." };
   let lotId = "";
   try {
     const created = await receive({
@@ -89,7 +90,8 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
       exceptions,
       receivedAt: str(formData, "receivedAt"),
       expiresAt: str(formData, "expiresAt"),
-      documentRef: str(formData, "documentRef"),
+      documentRef: "",
+      supplierId: str(formData, "supplierId"),
       mode: mode as LocationMode,
       rack,
       level,
@@ -123,36 +125,59 @@ export async function createProduct(_state: ActionState, formData: FormData): Pr
   }
 }
 
-export async function setProductAllergen(formData: FormData) {
+export async function eliminarProducto(formData: FormData) {
   await exigirRango(["administrador"]);
   let message = "";
   try {
-    await setProductAllergenInStore({
-      productId: str(formData, "productId"),
-      allergen: str(formData, "allergen") === "1",
-    });
+    await deleteProductInStore(str(formData, "productId"));
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
     message = error.message;
   }
-  refresh();
-  redirect(message ? `/productos?error=${encodeURIComponent(message)}` : "/productos?ok=alergeno");
+  revalidatePath("/productos");
+  redirect(message ? `/productos?error=${encodeURIComponent(message)}` : "/productos?ok=eliminado");
 }
 
-export async function setProductPackaging(formData: FormData) {
+export async function crearProveedor(formData: FormData) {
   await exigirRango(["administrador"]);
   let message = "";
   try {
-    await setProductPackagingInStore({
-      productId: str(formData, "productId"),
-      packaging: str(formData, "packaging") === "1",
-    });
+    await createSupplierInStore({ name: str(formData, "name") });
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
     message = error.message;
   }
-  refresh();
-  redirect(message ? `/productos?error=${encodeURIComponent(message)}` : "/productos?ok=empaque");
+  revalidatePath("/productos");
+  revalidatePath("/recepcion");
+  redirect(message ? `/productos?error=${encodeURIComponent(message)}` : "/productos?ok=proveedor");
+}
+
+export async function guardarProveedor(formData: FormData) {
+  await exigirRango(["administrador"]);
+  let message = "";
+  try {
+    await updateSupplierInStore({ id: str(formData, "supplierId"), name: str(formData, "name") });
+  } catch (error) {
+    if (!(error instanceof StoreError)) throw error;
+    message = error.message;
+  }
+  revalidatePath("/productos");
+  revalidatePath("/recepcion");
+  redirect(message ? `/productos?error=${encodeURIComponent(message)}` : "/productos?ok=proveedor");
+}
+
+export async function eliminarProveedor(formData: FormData) {
+  await exigirRango(["administrador"]);
+  let message = "";
+  try {
+    await deleteSupplierInStore(str(formData, "supplierId"));
+  } catch (error) {
+    if (!(error instanceof StoreError)) throw error;
+    message = error.message;
+  }
+  revalidatePath("/productos");
+  revalidatePath("/recepcion");
+  redirect(message ? `/productos?error=${encodeURIComponent(message)}` : "/productos?ok=proveedor-eliminado");
 }
 
 export async function previewQrDispatch(qr: string) {

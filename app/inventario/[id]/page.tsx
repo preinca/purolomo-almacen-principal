@@ -121,7 +121,7 @@ export default async function LotPage({
           allergen={detail.lot.allergen === true || detail.product.allergen === true}
           lotId={detail.lot.id}
           receivedAt={detail.lot.receivedAt}
-          documentRef={detail.lot.documentRef}
+          documentRef={detail.lot.proveedor || detail.lot.documentRef}
           rows={detail.stocks.map((stock) => ({ pallet: stock.pallet, locationId: stock.locationId, shared: stock.shared === true }))}
         />
       ) : null}
@@ -143,7 +143,7 @@ export default async function LotPage({
               palletCount: detail.lot.palletCount ?? null,
               receivedAt: detail.lot.receivedAt,
               expiresAt: detail.lot.expiresAt,
-              documentRef: detail.lot.documentRef,
+              documentRef: detail.lot.proveedor || detail.lot.documentRef,
               allergen: detail.lot.allergen === true || detail.product.allergen === true,
               measure,
               shared: "shared" in label ? label.shared === true : false,

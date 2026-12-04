@@ -20,7 +20,7 @@ export default async function RecepcionesPage() {
                 <th>Materia prima</th>
                 <th>Ubicación</th>
                 <th>Cantidad</th>
-                <th>Documento</th>
+                <th>Proveedor</th>
               </tr>
             </thead>
             <tbody>

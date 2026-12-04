@@ -72,7 +72,7 @@ export function LabelCard({ label }: { label: EtiquetaVista }) {
           <Dato etiqueta="Unidades" valor={`${formatInt(label.units)} ${label.unit}`} />
           <Dato etiqueta={meters ? `Mts por ${label.unit}` : "Kg por unidad"} valor={formatQty(label.weightPerUnit, meters ? "m" : "kg")} />
           <Dato etiqueta={meters ? "Metros" : "Peso"} valor={formatQty(label.weight, meters ? "m" : "kg")} />
-          <Dato etiqueta="Documento" valor={label.documentRef || "—"} />
+          <Dato etiqueta="Proveedor" valor={label.documentRef || "—"} />
         </dl>
       </div>
       <div className="no-print mt-3 flex flex-wrap gap-2">

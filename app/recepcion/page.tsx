@@ -23,7 +23,7 @@ export default async function RecepcionPage() {
           Primero agrega un producto en el <Link className="font-semibold text-copper hover:underline" href="/productos">catálogo</Link>.
         </p>
       ) : puedeRecepcion(sesion.rango) ? (
-        <ReceiveForm products={data.products} today={data.today} freeSlots={data.capacity.free} unavailable={data.unavailable} occupied={data.occupied} />
+        <ReceiveForm products={data.products} suppliers={data.suppliers} today={data.today} freeSlots={data.capacity.free} unavailable={data.unavailable} occupied={data.occupied} />
       ) : (
         <p className="panel text-sm text-stone-700">Puedes consultar la recepción. Registrar entradas corresponde a Recepción.</p>
       )}

@@ -321,7 +321,7 @@ async function main() {
   assert.equal(plain.allergen, false);
   await assert.rejects(
     () => store.setProductAllergen({ productId: soya.id, allergen: false }),
-    (error: unknown) => error instanceof store.StoreError && /soja/i.test(error.message),
+    (error: unknown) => error instanceof store.StoreError && /crear/i.test(error.message),
   );
   const followed = await store.previewQrDispatch(`${placed.lotId}|08A07|01`);
   assert.equal(followed.locationId, "08A09");
@@ -421,6 +421,28 @@ async function main() {
   assert.ok(approved.partialLabelId);
   assert.equal((await store.getLotDetail(target.lotId))?.stocks.find((stock) => stock.stockId === target.stockId)?.units, before - 2);
   assert.equal((await store.getExitTray()).pending.length, 0);
+
+  const temporal = await store.createProduct({ code: "MP-TMP", name: "Temporal", unit: "caja" });
+  await store.deleteProduct(temporal.id);
+  await assert.rejects(
+    () => store.deleteProduct(temporal.id),
+    (error: unknown) => error instanceof store.StoreError && /encontr/i.test(error.message),
+  );
+  await assert.rejects(
+    () => store.deleteProduct(product.id),
+    (error: unknown) => error instanceof store.StoreError && /recepciones/i.test(error.message),
+  );
+  const proveedor = await store.createSupplier({ name: "Molinos del Centro" });
+  const editado = await store.updateSupplier({ id: proveedor.id, name: "Molinos del Centro C.A." });
+  assert.equal(editado.name, "Molinos del Centro C.A.");
+  const recibido = await store.receive({ ...reception(1, 1), supplierId: proveedor.id, documentRef: "" });
+  assert.equal((await store.getLotDetail(recibido.lotId))?.lot.proveedor, "Molinos del Centro C.A.");
+  assert.equal((await store.getLotDetail(recibido.lotId))?.lot.documentRef, "Molinos del Centro C.A.");
+  const planilla = await store.datosParaPlanilla(recibido.lotId);
+  assert.equal(planilla?.proveedor, "Molinos del Centro C.A.");
+  await store.deleteSupplier(proveedor.id);
+  assert.equal((await store.listSuppliers()).some((item) => item.id === proveedor.id), false);
+  assert.equal((await store.getLotDetail(recibido.lotId))?.lot.proveedor, "Molinos del Centro C.A.");
 
   delete process.env.ALMACEN_EMPTY;
   process.env.ALMACEN_DATA_PATH = path.join(dir, "semilla.json");

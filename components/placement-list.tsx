@@ -49,7 +49,7 @@ export function PlacementList({
         Lote <span className="font-mono font-semibold">{lotId}</span>
         {" · "}
         Recibida el {formatDate(receivedAt)}
-        {documentRef ? ` · ${documentRef}` : ""}
+        {documentRef ? ` · Proveedor ${documentRef}` : ""}
       </p>
       <div className="mt-4 overflow-x-auto">
         <table className="sheet min-w-[36rem]">

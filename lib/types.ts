@@ -23,6 +23,7 @@ export type Lot = {
   receivedAt: string;
   expiresAt: string;
   documentRef: string;
+  proveedor?: string;
   createdAt: string;
   allergen?: boolean;
   measure?: Measure;
@@ -102,6 +103,11 @@ export type ExitRequest = {
   decidedAt: string | null;
 };
 
+export type Supplier = {
+  id: string;
+  name: string;
+};
+
 export type Database = {
   products: Product[];
   lots: Lot[];
@@ -111,6 +117,8 @@ export type Database = {
   labels: LabelRecord[];
   partialLabels: PartialLabel[];
   exitRequests: ExitRequest[];
+  suppliers: Supplier[];
+  retirados: string[];
   seq: number;
 };
 

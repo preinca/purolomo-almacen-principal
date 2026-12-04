@@ -8,8 +8,9 @@ const messages: Record<string, string> = {
   reubicacion: "El lote quedó en un rack. Reimprime la etiqueta para que el QR lleve la ubicación nueva.",
   cambio: "La paleta cambió de casillero. Imprime de nuevo su etiqueta: el QR anterior ya no sirve para la salida.",
   producto: "Producto agregado al catálogo.",
-  alergeno: "La materia prima quedó identificada.",
-  empaque: "El producto quedó clasificado.",
+  eliminado: "Se eliminó del catálogo.",
+  proveedor: "El proveedor quedó guardado.",
+  "proveedor-eliminado": "El proveedor se eliminó. Las recepciones anteriores conservan su nombre.",
   bandeja: "La salida quedó en la bandeja. La paleta sigue en su casillero hasta que Calidad la apruebe.",
   rechazada: "La salida se rechazó y quedó registrada como descarte.",
 };

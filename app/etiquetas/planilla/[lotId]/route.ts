@@ -42,6 +42,7 @@ export async function GET(request: Request, context: { params: Promise<{ lotId: 
       receivedAt: datos.receivedAt,
       expiresAt: datos.expiresAt,
       documentRef: datos.documentRef,
+      proveedor: datos.proveedor,
       measure: datos.measure,
     }));
   const archivo = await planillaDeRecepcion(paletas);

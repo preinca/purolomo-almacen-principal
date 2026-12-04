@@ -58,7 +58,7 @@ export function menuDe(rango: Rango): { title: string; links: Enlace[] }[] {
         { href: "/inventario", label: "Inventario", roles: TODOS },
         { href: "/mapa", label: "Mapa", roles: TODOS },
         { href: "/vencimientos", label: "Vencimientos", roles: TODOS },
-        { href: "/productos", label: "Productos", roles: TODOS },
+        { href: "/productos", label: "Catálogo", roles: TODOS },
       ],
     },
     {

@@ -61,6 +61,7 @@ export type ReceiveInput = {
   receivedAt: string;
   expiresAt: string;
   documentRef: string;
+  supplierId?: string;
   mode: LocationMode;
   rack: number | null;
   level: Level | null;
@@ -86,7 +87,15 @@ function dataFile() {
 }
 
 function emptyDb(): Database {
-  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], partialLabels: [], exitRequests: [], seq: 1 };
+  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], partialLabels: [], exitRequests: [], suppliers: [], retirados: [], seq: 1 };
+}
+
+function nombreProveedor(lot: { proveedor?: string; documentRef?: string } | undefined) {
+  return lot?.proveedor?.trim() || lot?.documentRef || "";
+}
+
+function foldName(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es");
 }
 
 function save(db: Database) {
@@ -137,6 +146,15 @@ function normalize(db: Database): Database {
   if (!Array.isArray(db.labels)) db.labels = [];
   if (!Array.isArray(db.partialLabels)) db.partialLabels = [];
   if (!Array.isArray(db.exitRequests)) db.exitRequests = [];
+  if (!Array.isArray(db.suppliers)) db.suppliers = [];
+  if (!Array.isArray(db.retirados)) db.retirados = [];
+  db.suppliers = db.suppliers.flatMap((supplier) => {
+    if (!supplier || typeof supplier.id !== "string" || typeof supplier.name !== "string") return [];
+    const name = supplier.name.trim().replace(/\s+/g, " ");
+    if (!supplier.id || name.length < 2) return [];
+    return [{ id: supplier.id, name: name.slice(0, 120) }];
+  });
+  db.retirados = db.retirados.filter((code): code is string => typeof code === "string" && code.length > 0);
   if (!Number.isInteger(db.seq)) db.seq = 1;
   for (const product of db.products) {
     product.allergen = productoEsAlergeno(product);
@@ -148,7 +166,7 @@ function normalize(db: Database): Database {
     cinta.packaging = true;
     cinta.measure = "m";
     if (!cinta.unit) cinta.unit = "rollo";
-  } else {
+  } else if (!db.retirados.includes("MECM00189")) {
     db.products.push({
       id: "PRD-MECM00189",
       code: "MECM00189",
@@ -496,6 +514,7 @@ export async function getReceptionContext() {
     today: todayISO(),
     unavailable: [...occupied, ...blocked],
     occupied: [...occupied].sort(),
+    suppliers: [...db.suppliers].sort((a, b) => a.name.localeCompare(b.name, "es")),
   };
 }
 
@@ -565,7 +584,8 @@ export async function datosParaPlanilla(lotId: string) {
     allergen: loteEsAlergeno(lot, product),
     receivedAt: lot.receivedAt,
     expiresAt: lot.expiresAt,
-    documentRef: lot.documentRef,
+    documentRef: nombreProveedor(lot),
+    proveedor: nombreProveedor(lot),
     measure: medidaDe(product),
     stocks: db.stocks
       .filter((stock) => stock.lotId === lot.id && stock.units > 0)
@@ -641,7 +661,8 @@ export async function filasDePlanilla(pedidos: { lotId: string; locationId: stri
       weightPerUnit: fila.weightPerUnit,
       receivedAt: lot.receivedAt,
       expiresAt: lot.expiresAt,
-      documentRef: lot.documentRef,
+      documentRef: nombreProveedor(lot),
+      proveedor: nombreProveedor(lot),
       measure: medidaDe(product),
     });
   }
@@ -740,7 +761,7 @@ export async function getLabels() {
         palletCount: label.palletCount ?? lot.palletCount ?? null,
         receivedAt: lot.receivedAt,
         expiresAt: lot.expiresAt,
-        documentRef: lot.documentRef,
+        documentRef: nombreProveedor(lot),
         allergen: loteEsAlergeno(lot, product),
         shared: label.shared === true,
         measure: medidaDe(product),
@@ -761,7 +782,7 @@ function partialLabelView(db: Database, label: PartialLabel) {
     measure: medidaDe({ code: product?.code, measure: lot?.measure }),
     receivedAt: lot?.receivedAt ?? "",
     expiresAt: lot?.expiresAt ?? "",
-    documentRef: lot?.documentRef ?? "",
+    documentRef: nombreProveedor(lot),
     allergen: loteEsAlergeno(lot, product),
   };
 }
@@ -802,7 +823,7 @@ export async function getHistory(type: "entrada" | "salida") {
         weight: movement.weight,
         note: movement.note,
         destination: movement.destination ?? null,
-        documentRef: lot?.documentRef ?? "",
+        documentRef: nombreProveedor(lot),
       };
     })
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
@@ -890,7 +911,7 @@ export async function getSlotHistory(rawId: string) {
         productName: product?.name ?? "Materia prima",
         unit: product?.unit ?? "unidad",
         measure: medidaDe({ code: product?.code, measure: lot?.measure }),
-        documentRef: lot?.documentRef ?? "",
+        documentRef: nombreProveedor(lot),
         palletLabel: movement.type === "entrada" ? palletLabel(movement.note) : palletByLot.get(`${movement.lotId}|${movement.units}|${movement.weight}`) || null,
         arrivedAt: movement.createdAt,
         knownArrival: true,
@@ -916,7 +937,7 @@ export async function getSlotHistory(rawId: string) {
         productName: product?.name ?? "Materia prima",
         unit: product?.unit ?? "unidad",
         measure: medidaDe({ code: product?.code, measure: lot?.measure }),
-        documentRef: lot?.documentRef ?? "",
+        documentRef: nombreProveedor(lot),
         palletLabel: palletByLot.get(`${movement.lotId}|${movement.units}|${movement.weight}`) || null,
         arrivedAt: movement.createdAt,
         knownArrival: false,
@@ -1090,30 +1111,72 @@ export function createProduct(input: { code: string; name: string; unit: string;
       packaging: input.packaging === true,
     };
     db.products.push(product);
+    db.retirados = db.retirados.filter((item) => item !== code);
     return product;
   });
 }
 
-export function setProductAllergen(input: { productId: string; allergen: boolean }) {
+export function deleteProduct(productId: string) {
   return update((db) => {
-    const product = db.products.find((item) => item.id === input.productId);
+    const product = db.products.find((item) => item.id === productId);
     if (!product) fail("No se encontró el producto.");
-    if (!input.allergen && nombreEsAisladoDeSoya(product.name)) fail("El aislado de soja se identifica siempre como alérgeno.");
-    product.allergen = input.allergen || nombreEsAisladoDeSoya(product.name);
-    for (const lot of db.lots) {
-      if (lot.productId === product.id) lot.allergen = product.allergen === true;
-    }
+    if (db.lots.some((lot) => lot.productId === product.id)) fail("Esa materia prima tiene recepciones. No se puede eliminar.");
+    db.products = db.products.filter((item) => item.id !== product.id);
+    if (!db.retirados.includes(product.code)) db.retirados.push(product.code);
     return product;
   });
 }
 
-export function setProductPackaging(input: { productId: string; packaging: boolean }) {
+function supplierName(name: string) {
+  const clean = name.trim().replace(/\s+/g, " ");
+  if (clean.length < 2 || clean.length > 120) fail("Indica el nombre del proveedor.");
+  return clean;
+}
+
+export async function listSuppliers() {
+  const db = await readDb();
+  return [...db.suppliers].sort((a, b) => a.name.localeCompare(b.name, "es"));
+}
+
+export function createSupplier(input: { name: string }) {
   return update((db) => {
-    const product = db.products.find((item) => item.id === input.productId);
-    if (!product) fail("No se encontró el producto.");
-    if (!input.packaging && product.code === "MECM00189") fail("La cinta de embalar queda como material de empaque.");
-    product.packaging = input.packaging === true || product.code === "MECM00189";
-    return product;
+    const name = supplierName(input.name);
+    if (db.suppliers.some((supplier) => foldName(supplier.name) === foldName(name))) fail("Ya existe un proveedor con ese nombre.");
+    const supplier = { id: nextId(db, "PRV"), name };
+    db.suppliers.push(supplier);
+    return supplier;
+  });
+}
+
+export function updateSupplier(input: { id: string; name: string }) {
+  return update((db) => {
+    const supplier = db.suppliers.find((item) => item.id === input.id);
+    if (!supplier) fail("No se encontró el proveedor.");
+    const name = supplierName(input.name);
+    if (db.suppliers.some((item) => item.id !== supplier.id && foldName(item.name) === foldName(name))) fail("Ya existe un proveedor con ese nombre.");
+    supplier.name = name;
+    return supplier;
+  });
+}
+
+export function deleteSupplier(supplierId: string) {
+  return update((db) => {
+    const supplier = db.suppliers.find((item) => item.id === supplierId);
+    if (!supplier) fail("No se encontró el proveedor.");
+    db.suppliers = db.suppliers.filter((item) => item.id !== supplier.id);
+    return supplier;
+  });
+}
+
+export function setProductAllergen(_input?: { productId: string; allergen: boolean }) {
+  return update(() => {
+    fail("El alérgeno solo se indica al crear el producto.");
+  });
+}
+
+export function setProductPackaging(_input?: { productId: string; packaging: boolean }) {
+  return update(() => {
+    fail("El material de empaque solo se indica al crear el producto.");
   });
 }
 
@@ -1186,7 +1249,14 @@ export function receive(input: ReceiveInput) {
     if (input.receivedAt > today) fail("La fecha de recepción no puede ser futura.");
     if (input.expiresAt < input.receivedAt) fail("El vencimiento es anterior a la recepción.");
     const documentRef = input.documentRef.trim();
-    if (documentRef.length > 80) fail("El documento es demasiado largo.");
+    let proveedor = "";
+    if (input.supplierId) {
+      const supplier = db.suppliers.find((item) => item.id === input.supplierId);
+      if (!supplier) fail("Elige un proveedor del catálogo.");
+      proveedor = supplier.name;
+    } else if (documentRef) proveedor = documentRef;
+    const referencia = proveedor || documentRef;
+    if (referencia.length > 120) fail("El nombre del proveedor es demasiado largo.");
     if (input.mode !== "auto" && input.mode !== "manual" && input.mode !== "pasillo" && input.mode !== "slots") fail("No se indicó cómo ubicar el lote.");
 
     const hostsBefore = new Set(
@@ -1220,7 +1290,8 @@ export function receive(input: ReceiveInput) {
       palletCount,
       receivedAt: input.receivedAt,
       expiresAt: input.expiresAt,
-      documentRef,
+      documentRef: referencia,
+      proveedor: proveedor || undefined,
       createdAt: now,
       allergen,
       measure,
