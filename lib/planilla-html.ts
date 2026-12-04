@@ -124,8 +124,9 @@ function alinear(estilo: Estilo) {
   return `display:flex;align-items:${vertical};justify-content:${horizontal};text-align:${estilo.h === "center" ? "center" : estilo.h === "right" ? "right" : "left"};`;
 }
 
-function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<string, Uint8Array>, estilos: ReturnType<typeof estilosDe>, textos: string[]) {
+function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<string, Uint8Array>, estilos: ReturnType<typeof estilosDe>, textos: string[], escala: number) {
   const grid = medida(hoja);
+  const s = (valor: number) => Math.round(valor * escala * 100) / 100;
   const uniones = new Map<string, { col: number; fila: number; col2: number; fila2: number }>();
   const cubiertas = new Set<string>();
   for (const merge of hoja.matchAll(/<mergeCell ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/g)) {
@@ -151,13 +152,16 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
     const estilo = estilos.xfs[Number(celda[3].match(/\ss="(\d+)"/)?.[1] ?? 0)] ?? vacio;
     const rect = caja(grid, col, fila);
     const borde = estilo.borde;
-    const trazo = (grueso: number, x: number, y: number, w: number, h: number) => {
-      if (grueso > 0 && w > 0 && h > 0) lineas.push(`<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:#000"></div>`);
+    const trazo = (grueso: number, x: number, y: number, w: number, h: number, vertical: boolean) => {
+      if (grueso <= 0 || w <= 0 || h <= 0) return;
+      const ancho = vertical ? Math.max(1, s(w)) : s(w);
+      const alto = vertical ? s(h) : Math.max(1, s(h));
+      lineas.push(`<div style="position:absolute;left:${s(x)}px;top:${s(y)}px;width:${ancho}px;height:${alto}px;background:#000"></div>`);
     };
-    trazo(borde.l, rect.x - borde.l / 2, rect.y, borde.l, rect.h);
-    trazo(borde.r, rect.x + rect.w - borde.r / 2, rect.y, borde.r, rect.h);
-    trazo(borde.t, rect.x, rect.y - borde.t / 2, rect.w, borde.t);
-    trazo(borde.b, rect.x, rect.y + rect.h - borde.b / 2, rect.w, borde.b);
+    trazo(borde.l, rect.x, rect.y, borde.l, rect.h, true);
+    trazo(borde.r, rect.x + rect.w - borde.r, rect.y, borde.r, rect.h, true);
+    trazo(borde.t, rect.x, rect.y, rect.w, borde.t, false);
+    trazo(borde.b, rect.x, rect.y + rect.h - borde.b, rect.w, borde.b, false);
     if (cubiertas.has(`${col},${fila}`)) continue;
     const tipo = celda[3].match(/\bt="([^"]+)"/)?.[1] ?? "";
     const crudo = celda[4] ?? "";
@@ -178,9 +182,9 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
     const anchoPt = (area.w * 72) / 96;
     let puntos = estilo.sz;
     if (estilo.shrink) puntos = Math.min(puntos, altoPt * 0.72, anchoPt / Math.max(texto.length * 0.52, 1));
-    const px = (puntos * 96) / 72;
+    const px = s((puntos * 96) / 72);
     letras.push(
-      `<div style="position:absolute;left:${area.x}px;top:${area.y}px;width:${area.w}px;height:${area.h}px;${alinear(estilo)}font-family:Calibri,sans-serif;font-size:${px}px;font-weight:${estilo.bold ? 700 : 400};color:${estilo.color};line-height:1;white-space:nowrap;overflow:visible">${esc(texto)}</div>`,
+      `<div style="position:absolute;left:${s(area.x)}px;top:${s(area.y)}px;width:${s(area.w)}px;height:${s(area.h)}px;${alinear(estilo)}font-family:Calibri,sans-serif;font-size:${Math.max(px, 1)}px;font-weight:${estilo.bold ? 700 : 400};color:${estilo.color};line-height:1.05;white-space:nowrap">${esc(texto)}</div>`,
     );
   }
   const relaciones = new Map<string, string>();
@@ -202,10 +206,10 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
     };
     const desde = coords("from");
     const hasta = coords("to");
-    const x = (grid.inicioCol[desde.col] ?? grid.ancho) + desde.off / EMU_POR_PIXEL;
-    const y = (grid.inicioFila[desde.fila] ?? grid.alto) + desde.filaOff / EMU_POR_PIXEL;
-    const x2 = (grid.inicioCol[hasta.col] ?? grid.ancho) + hasta.off / EMU_POR_PIXEL;
-    const y2 = (grid.inicioFila[hasta.fila] ?? grid.alto) + hasta.filaOff / EMU_POR_PIXEL;
+    const x = s((grid.inicioCol[desde.col] ?? grid.ancho) + desde.off / EMU_POR_PIXEL);
+    const y = s((grid.inicioFila[desde.fila] ?? grid.alto) + desde.filaOff / EMU_POR_PIXEL);
+    const x2 = s((grid.inicioCol[hasta.col] ?? grid.ancho) + hasta.off / EMU_POR_PIXEL);
+    const y2 = s((grid.inicioFila[hasta.fila] ?? grid.alto) + hasta.filaOff / EMU_POR_PIXEL);
     const w = Math.max(0, x2 - x);
     const h = Math.max(0, y2 - y);
     const imagen = bloque.match(/r:embed="([^"]+)"/)?.[1];
@@ -219,47 +223,52 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
       const linea = [...parrafo[0].matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g)].map((item) => dec(item[1])).join("");
       const sz = Number(parrafo[0].match(/\bsz="(\d+)"/)?.[1] ?? 1100) / 100;
       const color = parrafo[0].match(/<a:srgbClr val="([^"]+)"/)?.[1] ?? "000000";
-      return { linea, px: (sz * 96) / 72, color: `#${color}` };
+      return { linea, px: s((sz * 96) / 72), color: `#${color}` };
     });
     if (!parrafos.some((parrafo) => parrafo.linea)) continue;
-    const borde = bloque.match(/<a:ln\b([^>]*)>/)?.[1].includes("w=") ? 3 : 0;
-    const contenido = parrafos
-      .filter((parrafo) => parrafo.linea)
-      .map((parrafo) => `<div style="font-size:${parrafo.px}px;color:${parrafo.color};font-weight:700;line-height:1.05">${esc(parrafo.linea)}</div>`)
+    const visibles = parrafos.filter((parrafo) => parrafo.linea);
+    const altoLinea = h / Math.max(visibles.length, 1);
+    const borde = bloque.match(/<a:ln\b([^>]*)>/)?.[1].includes("w=") ? 1 : 0;
+    const contenido = visibles
+      .map((parrafo) => {
+        const anchoTexto = Math.max(parrafo.linea.length * 0.55, 1);
+        const px = Math.max(1, Math.min(parrafo.px, altoLinea * 0.9, w / anchoTexto));
+        return `<div style="font-size:${px}px;color:${parrafo.color};font-weight:700;line-height:1.05">${esc(parrafo.linea)}</div>`;
+      })
       .join("");
     dibujos.push(
       `<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-family:Calibri,sans-serif;${borde ? `border:${borde}px solid #071422;box-sizing:border-box;` : ""}">${contenido}</div>`,
     );
   }
-  return { ancho: grid.ancho, alto: grid.alto, cuerpo: `${lineas.join("")}${letras.join("")}${dibujos.join("")}` };
+  return { ancho: s(grid.ancho), alto: s(grid.alto), cuerpo: `${lineas.join("")}${letras.join("")}${dibujos.join("")}` };
 }
 
 export function htmlDePlanilla(archivo: Uint8Array) {
   const paquete = unzipSync(archivo);
   const estilos = estilosDe(strFromU8(paquete["xl/styles.xml"]));
   const textos = textoCompartido(strFromU8(paquete["xl/sharedStrings.xml"] ?? new Uint8Array()));
+  const cartaAncho = 7.8 * 96;
+  const cartaAlto = 10.2 * 96;
   const paginas: string[] = [];
   for (let indice = 1; paquete[`xl/worksheets/paleta${indice}.xml`]; indice += 1) {
     const hoja = strFromU8(paquete[`xl/worksheets/paleta${indice}.xml`]);
     const dibujo = strFromU8(paquete[`xl/drawings/paleta${indice}.xml`] ?? new Uint8Array());
     const rels = strFromU8(paquete[`xl/drawings/_rels/paleta${indice}.xml.rels`] ?? new Uint8Array());
-    const pagina = htmlDeHoja(hoja, dibujo, rels, paquete, estilos, textos);
-    const escalaPlantilla = Number(hoja.match(/<pageSetup[^>]*scale="(\d+)"/)?.[1] ?? 23) / 100;
-    const margen = (lado: string) => Number(hoja.match(new RegExp(`<pageMargins[^>]*\\b${lado}="([^"]+)"`))?.[1] ?? 0.7);
-    const utilX = (8.2677165354 - margen("left") - margen("right")) * 96;
-    const utilY = (11.6929133858 - margen("top") - margen("bottom")) * 96;
-    const escala = Math.min(escalaPlantilla, utilX / pagina.ancho, utilY / pagina.alto);
+    const grid = medida(hoja);
+    const escala = Math.min(cartaAncho / grid.ancho, cartaAlto / grid.alto) * 0.995;
+    const pagina = htmlDeHoja(hoja, dibujo, rels, paquete, estilos, textos, escala);
+    const x = Math.max(0, Math.round(((cartaAncho - pagina.ancho) / 2) * 100) / 100);
+    const y = Math.max(0, Math.round(((cartaAlto - pagina.alto) / 2) * 100) / 100);
     paginas.push(
-      `<section class="pagina" style="width:${pagina.ancho * escala}px;height:${pagina.alto * escala}px"><div class="hoja" style="width:${pagina.ancho}px;height:${pagina.alto}px;transform:scale(${escala})">${pagina.cuerpo}</div></section>`,
+      `<section class="pagina"><div class="hoja" style="width:${pagina.ancho}px;height:${pagina.alto}px;left:${x}px;top:${y}px">${pagina.cuerpo}</div></section>`,
     );
   }
-  const muestra = strFromU8(paquete["xl/worksheets/paleta1.xml"] ?? new Uint8Array());
-  const margen = (lado: string, valor: string) => muestra.match(new RegExp(`${lado}="([^"]+)"`))?.[1] ?? valor;
   return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>22-LIF-018</title><style>
-@page{size:A4 portrait;margin:${margen("top", "0.75")}in ${margen("right", "0.71")}in ${margen("bottom", "0.75")}in ${margen("left", "0.71")}in}
+@page{size:letter portrait;margin:0.35in}
 html,body{margin:0;padding:0;background:#fff}
-.pagina{position:relative;overflow:hidden;break-after:page;page-break-after:always}
+.pagina{position:relative;width:7.8in;height:10.2in;overflow:hidden;break-after:page;page-break-after:always;break-inside:avoid;page-break-inside:avoid}
+.pagina,.pagina *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
 .pagina:last-child{break-after:auto;page-break-after:auto}
-.hoja{position:absolute;left:0;top:0;transform-origin:0 0;background:#fff}
+.hoja{position:absolute;background:#fff}
 </style></head><body>${paginas.join("")}</body></html>`;
 }
