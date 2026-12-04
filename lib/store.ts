@@ -1492,13 +1492,23 @@ export function decideExit(input: { id: string; decision: "aprobada" | "rechazad
     const decidedAt = new Date().toISOString();
     const decidedBy = input.decidedBy.trim() || "Calidad";
     if (input.decision === "rechazada") {
+      const stock = db.stocks.find((item) => item.id === request.stockId && item.units > 0);
+      const units = stock ? Math.min(request.units, stock.units) : 0;
+      request.destination = "descarte";
       request.status = "rechazada";
       request.decidedBy = decidedBy;
       request.decidedAt = decidedAt;
-      return { decision: "rechazada" as const, freed: false, partialLabelId: null as string | null, destination: request.destination };
+      if (!stock || units <= 0) {
+        return { decision: "rechazada" as const, freed: false, partialLabelId: null as string | null, destination: "descarte" as const, discardedUnits: 0 };
+      }
+      const originalUnits = request.units;
+      request.units = units;
+      request.weight = originalUnits > 0 ? round3((request.weight / originalUnits) * units) : 0;
+      const result = applyDispatch(db, stock, units, "descarte");
+      return { decision: "rechazada" as const, freed: result.freed, partialLabelId: null as string | null, destination: "descarte" as const, discardedUnits: units };
     }
     const stock = db.stocks.find((item) => item.id === request.stockId && item.units > 0);
-    if (!stock || request.units > stock.units) fail("El saldo de esa paleta cambió. Rechaza la solicitud y vuelve a marcar la salida.");
+    if (!stock || request.units > stock.units) fail("El saldo de esa paleta cambió. Rechaza la solicitud para descartar lo que queda.");
     request.status = "aprobada";
     request.decidedBy = decidedBy;
     request.decidedAt = decidedAt;

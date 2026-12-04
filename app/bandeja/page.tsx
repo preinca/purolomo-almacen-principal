@@ -28,7 +28,7 @@ export default async function BandejaPage({
     <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">
       <PageHeader
         title="Bandeja de salida"
-        lede="Las paletas marcadas para salir esperan aquí. Calidad las aprueba para que salgan del inventario, o las rechaza para que se queden. Por ahora el administrador también puede hacerlo."
+        lede="Las paletas marcadas para salir esperan aquí. Calidad las aprueba con el destino marcado, o las rechaza y entonces salen como descarte. Por ahora el administrador también puede hacerlo."
       />
       <Banner code={params.ok} error={params.error} />
       {parcial && parcialQr ? <PartialLabelCard label={{ ...parcial, qr: parcialQr }} /> : null}
@@ -80,7 +80,7 @@ export default async function BandejaPage({
           {tray.recent.map((item) => (
             <article key={item.id} className="panel grid gap-1 text-sm">
               <p className="font-semibold">
-                {item.status === "aprobada" ? "Aprobada" : "Rechazada"} · {item.productCode} · {item.productName}
+                {item.status === "aprobada" ? "Aprobada" : "Descartada"} · {item.productCode} · {item.productName}
               </p>
               <p>
                 <span className="font-mono">{item.lotId}</span>

@@ -203,10 +203,19 @@ export async function dispatchScanned(_state: TrayState, formData: FormData): Pr
 export async function resolverSalida(_state: TrayState, formData: FormData): Promise<TrayState> {
   const sesion = await exigirRango(["calidad", "administrador"]);
   const id = str(formData, "id");
-  const decision = str(formData, "decision") === "rechazada" ? "rechazada" : "aprobada";
+  const decision = str(formData, "decision");
+  if (decision !== "aprobada" && decision !== "rechazada") return { error: "No se indicó si la salida se aprueba o se descarta." };
   try {
     const result = await decideExit({ id, decision, decidedBy: sesion.nombre });
-    if (result.decision === "rechazada") return { saved: true, message: "La salida se rechazó. La paleta sigue en su casillero." };
+    if (result.decision === "rechazada") {
+      if (result.discardedUnits <= 0) return { saved: true, message: "La salida se rechazó. Esa paleta ya no tenía saldo, así que no se descontó nada." };
+      return {
+        saved: true,
+        message: result.freed
+          ? "La salida se rechazó. Quedó registrada como descarte y la ubicación se liberó."
+          : "La salida se rechazó. Esas unidades quedaron registradas como descarte.",
+      };
+    }
     return {
       saved: true,
       message: result.partialLabelId ? "Salida aprobada. Imprime la etiqueta de lo que salió." : "Salida aprobada. La paleta ya salió del inventario.",
