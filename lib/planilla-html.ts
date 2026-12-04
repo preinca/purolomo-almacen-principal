@@ -1,0 +1,265 @@
+import { strFromU8, unzipSync } from "fflate";
+
+const EMU_POR_PIXEL = 9525;
+const COLUMNAS = 12;
+const FILAS = 77;
+
+function esc(value: string) {
+  return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+}
+
+function dec(value: string) {
+  return value.replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, '"').replace(/&#10;/g, "\n").replace(/&amp;/g, "&");
+}
+
+function pixeles(ancho: number) {
+  const digito = 8;
+  return Math.trunc(((256 * ancho + Math.trunc(128 / digito)) / 256) * digito);
+}
+
+function columna(letras: string) {
+  let n = 0;
+  for (const ch of letras) n = n * 26 + (ch.charCodeAt(0) - 64);
+  return n - 1;
+}
+
+function fechaExcel(serial: number) {
+  const fecha = new Date(Date.UTC(1899, 11, 30) + serial * 86400000);
+  const dia = String(fecha.getUTCDate()).padStart(2, "0");
+  const mes = String(fecha.getUTCMonth() + 1).padStart(2, "0");
+  return `${dia}/${mes}/${fecha.getUTCFullYear()}`;
+}
+
+type Borde = { l: number; r: number; t: number; b: number };
+type Estilo = { sz: number; bold: boolean; color: string; h: string; v: string; shrink: boolean; numFmt: number; borde: Borde };
+
+function estilosDe(xml: string) {
+  const formatos = new Map<number, string>();
+  for (const fmt of xml.matchAll(/<numFmt numFmtId="(\d+)" formatCode="([^"]*)"/g)) formatos.set(Number(fmt[1]), fmt[2]);
+  const fonts = [...xml.matchAll(/<font\b[^>]*\/>|<font\b[^>]*>[\s\S]*?<\/font>/g)].map((item) => {
+    const sz = Number(item[0].match(/<sz[^>]*val="([^"]+)"/)?.[1] ?? 11);
+    const rgb = item[0].match(/<color[^>]*rgb="([^"]+)"/)?.[1];
+    return { sz, bold: item[0].includes("<b"), color: rgb ? `#${rgb.slice(-6)}` : "#000000" };
+  });
+  const grosor = (lado: string) => {
+    const tag = lado.match(/<(\w+)([^>]*)\/?>/);
+    if (!tag || !tag[2].includes("style=")) return 0;
+    const style = tag[2].match(/style="([^"]+)"/)?.[1] ?? "";
+    if (style === "medium") return 2;
+    if (style === "thin" || style === "hair") return 1;
+    return style ? 2 : 0;
+  };
+  const borders = [...xml.match(/<borders\b[^>]*>([\s\S]*?)<\/borders>/)?.[1].matchAll(/<border\b[^>]*\/>|<border\b[^>]*>[\s\S]*?<\/border>/g) ?? []].map((item) => ({
+    l: grosor(item[0].match(/<left\b[^>]*\/?>/)?.[0] ?? ""),
+    r: grosor(item[0].match(/<right\b[^>]*\/?>/)?.[0] ?? ""),
+    t: grosor(item[0].match(/<top\b[^>]*\/?>/)?.[0] ?? ""),
+    b: grosor(item[0].match(/<bottom\b[^>]*\/?>/)?.[0] ?? ""),
+  }));
+  const xfs = [...xml.match(/<cellXfs\b[^>]*>([\s\S]*?)<\/cellXfs>/)?.[1].matchAll(/<xf\b[^>]*\/>|<xf\b[^>]*>[\s\S]*?<\/xf>/g) ?? []].map((item) => {
+    const xf = item[0];
+    const font = fonts[Number(xf.match(/fontId="(\d+)"/)?.[1] ?? 0)] ?? fonts[0];
+    const borde = borders[Number(xf.match(/borderId="(\d+)"/)?.[1] ?? 0)] ?? { l: 0, r: 0, t: 0, b: 0 };
+    return {
+      sz: font?.sz ?? 11,
+      bold: font?.bold ?? false,
+      color: font?.color ?? "#000000",
+      h: xf.match(/horizontal="([^"]+)"/)?.[1] ?? "left",
+      v: xf.match(/vertical="([^"]+)"/)?.[1] ?? "bottom",
+      shrink: xf.includes('shrinkToFit="1"'),
+      numFmt: Number(xf.match(/numFmtId="(\d+)"/)?.[1] ?? 0),
+      borde,
+    } satisfies Estilo;
+  });
+  return { formatos, xfs };
+}
+
+function esFecha(numFmt: number, formatos: Map<number, string>) {
+  if ([14, 15, 16, 17, 22].includes(numFmt)) return true;
+  const codigo = formatos.get(numFmt) ?? "";
+  return /[dy]/i.test(codigo) && !codigo.includes("#");
+}
+
+function textoCompartido(xml: string) {
+  return [...xml.matchAll(/<si>([\s\S]*?)<\/si>/g)].map((item) => {
+    const partes = [...item[1].matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((texto) => dec(texto[1]));
+    return partes.join("") || dec(item[1].replace(/<[^>]+>/g, ""));
+  });
+}
+
+function medida(hoja: string) {
+  const base = Number(hoja.match(/defaultRowHeight="([^"]+)"/)?.[1] ?? 15);
+  const anchos = Array(COLUMNAS).fill(11);
+  for (const col of hoja.matchAll(/<col\b([^>]*)\/>/g)) {
+    const min = Number(col[1].match(/min="(\d+)"/)?.[1] ?? 1);
+    const max = Number(col[1].match(/max="(\d+)"/)?.[1] ?? min);
+    const width = Number(col[1].match(/width="([^"]+)"/)?.[1] ?? 11);
+    for (let index = min; index <= max && index <= COLUMNAS; index += 1) anchos[index - 1] = width;
+  }
+  const alturas = Array(FILAS).fill(base);
+  for (const row of hoja.matchAll(/<row\b([^>]*)>/g)) {
+    const number = Number(row[1].match(/\br="(\d+)"/)?.[1] ?? 0);
+    const height = row[1].match(/\bht="([^"]+)"/)?.[1];
+    if (number >= 1 && number <= FILAS) alturas[number - 1] = height ? Number(height) : base;
+  }
+  const pxCol = anchos.map((ancho) => pixeles(ancho));
+  const pxFila = alturas.map((alto) => (alto * 96) / 72);
+  const inicioCol = [0];
+  const inicioFila = [0];
+  for (const px of pxCol) inicioCol.push(inicioCol[inicioCol.length - 1] + px);
+  for (const px of pxFila) inicioFila.push(inicioFila[inicioFila.length - 1] + px);
+  return { inicioCol, inicioFila, ancho: inicioCol[COLUMNAS], alto: inicioFila[FILAS] };
+}
+
+function caja(medidaHoja: ReturnType<typeof medida>, col: number, fila: number, col2 = col, fila2 = fila) {
+  const x = medidaHoja.inicioCol[Math.max(0, Math.min(col, COLUMNAS))];
+  const y = medidaHoja.inicioFila[Math.max(0, Math.min(fila, FILAS))];
+  const x2 = medidaHoja.inicioCol[Math.max(0, Math.min(col2 + 1, COLUMNAS))];
+  const y2 = medidaHoja.inicioFila[Math.max(0, Math.min(fila2 + 1, FILAS))];
+  return { x, y, w: Math.max(0, x2 - x), h: Math.max(0, y2 - y) };
+}
+
+function alinear(estilo: Estilo) {
+  const horizontal = estilo.h === "center" ? "center" : estilo.h === "right" ? "flex-end" : "flex-start";
+  const vertical = estilo.v === "center" ? "center" : estilo.v === "top" ? "flex-start" : "flex-end";
+  return `display:flex;align-items:${vertical};justify-content:${horizontal};text-align:${estilo.h === "center" ? "center" : estilo.h === "right" ? "right" : "left"};`;
+}
+
+function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<string, Uint8Array>, estilos: ReturnType<typeof estilosDe>, textos: string[]) {
+  const grid = medida(hoja);
+  const uniones = new Map<string, { col: number; fila: number; col2: number; fila2: number }>();
+  const cubiertas = new Set<string>();
+  for (const merge of hoja.matchAll(/<mergeCell ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/g)) {
+    const col = columna(merge[1]);
+    const fila = Number(merge[2]) - 1;
+    const col2 = columna(merge[3]);
+    const fila2 = Number(merge[4]) - 1;
+    if (col >= COLUMNAS || fila >= FILAS) continue;
+    uniones.set(`${col},${fila}`, { col, fila, col2: Math.min(col2, COLUMNAS - 1), fila2: Math.min(fila2, FILAS - 1) });
+    for (let y = fila; y <= fila2 && y < FILAS; y += 1) {
+      for (let x = col; x <= col2 && x < COLUMNAS; x += 1) {
+        if (x !== col || y !== fila) cubiertas.add(`${x},${y}`);
+      }
+    }
+  }
+  const lineas: string[] = [];
+  const letras: string[] = [];
+  const vacio: Estilo = { sz: 11, bold: false, color: "#000", h: "left", v: "bottom", shrink: false, numFmt: 0, borde: { l: 0, r: 0, t: 0, b: 0 } };
+  for (const celda of hoja.matchAll(/<c r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+    const col = columna(celda[1]);
+    const fila = Number(celda[2]) - 1;
+    if (col >= COLUMNAS || fila >= FILAS || fila < 0) continue;
+    const estilo = estilos.xfs[Number(celda[3].match(/\ss="(\d+)"/)?.[1] ?? 0)] ?? vacio;
+    const rect = caja(grid, col, fila);
+    const borde = estilo.borde;
+    const trazo = (grueso: number, x: number, y: number, w: number, h: number) => {
+      if (grueso > 0 && w > 0 && h > 0) lineas.push(`<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;background:#000"></div>`);
+    };
+    trazo(borde.l, rect.x - borde.l / 2, rect.y, borde.l, rect.h);
+    trazo(borde.r, rect.x + rect.w - borde.r / 2, rect.y, borde.r, rect.h);
+    trazo(borde.t, rect.x, rect.y - borde.t / 2, rect.w, borde.t);
+    trazo(borde.b, rect.x, rect.y + rect.h - borde.b / 2, rect.w, borde.b);
+    if (cubiertas.has(`${col},${fila}`)) continue;
+    const tipo = celda[3].match(/\bt="([^"]+)"/)?.[1] ?? "";
+    const crudo = celda[4] ?? "";
+    let texto = "";
+    if (tipo === "inlineStr") texto = [...crudo.matchAll(/<t[^>]*>([\s\S]*?)<\/t>/g)].map((item) => dec(item[1])).join("");
+    else if (tipo === "s") texto = textos[Number(crudo.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? -1)] ?? "";
+    else {
+      const valor = crudo.match(/<v>([\s\S]*?)<\/v>/)?.[1] ?? "";
+      if (valor) {
+        const numero = Number(valor);
+        texto = esFecha(estilo.numFmt, estilos.formatos) && Number.isFinite(numero) ? fechaExcel(numero) : Number.isInteger(numero) ? String(numero) : valor;
+      }
+    }
+    if (!texto) continue;
+    const union = uniones.get(`${col},${fila}`);
+    const area = union ? caja(grid, union.col, union.fila, union.col2, union.fila2) : rect;
+    const altoPt = (area.h * 72) / 96;
+    const anchoPt = (area.w * 72) / 96;
+    let puntos = estilo.sz;
+    if (estilo.shrink) puntos = Math.min(puntos, altoPt * 0.72, anchoPt / Math.max(texto.length * 0.52, 1));
+    const px = (puntos * 96) / 72;
+    letras.push(
+      `<div style="position:absolute;left:${area.x}px;top:${area.y}px;width:${area.w}px;height:${area.h}px;${alinear(estilo)}font-family:Calibri,sans-serif;font-size:${px}px;font-weight:${estilo.bold ? 700 : 400};color:${estilo.color};line-height:1;white-space:nowrap;overflow:visible">${esc(texto)}</div>`,
+    );
+  }
+  const relaciones = new Map<string, string>();
+  for (const rel of rels.matchAll(/Id="([^"]+)"[^>]*Target="([^"]+)"/g)) {
+    const destino = rel[2].replace(/^\.\.\//, "xl/");
+    relaciones.set(rel[1], destino);
+  }
+  const dibujos: string[] = [];
+  for (const ancla of dibujo.matchAll(/<xdr:twoCellAnchor[\s\S]*?<\/xdr:twoCellAnchor>/g)) {
+    const bloque = ancla[0];
+    const coords = (etiqueta: string) => {
+      const parte = bloque.match(new RegExp(`<xdr:${etiqueta}>[\\s\\S]*?<\\/xdr:${etiqueta}>`))?.[0] ?? "";
+      return {
+        col: Number(parte.match(/<xdr:col>(\d+)<\/xdr:col>/)?.[1] ?? 0),
+        off: Number(parte.match(/<xdr:colOff>(\d+)<\/xdr:colOff>/)?.[1] ?? 0),
+        fila: Number(parte.match(/<xdr:row>(\d+)<\/xdr:row>/)?.[1] ?? 0),
+        filaOff: Number(parte.match(/<xdr:rowOff>(\d+)<\/xdr:rowOff>/)?.[1] ?? 0),
+      };
+    };
+    const desde = coords("from");
+    const hasta = coords("to");
+    const x = (grid.inicioCol[desde.col] ?? grid.ancho) + desde.off / EMU_POR_PIXEL;
+    const y = (grid.inicioFila[desde.fila] ?? grid.alto) + desde.filaOff / EMU_POR_PIXEL;
+    const x2 = (grid.inicioCol[hasta.col] ?? grid.ancho) + hasta.off / EMU_POR_PIXEL;
+    const y2 = (grid.inicioFila[hasta.fila] ?? grid.alto) + hasta.filaOff / EMU_POR_PIXEL;
+    const w = Math.max(0, x2 - x);
+    const h = Math.max(0, y2 - y);
+    const imagen = bloque.match(/r:embed="([^"]+)"/)?.[1];
+    if (imagen) {
+      const ruta = relaciones.get(imagen);
+      const dato = ruta ? paquete[ruta] : undefined;
+      if (dato) dibujos.push(`<img alt="" src="data:image/png;base64,${Buffer.from(dato).toString("base64")}" style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px"/>`);
+      continue;
+    }
+    const parrafos = [...bloque.matchAll(/<a:p>[\s\S]*?<\/a:p>/g)].map((parrafo) => {
+      const linea = [...parrafo[0].matchAll(/<a:t[^>]*>([\s\S]*?)<\/a:t>/g)].map((item) => dec(item[1])).join("");
+      const sz = Number(parrafo[0].match(/\bsz="(\d+)"/)?.[1] ?? 1100) / 100;
+      const color = parrafo[0].match(/<a:srgbClr val="([^"]+)"/)?.[1] ?? "000000";
+      return { linea, px: (sz * 96) / 72, color: `#${color}` };
+    });
+    if (!parrafos.some((parrafo) => parrafo.linea)) continue;
+    const borde = bloque.match(/<a:ln\b([^>]*)>/)?.[1].includes("w=") ? 3 : 0;
+    const contenido = parrafos
+      .filter((parrafo) => parrafo.linea)
+      .map((parrafo) => `<div style="font-size:${parrafo.px}px;color:${parrafo.color};font-weight:700;line-height:1.05">${esc(parrafo.linea)}</div>`)
+      .join("");
+    dibujos.push(
+      `<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-family:Calibri,sans-serif;${borde ? `border:${borde}px solid #071422;box-sizing:border-box;` : ""}">${contenido}</div>`,
+    );
+  }
+  return { ancho: grid.ancho, alto: grid.alto, cuerpo: `${lineas.join("")}${letras.join("")}${dibujos.join("")}` };
+}
+
+export function htmlDePlanilla(archivo: Uint8Array) {
+  const paquete = unzipSync(archivo);
+  const estilos = estilosDe(strFromU8(paquete["xl/styles.xml"]));
+  const textos = textoCompartido(strFromU8(paquete["xl/sharedStrings.xml"] ?? new Uint8Array()));
+  const paginas: string[] = [];
+  for (let indice = 1; paquete[`xl/worksheets/paleta${indice}.xml`]; indice += 1) {
+    const hoja = strFromU8(paquete[`xl/worksheets/paleta${indice}.xml`]);
+    const dibujo = strFromU8(paquete[`xl/drawings/paleta${indice}.xml`] ?? new Uint8Array());
+    const rels = strFromU8(paquete[`xl/drawings/_rels/paleta${indice}.xml.rels`] ?? new Uint8Array());
+    const pagina = htmlDeHoja(hoja, dibujo, rels, paquete, estilos, textos);
+    const escalaPlantilla = Number(hoja.match(/<pageSetup[^>]*scale="(\d+)"/)?.[1] ?? 23) / 100;
+    const margen = (lado: string) => Number(hoja.match(new RegExp(`<pageMargins[^>]*\\b${lado}="([^"]+)"`))?.[1] ?? 0.7);
+    const utilX = (8.2677165354 - margen("left") - margen("right")) * 96;
+    const utilY = (11.6929133858 - margen("top") - margen("bottom")) * 96;
+    const escala = Math.min(escalaPlantilla, utilX / pagina.ancho, utilY / pagina.alto);
+    paginas.push(
+      `<section class="pagina" style="width:${pagina.ancho * escala}px;height:${pagina.alto * escala}px"><div class="hoja" style="width:${pagina.ancho}px;height:${pagina.alto}px;transform:scale(${escala})">${pagina.cuerpo}</div></section>`,
+    );
+  }
+  const muestra = strFromU8(paquete["xl/worksheets/paleta1.xml"] ?? new Uint8Array());
+  const margen = (lado: string, valor: string) => muestra.match(new RegExp(`${lado}="([^"]+)"`))?.[1] ?? valor;
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>22-LIF-018</title><style>
+@page{size:A4 portrait;margin:${margen("top", "0.75")}in ${margen("right", "0.71")}in ${margen("bottom", "0.75")}in ${margen("left", "0.71")}in}
+html,body{margin:0;padding:0;background:#fff}
+.pagina{position:relative;overflow:hidden;break-after:page;page-break-after:always}
+.pagina:last-child{break-after:auto;page-break-after:auto}
+.hoja{position:absolute;left:0;top:0;transform-origin:0 0;background:#fff}
+</style></head><body>${paginas.join("")}</body></html>`;
+}

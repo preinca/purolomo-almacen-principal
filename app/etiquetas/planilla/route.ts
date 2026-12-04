@@ -1,4 +1,5 @@
 import { planillaDeRecepcion } from "@/lib/planilla";
+import { htmlDePlanilla } from "@/lib/planilla-html";
 import { filasDePlanilla } from "@/lib/store";
 import { exigirSesion } from "@/lib/usuarios";
 
@@ -32,13 +33,7 @@ export async function POST(request: Request) {
   const filas = await filasDePlanilla(pedidos);
   if (!filas.length) return new Response("No hay planilla para esas paletas.", { status: 404 });
   const archivo = await planillaDeRecepcion(filas);
-  const lotes = new Set(filas.map((fila) => fila.lotId));
-  const nombre = lotes.size === 1 ? `22-LIF-018 ${filas[0]?.lotId}.xlsx` : "22-LIF-018.xlsx";
-  return new Response(Buffer.from(archivo), {
-    headers: {
-      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="${nombre}"`,
-      "Cache-Control": "no-store",
-    },
+  return new Response(htmlDePlanilla(archivo), {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
   });
 }

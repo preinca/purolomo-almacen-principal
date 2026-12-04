@@ -1,5 +1,7 @@
 "use client";
 
+import { BotonPlanilla } from "@/components/boton-planilla";
+
 export function ImprimirPlanillas({
   labels,
 }: {
@@ -15,11 +17,8 @@ export function ImprimirPlanillas({
     return <p className="text-sm text-stone-600">Acota la búsqueda: hay demasiadas paletas para imprimirlas juntas.</p>;
   }
   return (
-    <form method="post" action="/etiquetas/planilla">
-      <input type="hidden" name="paletas" value={JSON.stringify(pedidos)} />
-      <button className="btn" type="submit" disabled={pedidos.length === 0}>
-        Imprimir planillas
-      </button>
-    </form>
+    <BotonPlanilla pedidos={pedidos} className="btn">
+      Imprimir planillas
+    </BotonPlanilla>
   );
 }

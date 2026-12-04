@@ -9,6 +9,7 @@ import { PrintButton } from "@/components/print-button";
 import { StatusPill } from "@/components/status-pill";
 import { StockPlaces } from "@/components/stock-places";
 import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation, formatWhen, medidaDe, movementLabel } from "@/lib/format";
+import { BotonPlanilla } from "@/components/boton-planilla";
 import { enlacePlanilla } from "@/lib/planilla-enlace";
 import { lotQrPayload } from "@/lib/qr";
 import { puedeReubicar } from "@/lib/acceso";
@@ -108,12 +109,12 @@ export default async function LotPage({
         />
       )}
       <div className="no-print flex flex-wrap gap-2">
-        <a className="btn" href={enlacePlanilla(detail.lot.id)}>
+        <BotonPlanilla href={enlacePlanilla(detail.lot.id)} className="btn">
           Imprimir planillas
-        </a>
+        </BotonPlanilla>
         {detail.stocks.length > 0 ? <PrintButton modo="lista" label="Imprimir lista de ubicación" /> : null}
       </div>
-      <p className="no-print text-sm text-stone-600">Cada paleta sale en su hoja del formulario 22-LIF-018, con el QR. El archivo se abre en Excel para imprimirlo.</p>
+      <p className="no-print text-sm text-stone-600">Cada paleta sale en su hoja del formulario 22-LIF-018, con el QR. Se abre la impresión para mandarla a la impresora.</p>
       {detail.stocks.length > 0 ? (
         <PlacementList
           productName={detail.product.name}

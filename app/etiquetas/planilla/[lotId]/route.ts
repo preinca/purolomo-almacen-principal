@@ -1,4 +1,5 @@
 import { planillaDeRecepcion, type PlanillaPaleta } from "@/lib/planilla";
+import { htmlDePlanilla } from "@/lib/planilla-html";
 import { datosParaPlanilla } from "@/lib/store";
 import { exigirSesion } from "@/lib/usuarios";
 
@@ -44,12 +45,7 @@ export async function GET(request: Request, context: { params: Promise<{ lotId: 
       measure: datos.measure,
     }));
   const archivo = await planillaDeRecepcion(paletas);
-  const nombre = `22-LIF-018 ${datos.lotId}.xlsx`;
-  return new Response(Buffer.from(archivo), {
-    headers: {
-      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-      "Content-Disposition": `attachment; filename="${nombre}"`,
-      "Cache-Control": "no-store",
-    },
+  return new Response(htmlDePlanilla(archivo), {
+    headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" },
   });
 }

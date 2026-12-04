@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
+import { BotonPlanilla } from "@/components/boton-planilla";
 import { enlacePlanilla } from "@/lib/planilla-enlace";
 import type { Measure } from "@/lib/types";
 
@@ -78,9 +79,9 @@ export function LabelCard({ label }: { label: EtiquetaVista }) {
         <a href={label.qr} download={archivo} className="btn-quiet h-8 px-2.5 text-sm">
           Descargar QR
         </a>
-        <a href={enlacePlanilla(label.lotId, label)} className="btn-quiet h-8 px-2.5 text-sm">
+        <BotonPlanilla href={enlacePlanilla(label.lotId, label)} className="btn-quiet h-8 px-2.5 text-sm">
           Planilla de esta paleta
-        </a>
+        </BotonPlanilla>
       </div>
     </article>
   );

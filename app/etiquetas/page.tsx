@@ -24,7 +24,7 @@ export default async function EtiquetasPage() {
     <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
         title="Buscar Etiquetas"
-        lede="Busca una paleta por lote, producto o ubicación. Imprimir planillas descarga el formulario 22-LIF-018 con el QR, una hoja por paleta."
+        lede="Busca una paleta por lote, producto o ubicación. Imprimir planillas abre el formulario 22-LIF-018, con el QR, para mandarlo a la impresora."
       />
       {parcialCards.length > 0 ? (
         <section className="grid gap-3">

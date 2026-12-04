@@ -19,6 +19,7 @@ export type PlanillaPaleta = {
   expiresAt: string;
   documentRef: string;
   measure: Measure;
+  proveedor?: string;
 };
 
 const PLANTILLA = path.join(process.cwd(), "plantillas", "22-LIF-018.xlsx");
@@ -60,8 +61,13 @@ function referencia(paleta: PlanillaPaleta) {
   return [paleta.locationId, cual, paleta.documentRef.trim()].filter(Boolean).join(" · ");
 }
 
-function llenar(hoja: string, paleta: PlanillaPaleta) {
-  const nombre = paleta.allergen ? `${paleta.productName} · ALÉRGENO` : paleta.productName;
+function marcaDe(paleta: PlanillaPaleta) {
+  const cual = paleta.shared || paleta.pallet === 0 ? "Sobrante" : paleta.pallet != null ? `Paleta ${String(paleta.pallet).padStart(2, "0")}` : "";
+  return [paleta.locationId, cual].filter(Boolean);
+}
+
+function llenar(hoja: string, paleta: PlanillaPaleta, prueba: boolean) {
+  const nombre = paleta.productName;
   const recibida = serieExcel(paleta.receivedAt);
   const vence = serieExcel(paleta.expiresAt);
   let next = hoja;
@@ -69,8 +75,11 @@ function llenar(hoja: string, paleta: PlanillaPaleta) {
   next = celda(next, "C11", nombre);
   next = celda(next, "E15", paleta.lotId);
   for (const ref of ["F15", "G15", "H15", "J15", "E20", "F20", "G20", "H20", "J20", "B57"]) next = celda(next, ref, "");
-  next = celda(next, "C22", "REFERENCIA :");
-  next = celda(next, "E22", referencia(paleta));
+  if (prueba) next = celda(next, "E22", paleta.proveedor?.trim() ?? "");
+  else {
+    next = celda(next, "C22", "REFERENCIA :");
+    next = celda(next, "E22", referencia(paleta));
+  }
   next = celda(next, "H25", Math.round(paleta.weightPerUnit * 1000) / 1000);
   next = celda(next, "H27", paleta.units);
   next = valorCache(next, "G30", Math.round(paleta.units * paleta.weightPerUnit * 1000) / 1000);
@@ -144,7 +153,7 @@ function anclaFilas(alto: (row: number) => number, hasta: number) {
   return starts;
 }
 
-function qrEnCantidades(hoja: string) {
+function qrEnCantidades(hoja: string, conMarca: boolean) {
   const columnas = inicioColumnas(anchos(hoja));
   const alto = altoFila(hoja);
   const filas = anclaFilas(alto, 29);
@@ -152,22 +161,48 @@ function qrEnCantidades(hoja: string) {
   const derecha = columnas[10];
   const arriba = filas[24];
   const abajo = filas[28];
-  const borde = Math.round(0.12 * EMU_POR_PULGADA);
+  const borde = Math.round(0.08 * EMU_POR_PULGADA);
+  const hueco = Math.round(0.06 * EMU_POR_PULGADA);
   const ancho = Math.max(0, derecha - izquierda - borde * 2);
   const altoCaja = Math.max(0, abajo - arriba - borde * 2);
   const size = Math.min(ancho, altoCaja);
-  const x = izquierda + borde + Math.round((ancho - size) / 2);
+  const x = conMarca ? izquierda + borde : izquierda + borde + Math.round((ancho - size) / 2);
   const y = arriba + borde + Math.round((altoCaja - size) / 2);
+  const textoX = x + size + hueco;
+  const texto = conMarca
+    ? {
+        x: textoX,
+        y: arriba + borde,
+        ancho: Math.max(0, derecha - borde - textoX),
+        alto: altoCaja,
+        desdeX: ancla(columnas, textoX),
+        hastaX: ancla(columnas, derecha - borde),
+        desdeY: ancla(filas, arriba + borde),
+        hastaY: ancla(filas, abajo - borde),
+      }
+    : undefined;
   const desdeX = ancla(columnas, x);
   const hastaX = ancla(columnas, x + size);
   const desdeY = ancla(filas, y);
   const hastaY = ancla(filas, y + size);
-  return { x, y, size, desdeX, hastaX, desdeY, hastaY };
+  return { x, y, size, desdeX, hastaX, desdeY, hastaY, texto };
 }
 
-function dibujoConQr(dibujo: string, qr: ReturnType<typeof qrEnCantidades>) {
+function dibujoConQr(dibujo: string, qr: ReturnType<typeof qrEnCantidades>, lineas: string[]) {
   const anclaQr = `<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>${qr.desdeX.index}</xdr:col><xdr:colOff>${qr.desdeX.off}</xdr:colOff><xdr:row>${qr.desdeY.index}</xdr:row><xdr:rowOff>${qr.desdeY.off}</xdr:rowOff></xdr:from><xdr:to><xdr:col>${qr.hastaX.index}</xdr:col><xdr:colOff>${qr.hastaX.off}</xdr:colOff><xdr:row>${qr.hastaY.index}</xdr:row><xdr:rowOff>${qr.hastaY.off}</xdr:rowOff></xdr:to><xdr:pic><xdr:nvPicPr><xdr:cNvPr id="4" name="QR paleta"/><xdr:cNvPicPr><a:picLocks noChangeAspect="1"/></xdr:cNvPicPr></xdr:nvPicPr><xdr:blipFill><a:blip xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" r:embed="rId2"/><a:stretch><a:fillRect/></a:stretch></xdr:blipFill><xdr:spPr><a:xfrm><a:off x="${Math.round(qr.x)}" y="${Math.round(qr.y)}"/><a:ext cx="${qr.size}" cy="${qr.size}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></xdr:spPr></xdr:pic><xdr:clientData/></xdr:twoCellAnchor>`;
-  return dibujo.replace("</xdr:wsDr>", `${anclaQr}</xdr:wsDr>`);
+  const marca = qr.texto
+    ? `<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>${qr.texto.desdeX.index}</xdr:col><xdr:colOff>${qr.texto.desdeX.off}</xdr:colOff><xdr:row>${qr.texto.desdeY.index}</xdr:row><xdr:rowOff>${qr.texto.desdeY.off}</xdr:rowOff></xdr:from><xdr:to><xdr:col>${qr.texto.hastaX.index}</xdr:col><xdr:colOff>${qr.texto.hastaX.off}</xdr:colOff><xdr:row>${qr.texto.hastaY.index}</xdr:row><xdr:rowOff>${qr.texto.hastaY.off}</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="5" name="Ubicacion paleta"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${Math.round(qr.texto.x)}" y="${Math.round(qr.texto.y)}"/><a:ext cx="${Math.round(qr.texto.ancho)}" cy="${Math.round(qr.texto.alto)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/>${lineas
+        .map((linea, index) => {
+          const altoLinea = index === 0 ? qr.texto!.alto * 0.56 : qr.texto!.alto * 0.44;
+          const factor = Math.max(linea.length, 1) * (index === 0 ? 0.7 : 0.55);
+          const porAncho = qr.texto!.ancho / EMU_POR_PUNTO / factor;
+          const porAlto = (altoLinea / EMU_POR_PUNTO) * 0.8;
+          const puntos = Math.max(36, Math.min(porAncho, porAlto, 200));
+          return `<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="es-VE" sz="${Math.round(puntos) * 100}" b="1"><a:solidFill><a:srgbClr val="071422"/></a:solidFill><a:latin typeface="Calibri"/></a:rPr><a:t>${xml(linea)}</a:t></a:r></a:p>`;
+        })
+        .join("")}</xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`
+    : "";
+  return dibujo.replace("</xdr:wsDr>", `${anclaQr}${marca}</xdr:wsDr>`);
 }
 
 function nombreHoja(paleta: PlanillaPaleta, usados: Set<string>) {
@@ -194,8 +229,80 @@ function relacionesDibujo(indice: number) {
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image1.png"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/qr-${indice}.png"/></Relationships>`;
 }
 
-export async function planillaDeRecepcion(paletas: PlanillaPaleta[]) {
+function anclaCaja(columnas: number[], filas: number[], x: number, y: number, ancho: number, alto: number) {
+  return {
+    x,
+    y,
+    ancho,
+    alto,
+    desdeX: ancla(columnas, x),
+    hastaX: ancla(columnas, x + ancho),
+    desdeY: ancla(filas, y),
+    hastaY: ancla(filas, y + alto),
+  };
+}
+
+function formaTexto(
+  columnas: number[],
+  filas: number[],
+  caja: { x: number; y: number; ancho: number; alto: number },
+  id: number,
+  nombre: string,
+  lineas: string[],
+  tamano: number,
+  borde: boolean,
+) {
+  const anclada = anclaCaja(columnas, filas, caja.x, caja.y, caja.ancho, caja.alto);
+  const parrafos = lineas
+    .map(
+      (linea) =>
+        `<a:p><a:pPr algn="ctr"/><a:r><a:rPr lang="es-VE" sz="${tamano}" b="1"><a:solidFill><a:srgbClr val="071422"/></a:solidFill><a:latin typeface="Calibri"/></a:rPr><a:t xml:space="preserve">${xml(linea)}</a:t></a:r></a:p>`,
+    )
+    .join("");
+  const contorno = borde
+    ? `<a:ln w="57150"><a:solidFill><a:srgbClr val="071422"/></a:solidFill></a:ln>`
+    : `<a:ln><a:noFill/></a:ln>`;
+  return `<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>${anclada.desdeX.index}</xdr:col><xdr:colOff>${anclada.desdeX.off}</xdr:colOff><xdr:row>${anclada.desdeY.index}</xdr:row><xdr:rowOff>${anclada.desdeY.off}</xdr:rowOff></xdr:from><xdr:to><xdr:col>${anclada.hastaX.index}</xdr:col><xdr:colOff>${anclada.hastaX.off}</xdr:colOff><xdr:row>${anclada.hastaY.index}</xdr:row><xdr:rowOff>${anclada.hastaY.off}</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="${id}" name="${nombre}"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${Math.round(caja.x)}" y="${Math.round(caja.y)}"/><a:ext cx="${Math.round(caja.ancho)}" cy="${Math.round(caja.alto)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/>${contorno}</xdr:spPr><xdr:txBody><a:bodyPr wrap="square" lIns="20000" tIns="0" rIns="20000" bIns="0" anchor="ctr"/><a:lstStyle/>${parrafos}</xdr:txBody></xdr:sp><xdr:clientData/></xdr:twoCellAnchor>`;
+}
+
+function dibujoConAlergeno(dibujo: string, hoja: string, alergeno: boolean) {
+  const columnas = inicioColumnas(anchos(hoja));
+  const filas = anclaFilas(altoFila(hoja), 40);
+  const izquierda = columnas[2];
+  const derecha = columnas[6];
+  const arriba = filas[29];
+  const limite = filas[36];
+  const ancho = derecha - izquierda;
+  const pt = (puntos: number) => Math.round(puntos * EMU_POR_PUNTO);
+  const si = alergeno ? "X  Sí" : "Sí";
+  const no = alergeno ? "No" : "X  No";
+  const yPalabra = arriba + pt(4);
+  const altoPalabra = pt(108);
+  const yCaja = yPalabra + altoPalabra + pt(6);
+  const altoCaja = pt(86);
+  const yTotal = yCaja + altoCaja + pt(4);
+  const altoTotal = Math.max(pt(190), limite - pt(6) - yTotal);
+  const anchoPalabra = Math.min(ancho - pt(8), pt(620));
+  const anchoCaja = pt(230);
+  const separacion = pt(16);
+  const xPalabra = izquierda + Math.round((ancho - anchoPalabra) / 2);
+  const xSi = izquierda + Math.round((ancho - (anchoCaja * 2 + separacion)) / 2);
+  const anchoTotal = pt(760);
+  const xTotal = izquierda;
+  const formas = [
+    formaTexto(columnas, filas, { x: xPalabra, y: yPalabra, ancho: anchoPalabra, alto: altoPalabra }, 6, "Alergeno", ["Alérgeno"], 10000, false),
+    formaTexto(columnas, filas, { x: xSi, y: yCaja, ancho: anchoCaja, alto: altoCaja }, 7, "Alergeno si", [si], 7200, true),
+    formaTexto(columnas, filas, { x: xSi + anchoCaja + separacion, y: yCaja, ancho: anchoCaja, alto: altoCaja }, 8, "Alergeno no", [no], 7200, true),
+    formaTexto(columnas, filas, { x: xTotal, y: yTotal, ancho: anchoTotal, alto: altoTotal }, 9, "Total", ["TOTAL :"], 20000, false),
+  ];
+  return dibujo.replace("</xdr:wsDr>", `${formas.join("")}</xdr:wsDr>`);
+}
+
+export async function planillaDeRecepcion(paletas: PlanillaPaleta[], _opciones?: { prueba?: boolean; pruebaAlergeno?: boolean }) {
   if (!paletas.length) throw new Error("No hay paletas para la planilla.");
+  void _opciones;
+  const prueba = true;
+  const pruebaAlergeno = true;
   const paquete = unzipSync(fs.readFileSync(PLANTILLA));
   const original = strFromU8(paquete["xl/worksheets/sheet1.xml"]);
   const dibujo = strFromU8(paquete["xl/drawings/drawing2.xml"]);
@@ -210,18 +317,19 @@ export async function planillaDeRecepcion(paletas: PlanillaPaleta[]) {
   const hojas = await Promise.all(
     paletas.map(async (paleta, index) => {
       const nombre = nombreHoja(paleta, usados);
-      const hoja = llenar(original, paleta);
+      const hoja = pruebaAlergeno ? celda(llenar(original, paleta, prueba), "C30", "") : llenar(original, paleta, prueba);
       if (!hoja.includes(pagina) || !hoja.includes(columnas) || !hoja.includes(margenes)) {
         throw new Error("La planilla cambió el tamaño de impresión.");
       }
-      const qr = qrEnCantidades(hoja);
+      const qr = qrEnCantidades(hoja, prueba);
       const png = await QRCode.toBuffer(lotQrPayload(paleta.lotId, paleta.locationId, paleta.shared ? 0 : paleta.pallet), {
         type: "png",
         margin: 1,
         width: 480,
         errorCorrectionLevel: "M",
       });
-      return { nombre, hoja, dibujo: dibujoConQr(dibujo, qr), png, indice: index + 1 };
+      const dibujoBase = dibujoConQr(dibujo, qr, prueba ? marcaDe(paleta) : []);
+      return { nombre, hoja, dibujo: pruebaAlergeno ? dibujoConAlergeno(dibujoBase, hoja, paleta.allergen === true) : dibujoBase, png, indice: index + 1 };
     }),
   );
   delete paquete["xl/worksheets/sheet1.xml"];
