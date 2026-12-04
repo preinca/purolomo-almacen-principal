@@ -6,6 +6,7 @@ const nextConfig: NextConfig = {
   outputFileTracingIncludes: {
     "/etiquetas/planilla": ["./plantillas/22-LIF-018.xlsx"],
     "/etiquetas/planilla/[lotId]": ["./plantillas/22-LIF-018.xlsx"],
+    "/etiquetas/planilla/parcial/[id]": ["./plantillas/22-LIF-018.xlsx"],
   },
 };
 

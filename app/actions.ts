@@ -243,7 +243,7 @@ export async function resolverSalida(_state: TrayState, formData: FormData): Pro
     }
     return {
       saved: true,
-      message: result.partialLabelId ? "Salida aprobada. Imprime la etiqueta de lo que salió." : "Salida aprobada. La paleta ya salió del inventario.",
+      message: result.partialLabelId ? "Salida aprobada. Imprime la planilla de lo que salió." : "Salida aprobada. La paleta ya salió del inventario.",
       partialLabelId: result.partialLabelId ?? undefined,
     };
   } catch (error) {

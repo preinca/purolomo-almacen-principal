@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { BotonPlanilla } from "@/components/boton-planilla";
 import { destinoLabel } from "@/lib/destinos";
 import { formatDate, formatInt, formatQty, formatLocation, formatWhen } from "@/lib/format";
 import type { ExitDestination, Measure } from "@/lib/types";
@@ -73,29 +74,15 @@ export function PartialLabelCard({ label }: { label: EtiquetaParcial }) {
             <Dato etiqueta="Registrada" valor={formatWhen(label.createdAt)} />
           </dl>
         </div>
-        <p className="mt-3 text-sm text-stone-600">{meters ? "Este QR se pega en los rollos que salieron." : "Este QR se pega en los sacos que salieron."} No sirve para despachar la paleta original.</p>
+        <p className="mt-3 text-sm text-stone-600">La planilla lleva los datos de lo que salió y el QR para pegarlo en esos {meters ? "rollos" : "sacos"}. No sirve para despachar la paleta original.</p>
         <div className="no-print mt-3">
-          <button type="button" className="btn" onClick={() => imprimirEtiqueta(label.id)}>
-            Imprimir etiqueta
-          </button>
+          <BotonPlanilla href={`/etiquetas/planilla/parcial/${encodeURIComponent(label.id)}`} className="btn">
+            Imprimir planilla
+          </BotonPlanilla>
         </div>
       </article>
     </>
   );
-}
-
-function imprimirEtiqueta(id: string) {
-  document.body.classList.add("imprimir-una");
-  document.querySelectorAll<HTMLElement>(".print-label").forEach((etiqueta) => {
-    etiqueta.classList.toggle("imprimir-esta", etiqueta.dataset.etiqueta === id);
-  });
-  const limpiar = () => {
-    document.body.classList.remove("imprimir-una");
-    document.querySelectorAll(".imprimir-esta").forEach((etiqueta) => etiqueta.classList.remove("imprimir-esta"));
-    window.removeEventListener("afterprint", limpiar);
-  };
-  window.addEventListener("afterprint", limpiar);
-  window.print();
 }
 
 function Dato({ etiqueta, valor }: { etiqueta: string; valor: string }) {

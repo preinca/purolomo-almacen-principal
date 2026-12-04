@@ -1,7 +1,7 @@
 const messages: Record<string, string> = {
   entrada: "Entrada registrada. Imprime las planillas, una hoja por paleta, y aparte la lista para quien coloca las paletas.",
   salida: "Salida registrada. Queda saldo en la misma ubicación.",
-  "salida-parcial": "Salida parcial registrada. Imprime el QR para pegarlo en esos sacos. La paleta original conserva el resto.",
+  "salida-parcial": "Salida parcial registrada. Imprime la planilla de lo que salió. La paleta original conserva el resto.",
   "salida-libre": "Salida registrada. La ubicación del QR quedó libre.",
   descarte: "Descarte registrado. Esos kilos se descontaron de la paleta original.",
   "descarte-libre": "Descarte registrado. La paleta quedó sin saldo y la ubicación se liberó.",

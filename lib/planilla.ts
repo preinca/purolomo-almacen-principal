@@ -20,6 +20,7 @@ export type PlanillaPaleta = {
   documentRef: string;
   measure: Measure;
   proveedor?: string;
+  qr?: string;
 };
 
 const PLANTILLA = path.join(process.cwd(), "plantillas", "22-LIF-018.xlsx");
@@ -322,7 +323,7 @@ export async function planillaDeRecepcion(paletas: PlanillaPaleta[], _opciones?:
         throw new Error("La planilla cambió el tamaño de impresión.");
       }
       const qr = qrEnCantidades(hoja, prueba);
-      const png = await QRCode.toBuffer(lotQrPayload(paleta.lotId, paleta.locationId, paleta.shared ? 0 : paleta.pallet), {
+      const png = await QRCode.toBuffer(paleta.qr?.trim() || lotQrPayload(paleta.lotId, paleta.locationId, paleta.shared ? 0 : paleta.pallet), {
         type: "png",
         margin: 1,
         width: 480,

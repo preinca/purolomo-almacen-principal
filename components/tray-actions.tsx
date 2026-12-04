@@ -12,7 +12,7 @@ export function TrayActions({ id, blocked }: { id: string; blocked: boolean }) {
         {state.message}{" "}
         {state.partialLabelId ? (
           <Link href={`/bandeja?etiqueta=${encodeURIComponent(state.partialLabelId)}`} prefetch={false} className="font-semibold text-copper hover:underline">
-            Ver etiqueta
+            Imprimir planilla
           </Link>
         ) : null}
       </p>

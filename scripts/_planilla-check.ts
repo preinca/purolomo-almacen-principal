@@ -88,6 +88,27 @@ assert.match(html, /01\/05\/2027/);
 assert.match(html, /data:image\/png/);
 assert.equal(html.includes("ALÉRGENO"), false);
 assert.equal(html.includes("REFERENCIA"), false);
+const parcial = await planillaDeRecepcion([
+  {
+    lotId: "LT-2026-019",
+    locationId: "14C08",
+    pallet: 2,
+    productCode: "MPCM01065",
+    productName: "Proteina Texturizada de Soya Molida",
+    allergen: true,
+    units: 8,
+    weightPerUnit: 25,
+    receivedAt: "2026-12-03",
+    expiresAt: "2027-05-01",
+    documentRef: "CORPORACION TERRANOVA",
+    proveedor: "CORPORACION TERRANOVA",
+    measure: "kg",
+    qr: "PARCIAL|SP-9|LT-2026-019|14C08|02|8|25.000|200.000",
+  },
+]);
+const hojaParcial = strFromU8(unzipSync(parcial)["xl/worksheets/paleta1.xml"]);
+assert.match(hojaParcial, /<c r="H27"[^>]*>\s*<v>8<\/v>/);
+assert.match(htmlDePlanilla(parcial), /CORPORACION TERRANOVA/);
 console.log("planilla ok", archivo.byteLength, columnas.join(","), filas.join(","));
 }
 
