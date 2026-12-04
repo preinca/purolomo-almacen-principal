@@ -63,8 +63,11 @@ function referencia(paleta: PlanillaPaleta) {
 }
 
 function marcaDe(paleta: PlanillaPaleta) {
-  const cual = paleta.shared || paleta.pallet === 0 ? "Sobrante" : paleta.pallet != null ? `Paleta ${String(paleta.pallet).padStart(2, "0")}` : "";
-  return [paleta.locationId, cual].filter(Boolean);
+  if (paleta.shared || paleta.pallet === 0) return [paleta.locationId, "Sobrante"].filter(Boolean);
+  if (paleta.pallet == null) return [paleta.locationId].filter(Boolean);
+  const numero = String(paleta.pallet).padStart(2, "0");
+  if (numero.length >= 5) return [paleta.locationId, "Paleta", numero].filter(Boolean);
+  return [paleta.locationId, `Paleta ${numero}`].filter(Boolean);
 }
 
 function llenar(hoja: string, paleta: PlanillaPaleta, prueba: boolean) {
@@ -194,7 +197,8 @@ function dibujoConQr(dibujo: string, qr: ReturnType<typeof qrEnCantidades>, line
   const marca = qr.texto
     ? `<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>${qr.texto.desdeX.index}</xdr:col><xdr:colOff>${qr.texto.desdeX.off}</xdr:colOff><xdr:row>${qr.texto.desdeY.index}</xdr:row><xdr:rowOff>${qr.texto.desdeY.off}</xdr:rowOff></xdr:from><xdr:to><xdr:col>${qr.texto.hastaX.index}</xdr:col><xdr:colOff>${qr.texto.hastaX.off}</xdr:colOff><xdr:row>${qr.texto.hastaY.index}</xdr:row><xdr:rowOff>${qr.texto.hastaY.off}</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="5" name="Ubicacion paleta"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${Math.round(qr.texto.x)}" y="${Math.round(qr.texto.y)}"/><a:ext cx="${Math.round(qr.texto.ancho)}" cy="${Math.round(qr.texto.alto)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/>${lineas
         .map((linea, index) => {
-          const altoLinea = index === 0 ? qr.texto!.alto * 0.56 : qr.texto!.alto * 0.44;
+          const ubicacion = lineas.length >= 3 ? qr.texto!.alto * 0.42 : qr.texto!.alto * 0.56;
+          const altoLinea = index === 0 ? ubicacion : (qr.texto!.alto - ubicacion) / Math.max(lineas.length - 1, 1);
           const factor = Math.max(linea.length, 1) * (index === 0 ? 0.7 : 0.55);
           const porAncho = qr.texto!.ancho / EMU_POR_PUNTO / factor;
           const porAlto = (altoLinea / EMU_POR_PUNTO) * 0.8;

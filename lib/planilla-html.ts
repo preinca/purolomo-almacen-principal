@@ -128,6 +128,7 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
   const grid = medida(hoja);
   const s = (valor: number) => Math.round(valor * escala * 100) / 100;
   const uniones = new Map<string, { col: number; fila: number; col2: number; fila2: number }>();
+  const marco = new Map<string, { col: number; fila: number; col2: number; fila2: number }>();
   const cubiertas = new Set<string>();
   for (const merge of hoja.matchAll(/<mergeCell ref="([A-Z]+)(\d+):([A-Z]+)(\d+)"/g)) {
     const col = columna(merge[1]);
@@ -135,9 +136,11 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
     const col2 = columna(merge[3]);
     const fila2 = Number(merge[4]) - 1;
     if (col >= COLUMNAS || fila >= FILAS) continue;
-    uniones.set(`${col},${fila}`, { col, fila, col2: Math.min(col2, COLUMNAS - 1), fila2: Math.min(fila2, FILAS - 1) });
-    for (let y = fila; y <= fila2 && y < FILAS; y += 1) {
-      for (let x = col; x <= col2 && x < COLUMNAS; x += 1) {
+    const union = { col, fila, col2: Math.min(col2, COLUMNAS - 1), fila2: Math.min(fila2, FILAS - 1) };
+    uniones.set(`${col},${fila}`, union);
+    for (let y = fila; y <= union.fila2; y += 1) {
+      for (let x = col; x <= union.col2; x += 1) {
+        marco.set(`${x},${y}`, union);
         if (x !== col || y !== fila) cubiertas.add(`${x},${y}`);
       }
     }
@@ -152,16 +155,17 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
     const estilo = estilos.xfs[Number(celda[3].match(/\ss="(\d+)"/)?.[1] ?? 0)] ?? vacio;
     const rect = caja(grid, col, fila);
     const borde = estilo.borde;
+    const grupo = marco.get(`${col},${fila}`);
     const trazo = (grueso: number, x: number, y: number, w: number, h: number, vertical: boolean) => {
       if (grueso <= 0 || w <= 0 || h <= 0) return;
       const ancho = vertical ? Math.max(1, s(w)) : s(w);
       const alto = vertical ? s(h) : Math.max(1, s(h));
       lineas.push(`<div style="position:absolute;left:${s(x)}px;top:${s(y)}px;width:${ancho}px;height:${alto}px;background:#000"></div>`);
     };
-    trazo(borde.l, rect.x, rect.y, borde.l, rect.h, true);
-    trazo(borde.r, rect.x + rect.w - borde.r, rect.y, borde.r, rect.h, true);
-    trazo(borde.t, rect.x, rect.y, rect.w, borde.t, false);
-    trazo(borde.b, rect.x, rect.y + rect.h - borde.b, rect.w, borde.b, false);
+    if (!grupo || col === grupo.col) trazo(borde.l, rect.x, rect.y, borde.l, rect.h, true);
+    if (!grupo || col === grupo.col2) trazo(borde.r, rect.x + rect.w - borde.r, rect.y, borde.r, rect.h, true);
+    if (!grupo || fila === grupo.fila) trazo(borde.t, rect.x, rect.y, rect.w, borde.t, false);
+    if (!grupo || fila === grupo.fila2) trazo(borde.b, rect.x, rect.y + rect.h - borde.b, rect.w, borde.b, false);
     if (cubiertas.has(`${col},${fila}`)) continue;
     const tipo = celda[3].match(/\bt="([^"]+)"/)?.[1] ?? "";
     const crudo = celda[4] ?? "";

@@ -109,6 +109,46 @@ const parcial = await planillaDeRecepcion([
 const hojaParcial = strFromU8(unzipSync(parcial)["xl/worksheets/paleta1.xml"]);
 assert.match(hojaParcial, /<c r="H27"[^>]*>\s*<v>8<\/v>/);
 assert.match(htmlDePlanilla(parcial), /CORPORACION TERRANOVA/);
+const cifras = await planillaDeRecepcion([
+  {
+    lotId: "LT-2026-019",
+    locationId: "14C08",
+    pallet: 1000,
+    productCode: "MPCM01065",
+    productName: "Proteina",
+    units: 1,
+    weightPerUnit: 1,
+    receivedAt: "2026-12-03",
+    expiresAt: "2027-05-01",
+    documentRef: "X",
+    measure: "kg",
+  },
+  {
+    lotId: "LT-2026-019",
+    locationId: "16D42",
+    pallet: 10000,
+    productCode: "MPCM01065",
+    productName: "Proteina",
+    units: 1,
+    weightPerUnit: 1,
+    receivedAt: "2026-12-03",
+    expiresAt: "2027-05-01",
+    documentRef: "X",
+    measure: "kg",
+  },
+]);
+const zipCifras = unzipSync(cifras);
+const dibujoCuatro = strFromU8(zipCifras["xl/drawings/paleta1.xml"]);
+const dibujoCinco = strFromU8(zipCifras["xl/drawings/paleta2.xml"]);
+assert.match(dibujoCuatro, /Paleta 1000/);
+assert.match(dibujoCinco, /<a:t>Paleta<\/a:t>/);
+assert.match(dibujoCinco, /<a:t>10000<\/a:t>/);
+assert.equal(dibujoCinco.includes("Paleta 10000"), false);
+const htmlCifras = htmlDePlanilla(cifras);
+assert.match(htmlCifras, /Paleta 1000/);
+assert.match(htmlCifras, />Paleta</);
+assert.match(htmlCifras, />10000</);
+assert.equal(htmlCifras.includes("Paleta 10000"), false);
 console.log("planilla ok", archivo.byteLength, columnas.join(","), filas.join(","));
 }
 
