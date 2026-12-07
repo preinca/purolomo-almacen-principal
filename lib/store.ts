@@ -4,6 +4,7 @@ import { daysAgoISO, isISODate, todayISO } from "./dates";
 import { destinoLabel } from "./destinos";
 import { medidaDe } from "./format";
 import { loteEsAlergeno, nombreEsAisladoDeSoya, productoEsAlergeno } from "./alergenos";
+import type { PaletaMapeo } from "./mapeo-excel";
 import { planReception, sameWeight, weightGapMessage } from "./pallets";
 import { parseLotQr } from "./qr";
 import type {
@@ -19,6 +20,7 @@ import type {
   PartialLabel,
   LotRow,
   MapCell,
+  Measure,
   Movement,
   MovementRow,
   PasilloItem,
@@ -702,7 +704,7 @@ export async function getDispatch(productId: string | null) {
 function dispatchRows(db: Database, productId: string | null) {
   const today = todayISO();
   const products = productMap(db);
-  const meta = new Map<string, { productId: string; productCode: string; productName: string; unit: string; allergen: boolean; shared: boolean; measure: "kg" | "m" }>();
+  const meta = new Map<string, { productId: string; productCode: string; productName: string; unit: string; allergen: boolean; shared: boolean; measure: Measure }>();
   const inputs: FefoInput[] = [];
   for (const stock of db.stocks) {
     if (stock.units <= 0) continue;
@@ -1127,7 +1129,7 @@ export async function getMap(rack: number) {
   };
 }
 
-export function createProduct(input: { code: string; name: string; unit: string; allergen?: boolean; packaging?: boolean }) {
+export function createProduct(input: { code: string; name: string; unit: string; allergen?: boolean; packaging?: boolean; packagingMeasure?: "m" | "u" }) {
   return update((db) => {
     const code = input.code.trim().toUpperCase();
     const name = input.name.trim();
@@ -1136,13 +1138,18 @@ export function createProduct(input: { code: string; name: string; unit: string;
     if (name.length < 2 || name.length > 80) fail("Indica el nombre del producto.");
     if (unit.length < 1 || unit.length > 20) fail("Indica la unidad, por ejemplo saco, caja o paquete.");
     if (db.products.some((product) => product.code === code)) fail("Ya existe un producto con ese código.");
+    const empaque = input.packaging === true;
+    if (empaque && input.packagingMeasure !== "m" && input.packagingMeasure !== "u") {
+      fail("Indica si el material de empaque se recibe en metros o en unidades.");
+    }
     const product: Product = {
       id: nextId(db, "PRD"),
       code,
       name,
       unit,
       allergen: input.allergen === true || nombreEsAisladoDeSoya(name),
-      packaging: input.packaging === true,
+      packaging: empaque,
+      measure: empaque ? input.packagingMeasure : "kg",
     };
     db.products.push(product);
     db.retirados = db.retirados.filter((item) => item !== code);
@@ -1267,7 +1274,15 @@ export function receive(input: ReceiveInput) {
     const product = db.products.find((item) => item.id === input.productId);
     if (!product) fail("Elige un producto del catálogo.");
     const measure = medidaDe(product);
-    if (!(input.totalKg > 0) || input.totalKg > 100000000) fail(measure === "m" ? "Los metros totales tienen que ser mayores que cero." : "Los kilos totales tienen que ser mayores que cero.");
+    if (!(input.totalKg > 0) || input.totalKg > 100000000) {
+      fail(
+        measure === "m"
+          ? "Los metros totales tienen que ser mayores que cero."
+          : measure === "u"
+            ? "Las unidades totales tienen que ser mayores que cero."
+            : "Los kilos totales tienen que ser mayores que cero.",
+      );
+    }
     const plan = planReception({
       palletCount: input.palletCount,
       unitsPerPallet: input.unitsPerPallet,
@@ -1482,7 +1497,9 @@ function applyDispatch(db: Database, stock: Stock, units: number, destination: E
         ? "Descarte. Ubicación liberada."
         : lot.measure === "m"
           ? "Descarte. Metros descontados de la paleta."
-          : "Descarte. Kilos descontados de la paleta."
+          : lot.measure === "u"
+            ? "Descarte. Unidades descontadas de la paleta."
+            : "Descarte. Kilos descontados de la paleta."
       : freed
         ? `${label}. Ubicación liberada.`
         : partialLabelId
@@ -1751,6 +1768,143 @@ export function movePallet(input: { stockId: string; locationId: string; observa
       });
     }
     return { lotId: lot.id, from, locationId: target };
+  });
+}
+
+export function sincronizarRacksDesdeMapeo(paletas: PaletaMapeo[], racks: number[]) {
+  const rackSet = new Set(racks);
+  const enRack = (id: string) => {
+    const rack = parseLocation(id)?.rack;
+    return rack != null && rackSet.has(rack);
+  };
+  return update((db) => {
+    const now = new Date().toISOString();
+    const removedStockIds = new Set<string>();
+  for (const stock of db.stocks) {
+    if (enRack(stock.locationId)) removedStockIds.add(stock.id);
+  }
+  db.stocks = db.stocks.filter((stock) => !removedStockIds.has(stock.id));
+  db.exitRequests = db.exitRequests.filter((item) => !removedStockIds.has(item.stockId));
+  db.partialLabels = db.partialLabels.filter((item) => !enRack(item.locationId));
+  db.labels = db.labels.filter((label) => !enRack(label.locationId));
+
+  const unblocked = db.blocks.filter((block) => enRack(block.locationId));
+  if (unblocked.length > 0) {
+    db.blocks = db.blocks.filter((block) => !enRack(block.locationId));
+    pushMovement(db, {
+      type: "desbloqueo",
+      lotId: null,
+      locationId: unblocked[0].locationId,
+      units: unblocked.length,
+      weight: 0,
+      note: "Liberado al sincronizar mapeo del almacén",
+      createdAt: now,
+    });
+  }
+
+  for (const lot of [...db.lots]) {
+    if (!db.stocks.some((stock) => stock.lotId === lot.id)) {
+      db.lots = db.lots.filter((item) => item.id !== lot.id);
+      db.labels = db.labels.filter((label) => label.lotId !== lot.id);
+    }
+  }
+
+  const productByCode = new Map(db.products.map((product) => [product.code.toUpperCase(), product]));
+  const palletOfLot = new Map<string, number>();
+  let createdProducts = 0;
+  let createdLots = 0;
+  const ordered = [...paletas].sort((a, b) => a.locationId.localeCompare(b.locationId, "es"));
+  const ubicaciones = new Set<string>();
+
+  for (const paleta of ordered) {
+    if (ubicaciones.has(paleta.locationId)) fail(`La ubicación ${paleta.locationId} aparece más de una vez en el mapeo.`);
+    ubicaciones.add(paleta.locationId);
+    if (!enRack(paleta.locationId)) fail(`La ubicación ${paleta.locationId} no pertenece a los racks indicados.`);
+    if (db.stocks.some((stock) => stock.locationId === paleta.locationId)) fail(`La ubicación ${paleta.locationId} sigue ocupada.`);
+
+    let product = productByCode.get(paleta.productCode);
+    if (!product) {
+      product = {
+        id: nextId(db, "PRD"),
+        code: paleta.productCode,
+        name: paleta.productName || paleta.productCode,
+        unit: "paleta",
+        measure: "kg",
+        allergen: productoEsAlergeno({ name: paleta.productName }),
+      };
+      db.products.push(product);
+      productByCode.set(paleta.productCode, product);
+      createdProducts += 1;
+    } else if (paleta.productName && product.name !== paleta.productName) {
+      product = { ...product, name: paleta.productName };
+      const index = db.products.findIndex((item) => item.id === product!.id);
+      if (index >= 0) db.products[index] = product;
+    }
+
+    let lot = db.lots.find((item) => item.id.toUpperCase() === paleta.lotId.toUpperCase());
+    if (!lot) {
+      const allergen = productoEsAlergeno(product);
+      lot = {
+        id: paleta.lotId,
+        productId: product.id,
+        unitsReceived: 0,
+        weightPerUnit: round3(paleta.weightKg),
+        receivedAt: paleta.receivedAt,
+        expiresAt: paleta.expiresAt,
+        documentRef: "Mapeo físico del almacén",
+        createdAt: now,
+        allergen,
+        measure: medidaDe(product),
+      };
+      db.lots.push(lot);
+      createdLots += 1;
+    } else if (lot.productId !== product.id) {
+      fail(`El lote ${paleta.lotId} ya existe con otro producto.`);
+    }
+
+    const pallet = (palletOfLot.get(lot.id) ?? 0) + 1;
+    palletOfLot.set(lot.id, pallet);
+    lot.unitsReceived += 1;
+    lot.palletCount = Math.max(lot.palletCount ?? 0, pallet);
+
+    db.stocks.push({
+      id: nextId(db, "ST"),
+      lotId: lot.id,
+      locationId: paleta.locationId,
+      units: 1,
+      temporary: false,
+      pallet,
+      weightPerUnit: round3(paleta.weightKg),
+    });
+    pushMovement(db, {
+      type: "entrada",
+      lotId: lot.id,
+      locationId: paleta.locationId,
+      units: 1,
+      weight: round3(paleta.weightKg),
+      note: `Mapeo rack · Paleta ${pallet}`,
+      createdAt: now,
+    });
+    rememberLabel(db, {
+      lotId: lot.id,
+      locationId: paleta.locationId,
+      createdAt: now,
+      pallet,
+      palletCount: lot.palletCount,
+      units: 1,
+      weightPerUnit: round3(paleta.weightKg),
+    });
+  }
+
+  ensureLabels(db);
+  return {
+    racks: [...rackSet].sort((a, b) => a - b),
+    paletas: ordered.length,
+    createdProducts,
+    createdLots,
+    unblocked: unblocked.length,
+    removedStocks: removedStockIds.size,
+  };
   });
 }
 

@@ -1,6 +1,6 @@
 export type Level = "A" | "B" | "C" | "D";
 
-export type Measure = "kg" | "m";
+export type Measure = "kg" | "m" | "u";
 
 export type LotStatus = "vigente" | "por-vencer" | "vencido" | "agotado";
 

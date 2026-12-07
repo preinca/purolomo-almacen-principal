@@ -35,7 +35,7 @@ export function LabelCard({ label }: { label: EtiquetaVista }) {
       : label.pallet != null
         ? String(label.pallet)
         : "—";
-  const meters = label.measure === "m";
+  const measure = label.measure ?? "kg";
   const archivo = `qr-${label.lotId}${label.pallet != null ? `-p${String(label.pallet).padStart(2, "0")}` : ""}.png`;
   return (
     <article className="solo-pantalla break-inside-avoid rounded-xl border border-line bg-white p-4 text-[#071422]">
@@ -70,8 +70,11 @@ export function LabelCard({ label }: { label: EtiquetaVista }) {
           <Dato etiqueta="Casillero" valor={formatLocation(label.locationId)} />
           <Dato etiqueta="Paleta" valor={paleta} />
           <Dato etiqueta="Unidades" valor={`${formatInt(label.units)} ${label.unit}`} />
-          <Dato etiqueta={meters ? `Mts por ${label.unit}` : "Kg por unidad"} valor={formatQty(label.weightPerUnit, meters ? "m" : "kg")} />
-          <Dato etiqueta={meters ? "Metros" : "Peso"} valor={formatQty(label.weight, meters ? "m" : "kg")} />
+          <Dato
+            etiqueta={measure === "m" ? `Mts por ${label.unit}` : measure === "u" ? `Und por ${label.unit}` : "Kg por unidad"}
+            valor={formatQty(label.weightPerUnit, measure)}
+          />
+          <Dato etiqueta={measure === "m" ? "Metros" : measure === "u" ? "Unidades" : "Peso"} valor={formatQty(label.weight, measure)} />
           <Dato etiqueta="Proveedor" valor={label.documentRef || "—"} />
         </dl>
       </div>

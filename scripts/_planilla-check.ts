@@ -68,10 +68,13 @@ assert.match(ancla, /r:embed="rId2"/);
 const hoja2 = strFromU8(zip["xl/worksheets/paleta2.xml"]);
 assert.match(strFromU8(zip["xl/drawings/paleta2.xml"]), /Sobrante/);
 assert.match(strFromU8(zip["xl/drawings/paleta2.xml"]), /X {2}No/);
+assert.match(hoja, /<c r="F37"[^>]*t="inlineStr"/);
+assert.match(hoja, /<c r="E37"[^>]*\ss="126"/);
+assert.equal(hoja.includes("<c r=\"J37\" t=\"inlineStr\">"), false);
 assert.match(hoja2, /<c r="H37"[^>]*t="inlineStr"/);
 assert.match(hoja2, /<c r="G37"[^>]*\ss="126"/);
 assert.match(hoja2, /<c r="E37"[^>]*\ss="77"/);
-assert.match(hoja, /<c r="E37"[^>]*\ss="126"/);
+assert.equal(hoja2.includes("<c r=\"F37\" t=\"inlineStr\">"), false);
 assert.match(strFromU8(zip["xl/workbook.xml"]), /'P02 14C08'!\$A\$1:\$L\$77/);
 assert.match(strFromU8(zip["xl/workbook.xml"]), /'SOB 01A17'!\$A\$1:\$L\$77/);
 assert.ok(!zip["xl/worksheets/sheet1.xml"]);
@@ -153,6 +156,26 @@ assert.match(htmlCifras, /Paleta 1000/);
 assert.match(htmlCifras, />Paleta</);
 assert.match(htmlCifras, />10000</);
 assert.equal(htmlCifras.includes("Paleta 10000"), false);
+const unidades = await planillaDeRecepcion([
+  {
+    lotId: "LT-2026-U37",
+    locationId: "05B12",
+    pallet: 1,
+    productCode: "MECM00999",
+    productName: "Caja de cartón",
+    units: 20,
+    weightPerUnit: 50,
+    receivedAt: "2026-12-03",
+    expiresAt: "2027-05-01",
+    documentRef: "FAC-U",
+    measure: "u",
+  },
+]);
+const hojaUnd = strFromU8(unzipSync(unidades)["xl/worksheets/paleta1.xml"]);
+assert.match(hojaUnd, /<c r="J37"[^>]*t="inlineStr"/);
+assert.match(hojaUnd, /<c r="I37"[^>]*\ss="126"/);
+assert.equal(hojaUnd.includes("<c r=\"F37\" t=\"inlineStr\">"), false);
+assert.equal(hojaUnd.includes("<c r=\"H37\" t=\"inlineStr\">"), false);
 console.log("planilla ok", archivo.byteLength, columnas.join(","), filas.join(","));
 }
 

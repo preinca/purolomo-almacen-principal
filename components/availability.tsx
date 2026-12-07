@@ -39,16 +39,19 @@ export type Availability = {
 
 export function measureAvailability(rows: Sample[]): Availability {
   const units = new Set(rows.map((row) => row.unit));
-  const kind: Measure = rows.length > 0 && rows.every((row) => row.measure === "m") ? "m" : "kg";
+  const medida = (row: Sample): Measure => row.measure ?? "kg";
+  const kind: Measure =
+    rows.length > 0 && rows.every((row) => medida(row) === medida(rows[0]!)) ? medida(rows[0]!) : "kg";
   const uniform = units.size <= 1;
   const availableOf = (row: Sample) => (uniform ? row.unitsAvailable : row.weightAvailable);
   const receivedOf = (row: Sample) => (uniform ? row.unitsReceived : row.unitsReceived * row.weightPerUnit);
   const received = rows.reduce((sum, row) => sum + receivedOf(row), 0);
   const available = rows.reduce((sum, row) => sum + availableOf(row), 0);
+  const qtyLabel = kind === "m" ? "mts" : kind === "u" ? "und" : "kg";
   return {
     uniform,
     kind,
-    unitLabel: uniform ? (rows[0]?.unit ?? "unidad") : kind === "m" ? "mts" : "kg",
+    unitLabel: uniform ? (rows[0]?.unit ?? "unidad") : qtyLabel,
     received,
     available,
     quantity: rows.reduce((sum, row) => sum + row.weightAvailable, 0),
@@ -71,17 +74,24 @@ function share(part: number, total: number) {
 
 function amountText(measure: Availability, value: number) {
   if (measure.uniform) return `${formatInt(value)} ${measure.unitLabel}`;
-  return measure.kind === "m" ? formatQty(value, "m") : formatKg(value);
+  if (measure.kind === "m") return formatQty(value, "m");
+  if (measure.kind === "u") return formatQty(value, "u");
+  return formatKg(value);
 }
 
 export function AvailabilitySummary({ rows, title, showReceivedPct = true }: { rows: LotRow[]; title: string; showReceivedPct?: boolean }) {
-  const meters = rows.filter((row) => row.measure === "m");
-  const kilos = rows.filter((row) => row.measure !== "m");
-  if (meters.length > 0 && kilos.length > 0) {
+  const medida = (row: LotRow): Measure => row.measure ?? "kg";
+  const grupos: { rows: LotRow[]; title: string }[] = [
+    { rows: rows.filter((row) => medida(row) === "kg"), title },
+    { rows: rows.filter((row) => medida(row) === "m"), title: "Disponible en metros" },
+    { rows: rows.filter((row) => medida(row) === "u"), title: "Disponible en unidades" },
+  ].filter((grupo) => grupo.rows.length > 0);
+  if (grupos.length > 1) {
     return (
       <>
-        <AvailabilitySummary rows={kilos} title={title} showReceivedPct={showReceivedPct} />
-        <AvailabilitySummary rows={meters} title="Disponible en metros" showReceivedPct={showReceivedPct} />
+        {grupos.map((grupo) => (
+          <AvailabilitySummary key={grupo.title} rows={grupo.rows} title={grupo.title} showReceivedPct={showReceivedPct} />
+        ))}
       </>
     );
   }

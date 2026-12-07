@@ -95,14 +95,22 @@ function llenar(hoja: string, paleta: PlanillaPaleta, prueba: boolean) {
   next = celda(next, "H25", Math.round(paleta.weightPerUnit * 1000) / 1000);
   next = celda(next, "H27", paleta.units);
   next = valorCache(next, "G30", Math.round(paleta.units * paleta.weightPerUnit * 1000) / 1000);
-  next = celda(next, "F37", paleta.measure === "m" ? "" : "X");
-  next = celda(next, "H37", paleta.measure === "m" ? "X" : "");
-  if (paleta.measure === "m") {
-    next = estilo(next, "E37", 77);
-    next = estilo(next, "E38", 77);
-    next = estilo(next, "G37", 126);
-    next = estilo(next, "G38", 127);
-  }
+  const medida = paleta.measure ?? "kg";
+  next = celda(next, "F37", medida === "kg" ? "X" : "");
+  next = celda(next, "H37", medida === "m" ? "X" : "");
+  next = celda(next, "J37", medida === "u" ? "X" : "");
+  const amarillo = medida === "kg" ? 126 : 77;
+  const amarilloBajo = medida === "kg" ? 127 : 77;
+  const amarilloM = medida === "m" ? 126 : 77;
+  const amarilloMBajo = medida === "m" ? 127 : 77;
+  const amarilloU = medida === "u" ? 126 : 77;
+  const amarilloUBajo = medida === "u" ? 127 : 77;
+  next = estilo(next, "E37", amarillo);
+  next = estilo(next, "E38", amarilloBajo);
+  next = estilo(next, "G37", amarilloM);
+  next = estilo(next, "G38", amarilloMBajo);
+  next = estilo(next, "I37", amarilloU);
+  next = estilo(next, "I38", amarilloUBajo);
   if (recibida != null) next = celda(next, "C43", recibida);
   if (vence != null) next = celda(next, "C57", vence);
   return next;

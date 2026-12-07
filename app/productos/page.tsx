@@ -4,6 +4,7 @@ import { Banner } from "@/components/banner";
 import { Confirmar } from "@/components/confirmar";
 import { PageHeader } from "@/components/page-header";
 import { ProductForm } from "@/components/product-form";
+import { etiquetaMedida } from "@/lib/format";
 import { StoreError, getProductCatalog, listSuppliers } from "@/lib/store";
 import { exigirSesion } from "@/lib/usuarios";
 
@@ -39,10 +40,9 @@ export default async function ProductosPage({ searchParams }: { searchParams: Pr
             <tr>
               <th>Código</th>
               <th>Nombre</th>
-              <th>Unidad</th>
+              <th>Medida</th>
               <th>Tipo</th>
               <th>Alérgeno</th>
-              <th>Lotes</th>
               {admin ? <th>Acción</th> : null}
             </tr>
           </thead>
@@ -52,12 +52,11 @@ export default async function ProductosPage({ searchParams }: { searchParams: Pr
                 <td className="font-mono">{product.code}</td>
                 <td>{product.name}</td>
                 <td>
-                  {product.unit}
-                  {product.measure === "m" ? <span className="mt-1 block text-xs text-stone-500">Se recibe en metros por rollo.</span> : null}
+                  {etiquetaMedida(product.measure ?? "kg")}
+                  <span className="mt-1 block text-xs text-stone-500">{product.unit}</span>
                 </td>
                 <td>{product.packaging ? "Empaque" : "Materia prima"}</td>
                 <td>{product.allergen ? <AllergenMark /> : <span className="text-sm text-stone-500">No</span>}</td>
-                <td className="tabular-nums">{product.lots}</td>
                 {admin ? (
                   <td>
                     <Confirmar

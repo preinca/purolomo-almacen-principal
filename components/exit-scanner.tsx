@@ -88,7 +88,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
   }, [camera, destination]);
 
   const discard = destination === "descarte";
-  const meters = preview?.measure === "m";
+  const measure = preview?.measure ?? "kg";
   const sacks = Number(units);
   const sackCount = Number.isInteger(sacks) && sacks >= 1 && preview != null && sacks <= preview.units ? sacks : 0;
   const kilos = preview != null && sackCount > 0 ? sackCount * preview.weightPerUnit : 0;
@@ -102,9 +102,11 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
           <h2 className="font-semibold">{discard ? "Escanear paleta a descartar" : "Escanear salida"}</h2>
           <p className="mt-1 text-sm text-[#5c5c5c]">
             {discard
-              ? meters
+              ? measure === "m"
                 ? "Escanea el QR de la paleta e indica los rollos. Esos metros se descuentan de la paleta original."
-                : "Escanea el QR de la paleta e indica los sacos. Esos kilos se descuentan de la paleta original."
+                : measure === "u"
+                  ? "Escanea el QR de la paleta e indica las unidades. Ese saldo se descuenta de la paleta original."
+                  : "Escanea el QR de la paleta e indica los sacos. Esos kilos se descuentan de la paleta original."
               : "La cámara lee el QR del lote. Ese código trae la ubicación y, si retiras todo el saldo, el espacio queda libre."}
           </p>
         </div>
@@ -165,7 +167,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
             </p>
           ) : null}
           <p className="tabular-nums">
-            Saldo {formatInt(preview.units)} {preview.unit} · {formatQty(preview.weight, meters ? "m" : "kg")}
+            Saldo {formatInt(preview.units)} {preview.unit} · {formatQty(preview.weight, measure)}
           </p>
           <p>
             Vence {formatDate(preview.expiresAt)} · {expiryPhrase(preview.expiresAt)}
@@ -197,7 +199,17 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
               ) : null}
               <div className="flex flex-wrap items-end gap-3">
                 <label className="text-sm font-medium">
-                  {discard ? (meters ? "Rollos a descartar" : "Sacos a descartar") : meters ? "Rollos que salen" : "Paquetes que salen"}
+                  {discard
+                    ? measure === "m"
+                      ? "Rollos a descartar"
+                      : measure === "u"
+                        ? "Unidades a descartar"
+                        : "Sacos a descartar"
+                    : measure === "m"
+                      ? "Rollos que salen"
+                      : measure === "u"
+                        ? "Unidades que salen"
+                        : "Paquetes que salen"}
                   <input
                     className="field w-28"
                     name="units"
@@ -222,12 +234,14 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
               <p className="text-sm">La paleta sigue en su casillero hasta que Calidad apruebe.</p>
               {!discard && !fullExit && sackCount > 0 ? (
                 <p className="text-sm">
-                  Si Calidad aprueba, se imprime un QR para pegar en estos {formatInt(sackCount)} {meters ? preview.unit : "sacos"} ({formatQty(kilos, meters ? "m" : "kg")}). La paleta original conserva el resto.
+                  Si Calidad aprueba, se imprime un QR para pegar en estos {formatInt(sackCount)}{" "}
+                  {measure === "m" || measure === "u" ? preview.unit : "sacos"} ({formatQty(kilos, measure)}). La paleta original conserva el resto.
                 </p>
               ) : null}
               {discard && sackCount > 0 ? (
                 <p className="text-sm tabular-nums">
-                  Si Calidad aprueba, se descuentan {formatQty(kilos, meters ? "m" : "kg")} de la paleta. Quedarían {formatInt(preview.units - sackCount)} {preview.unit} · {formatQty(preview.weight - kilos, meters ? "m" : "kg")}.
+                  Si Calidad aprueba, se descuentan {formatQty(kilos, measure)} de la paleta. Quedarían {formatInt(preview.units - sackCount)} {preview.unit} ·{" "}
+                  {formatQty(preview.weight - kilos, measure)}.
                 </p>
               ) : null}
             </div>

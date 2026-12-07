@@ -7,7 +7,15 @@ export function formatInt(value: number) {
 
 export function formatQty(value: number, measure: Measure = "kg") {
   const number = new Intl.NumberFormat("es-VE", { maximumFractionDigits: 3 }).format(value);
-  return `${number} ${measure === "m" ? "mts" : "kg"}`;
+  if (measure === "m") return `${number} mts`;
+  if (measure === "u") return `${number} und`;
+  return `${number} kg`;
+}
+
+export function etiquetaMedida(measure: Measure = "kg") {
+  if (measure === "m") return "Metros";
+  if (measure === "u") return "Unidades";
+  return "Kilogramos";
 }
 
 export function formatKg(value: number) {
@@ -15,7 +23,8 @@ export function formatKg(value: number) {
 }
 
 export function medidaDe(source: { code?: string; measure?: Measure | null } | null | undefined): Measure {
-  if (source?.code === "MECM00189" || source?.measure === "m") return "m";
+  if (source?.measure === "u") return "u";
+  if (source?.measure === "m" || source?.code === "MECM00189") return "m";
   return "kg";
 }
 

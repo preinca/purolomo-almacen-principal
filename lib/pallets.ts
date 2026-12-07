@@ -36,6 +36,7 @@ export function sameWeight(left: number, right: number) {
 
 export function weightGapMessage(arrangedKg: number, totalKg: number, measure: Measure = "kg") {
   if (measure === "m") return `El arreglo suma ${formatQty(arrangedKg, "m")} y los metros totales son ${formatQty(totalKg, "m")}.`;
+  if (measure === "u") return `El arreglo suma ${formatQty(arrangedKg, "u")} y las unidades totales son ${formatQty(totalKg, "u")}.`;
   return `El arreglo suma ${formatKg(arrangedKg)} y los kilos totales son ${formatKg(totalKg)}.`;
 }
 
@@ -58,11 +59,15 @@ export function planReception(input: {
   exceptions: { count: number | null; units: number | null; weightPerUnit: number | null }[];
 }): ReceptionPlan {
   const meters = input.measure === "m";
+  const unidades = input.measure === "u";
   const countError = wholeNumber(input.palletCount, "Indica cuántas paletas trae el lote, hasta 400.", MAX_PALLETS);
   if (countError) return { ok: false, error: countError };
   const unitsError = wholeNumber(input.unitsPerPallet, "Indica las unidades enteras de cada paleta del arreglo.", 100000);
   if (unitsError) return { ok: false, error: unitsError };
-  const kgError = kilos(input.weightPerUnit, meters ? "Indica los metros de cada rollo en el arreglo." : "Indica los kilos de cada unidad en el arreglo.");
+  const kgError = kilos(
+    input.weightPerUnit,
+    meters ? "Indica los metros de cada rollo en el arreglo." : unidades ? "Indica las unidades de cada bulto en el arreglo." : "Indica los kilos de cada unidad en el arreglo.",
+  );
   if (kgError) return { ok: false, error: kgError };
 
   const palletCount = input.palletCount ?? 0;
@@ -84,10 +89,14 @@ export function planReception(input: {
       row.count === 0
         ? meters
           ? "Indica los metros de cada rollo del sobrante."
-          : "Indica los kilos de cada unidad del sobrante."
+          : unidades
+            ? "Indica las unidades de cada bulto del sobrante."
+            : "Indica los kilos de cada unidad del sobrante."
         : meters
           ? "Indica los metros de cada rollo en las paletas con otro arreglo."
-          : "Indica los kilos de cada unidad en las paletas con otro arreglo.",
+          : unidades
+            ? "Indica las unidades de cada bulto en las paletas con otro arreglo."
+            : "Indica los kilos de cada unidad en las paletas con otro arreglo.",
     );
     if (rowKg) return { ok: false, error: rowKg };
     if (row.count === 0) {

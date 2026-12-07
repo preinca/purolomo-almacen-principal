@@ -26,7 +26,8 @@ export type EtiquetaParcial = {
 };
 
 export function PartialLabelCard({ label }: { label: EtiquetaParcial }) {
-  const meters = label.measure === "m";
+  const measure = label.measure ?? "kg";
+  const pieza = measure === "m" || measure === "u" ? label.unit : "sacos";
   const paleta = label.pallet != null && label.pallet > 0 ? String(label.pallet).padStart(2, "0") : "";
   return (
     <>
@@ -39,9 +40,9 @@ export function PartialLabelCard({ label }: { label: EtiquetaParcial }) {
           {label.locationId}
         </p>
         <p className="truncate text-center text-[7pt] leading-tight">
-          {formatInt(label.units)} {meters ? label.unit : "sacos"} · {formatQty(label.weightPerUnit, meters ? "m" : "kg")} c/u
+          {formatInt(label.units)} {pieza} · {formatQty(label.weightPerUnit, measure)} c/u
         </p>
-        <p className="truncate text-center text-[7pt] font-semibold leading-tight">Total {formatQty(label.weight, meters ? "m" : "kg")}</p>
+        <p className="truncate text-center text-[7pt] font-semibold leading-tight">Total {formatQty(label.weight, measure)}</p>
         {label.allergen ? <p className="truncate text-center text-[7pt] font-bold leading-tight text-[#9f0a14]">ALÉRGENO</p> : null}
       </article>
       <article className="solo-pantalla break-inside-avoid rounded-xl border border-line bg-white p-4 text-[#071422]">
@@ -66,15 +67,23 @@ export function PartialLabelCard({ label }: { label: EtiquetaParcial }) {
             <Dato etiqueta="Casillero" valor={formatLocation(label.locationId)} />
             <Dato etiqueta="Producto" valor={label.allergen ? `${label.productName} · Alérgeno` : label.productName} />
             <Dato etiqueta="Código" valor={label.productCode} />
-            <Dato etiqueta={meters ? "Rollos" : "Sacos"} valor={`${formatInt(label.units)} ${label.unit}`} />
-            <Dato etiqueta={meters ? `Mts por ${label.unit}` : "Kg por saco"} valor={formatQty(label.weightPerUnit, meters ? "m" : "kg")} />
-            <Dato etiqueta={meters ? "Metros" : "Peso total"} valor={formatQty(label.weight, meters ? "m" : "kg")} />
+            <Dato
+              etiqueta={measure === "m" ? "Rollos" : measure === "u" ? "Unidades" : "Sacos"}
+              valor={`${formatInt(label.units)} ${label.unit}`}
+            />
+            <Dato
+              etiqueta={measure === "m" ? `Mts por ${label.unit}` : measure === "u" ? `Und por ${label.unit}` : "Kg por saco"}
+              valor={formatQty(label.weightPerUnit, measure)}
+            />
+            <Dato etiqueta={measure === "m" ? "Metros" : measure === "u" ? "Unidades" : "Peso total"} valor={formatQty(label.weight, measure)} />
             <Dato etiqueta="Destino" valor={destinoLabel(label.destination)} />
             <Dato etiqueta="Vencimiento" valor={label.expiresAt ? formatDate(label.expiresAt) : "—"} />
             <Dato etiqueta="Registrada" valor={formatWhen(label.createdAt)} />
           </dl>
         </div>
-        <p className="mt-3 text-sm text-stone-600">La planilla lleva los datos de lo que salió y el QR para pegarlo en esos {meters ? "rollos" : "sacos"}. No sirve para despachar la paleta original.</p>
+        <p className="mt-3 text-sm text-stone-600">
+          La planilla lleva los datos de lo que salió y el QR para pegarlo en esos {measure === "m" ? "rollos" : measure === "u" ? label.unit : "sacos"}. No sirve para despachar la paleta original.
+        </p>
         <div className="no-print mt-3">
           <BotonPlanilla href={`/etiquetas/planilla/parcial/${encodeURIComponent(label.id)}`} className="btn">
             Imprimir planilla

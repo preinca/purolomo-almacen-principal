@@ -188,8 +188,12 @@ export function ReceiveForm({
   }
   const product = products.find((item) => item.id === productId);
   const unitName = product?.unit || "unidad";
-  const meters = product?.measure === "m";
-  const qty = (value: number) => formatQty(value, meters ? "m" : "kg");
+  const measure = product?.measure ?? "kg";
+  const qty = (value: number) => formatQty(value, measure);
+  const totalCantidad =
+    measure === "m" ? "metros totales" : measure === "u" ? "unidades totales" : "kilos totales";
+  const porUnidad =
+    measure === "m" ? `Mts por ${unitName}` : measure === "u" ? `Und por ${unitName}` : `Kg por ${unitName}`;
   const plan = useMemo(
     () =>
       planReception({
@@ -197,30 +201,34 @@ export function ReceiveForm({
         unitsPerPallet: toNumber(unitsPerPallet),
         weightPerUnit: toNumber(kgEach),
         packaging: product?.packaging === true,
-        measure: meters ? "m" : "kg",
+        measure,
         exceptions: exceptions.map((row) => ({
           count: toNumber(row.count),
           units: toNumber(row.units),
           weightPerUnit: toNumber(row.kg),
         })),
       }),
-    [palletCount, unitsPerPallet, kgEach, exceptions, product?.packaging, meters],
+    [palletCount, unitsPerPallet, kgEach, exceptions, product?.packaging, measure],
   );
   const enteredKg = toNumber(totalKg);
   const aligned = plan.ok && enteredKg != null && enteredKg > 0 && sameWeight(plan.totalKg, enteredKg);
   const summaryError = !plan.ok
     ? plan.error
     : enteredKg == null
-      ? meters
+      ? measure === "m"
         ? "Indica los metros totales del camión."
-        : "Indica los kilos totales del camión."
+        : measure === "u"
+          ? "Indica las unidades totales del camión."
+          : "Indica los kilos totales del camión."
       : enteredKg <= 0
-        ? meters
+        ? measure === "m"
           ? "Los metros totales tienen que ser mayores que cero."
-          : "Los kilos totales tienen que ser mayores que cero."
+          : measure === "u"
+            ? "Las unidades totales tienen que ser mayores que cero."
+            : "Los kilos totales tienen que ser mayores que cero."
         : aligned
           ? null
-          : weightGapMessage(plan.totalKg, enteredKg, meters ? "m" : "kg");
+          : weightGapMessage(plan.totalKg, enteredKg, measure);
   const palletTotal = plan.ok ? plan.pallets.length : 0;
   const full = freeSlots === 0;
   const slotsNeeded = full ? 0 : Math.min(palletTotal, freeSlots);
@@ -306,9 +314,11 @@ export function ReceiveForm({
         </label>
         {product?.packaging ? (
           <p className="rounded-md border border-line bg-paper px-3 py-2 text-sm leading-6 md:col-span-2">
-            {meters
-              ? "Cinta de embalar. Cada rollo se registra en metros, no en kilos. Si el sobrante no alcanza para una paleta, pon 0 en la variación. Ese sobrante se guarda encima de una paleta y comparte su casillero. Esa ubicación se elige a mano."
-              : "Material de empaque. Si el sobrante no alcanza para una paleta, pon 0 en la variación. Ese sobrante se guarda encima de una paleta y comparte su casillero. Esa ubicación se elige a mano."}
+            {measure === "m"
+              ? "Cinta de embalar. Cada rollo se registra en metros. Si el sobrante no alcanza para una paleta, pon 0 en la variación. Ese sobrante se guarda encima de una paleta y comparte su casillero. Esa ubicación se elige a mano."
+              : measure === "u"
+                ? "Material de empaque que se cuenta en unidades. Si el sobrante no alcanza para una paleta, pon 0 en la variación. Ese sobrante se guarda encima de una paleta y comparte su casillero. Esa ubicación se elige a mano."
+                : "Material de empaque. Si el sobrante no alcanza para una paleta, pon 0 en la variación. Ese sobrante se guarda encima de una paleta y comparte su casillero. Esa ubicación se elige a mano."}
           </p>
         ) : null}
         {product?.allergen ? (
@@ -332,7 +342,7 @@ export function ReceiveForm({
           />
         </label>
         <label className="block text-sm font-medium md:col-span-2">
-          {meters ? "Metros totales" : "Kilos totales"}
+          {measure === "m" ? "Metros totales" : measure === "u" ? "Unidades totales" : "Kilos totales"}
           <input className="field" name="totalKg" type="number" min="0.001" step="0.001" required value={totalKg} onChange={(event) => update({ totalKg: event.target.value })} />
         </label>
         <label className="block text-sm font-medium">
@@ -347,9 +357,11 @@ export function ReceiveForm({
       <fieldset className="rounded-lg border border-line p-4">
         <legend className="px-1 text-sm font-semibold">Arreglo del lote</legend>
         <p className="text-sm leading-6 text-stone-700">
-          {meters
+          {measure === "m"
             ? "Paletas, rollos en cada paleta y metros de cada rollo. Con eso se calcula cuántos metros lleva cada paleta."
-            : "Paletas, unidades en cada paleta y kilos de cada unidad. Con eso se calcula el peso de cada paleta."}
+            : measure === "u"
+              ? "Paletas, bultos en cada paleta y unidades de cada bulto. Con eso se calcula cuántas unidades lleva cada paleta."
+              : "Paletas, unidades en cada paleta y kilos de cada unidad. Con eso se calcula el peso de cada paleta."}
         </p>
         <div className="mt-3 grid gap-3 sm:grid-cols-3">
           <label className="block text-sm font-medium">
@@ -361,7 +373,7 @@ export function ReceiveForm({
             <input className="field" name="unitsPerPallet" type="number" min={1} step={1} required value={unitsPerPallet} onChange={(event) => update({ unitsPerPallet: event.target.value })} />
           </label>
           <label className="block text-sm font-medium">
-            {meters ? `Mts por ${unitName}` : `Kg por ${unitName}`}
+            {porUnidad}
             <input className="field" name="kgPerUnit" type="number" min="0.001" step="0.001" required value={kgEach} onChange={(event) => update({ kgEach: event.target.value })} />
           </label>
         </div>
@@ -369,7 +381,7 @@ export function ReceiveForm({
       <fieldset className="rounded-lg border border-line p-4">
         <legend className="px-1 text-sm font-semibold">Paletas con otro arreglo</legend>
         <p className="text-sm leading-6 text-stone-700">
-          Estas paletas se descuentan del total. Por ejemplo, 2 paletas de 30 {unitName} × {meters ? "50 mts" : "25 kg"} cuando el resto va en 20 × {meters ? "50" : "25"}.
+          Estas paletas se descuentan del total. Por ejemplo, 2 paletas de 30 {unitName} × {measure === "m" ? "50 mts" : measure === "u" ? "50 und" : "25 kg"} cuando el resto va en 20 × {measure === "m" ? "50" : measure === "u" ? "50" : "25"}.
           {product?.packaging ? " En material de empaque puedes poner 0 paletas: ese sobrante no ocupa un casillero propio." : ""}
         </p>
         {exceptions.length === 0 ? null : (
@@ -385,7 +397,7 @@ export function ReceiveForm({
                   <input className="field" name="exUnits" type="number" min={1} step={1} required value={row.units} onChange={(event) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, units: event.target.value } : item)) })} />
                 </label>
                 <label className="block text-sm font-medium">
-                  {meters ? `Mts por ${unitName}` : `Kg por ${unitName}`}
+                  {porUnidad}
                   <input className="field" name="exKg" type="number" min="0.001" step="0.001" required value={row.kg} onChange={(event) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, kg: event.target.value } : item)) })} />
                 </label>
                 <button className="btn-quiet" type="button" onClick={() => update({ exceptions: exceptions.filter((item) => item.key !== row.key) })}>
@@ -405,12 +417,16 @@ export function ReceiveForm({
             {plan.lines.map((line, index) => (
               <li key={index}>
                 {line.shared
-                  ? meters
+                  ? measure === "m"
                     ? `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Mide ${qty(line.totalKg)} y comparte el casillero de una paleta.`
-                    : `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Pesa ${qty(line.totalKg)} y comparte el casillero de una paleta.`
-                  : meters
+                    : measure === "u"
+                      ? `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Suma ${qty(line.totalKg)} unidades y comparte el casillero de una paleta.`
+                      : `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Pesa ${qty(line.totalKg)} y comparte el casillero de una paleta.`
+                  : measure === "m"
                     ? `${formatInt(line.count)} paletas de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una mide ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`
-                    : `${formatInt(line.count)} paletas de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una pesa ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`}
+                    : measure === "u"
+                      ? `${formatInt(line.count)} paletas de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una suma ${qty(line.palletKg)} unidades. Subtotal ${qty(line.totalKg)}.`
+                      : `${formatInt(line.count)} paletas de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una pesa ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`}
               </li>
             ))}
           </ul>
@@ -418,10 +434,21 @@ export function ReceiveForm({
           <p>{plan.error}</p>
         )}
         <p className="mt-2 font-semibold tabular-nums">Total del arreglo: {plan.ok ? qty(plan.totalKg) : "—"}</p>
-        {summaryError ? <p className="mt-1 text-red-900">{summaryError}</p> : <p className="mt-1">{meters ? "Los metros totales coinciden con el arreglo." : "Los kilos totales coinciden con el arreglo."} Se van a generar {formatInt(labelCount)} etiquetas.</p>}
+        {summaryError ? (
+          <p className="mt-1 text-red-900">{summaryError}</p>
+        ) : (
+          <p className="mt-1">
+            {measure === "m"
+              ? "Los metros totales coinciden con el arreglo."
+              : measure === "u"
+                ? "Las unidades totales coinciden con el arreglo."
+                : "Los kilos totales coinciden con el arreglo."}{" "}
+            Se van a generar {formatInt(labelCount)} etiquetas.
+          </p>
+        )}
         {plan.ok && !aligned ? (
           <button className="btn-quiet mt-3" type="button" onClick={() => update({ totalKg: String(plan.totalKg) })}>
-            Usar {qty(plan.totalKg)} como {meters ? "metros totales" : "kilos totales"}
+            Usar {qty(plan.totalKg)} como {totalCantidad}
           </button>
         ) : null}
       </div>

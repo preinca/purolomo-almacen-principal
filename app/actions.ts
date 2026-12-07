@@ -113,12 +113,18 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
 export async function createProduct(_state: ActionState, formData: FormData): Promise<ActionState> {
   await exigirRango(["administrador"]);
   try {
+    const packaging = formData.get("packaging") === "on";
+    const packagingMeasureRaw = str(formData, "packagingMeasure");
+    if (packaging && packagingMeasureRaw !== "m" && packagingMeasureRaw !== "u") {
+      return { error: "Indica si el material de empaque se recibe en metros o en unidades." };
+    }
     const product = await createProductInStore({
       code: str(formData, "code"),
       name: str(formData, "name"),
       unit: str(formData, "unit"),
       allergen: formData.get("allergen") === "on",
-      packaging: formData.get("packaging") === "on",
+      packaging,
+      packagingMeasure: packaging ? (packagingMeasureRaw as "m" | "u") : undefined,
     });
     revalidatePath("/productos");
     return { saved: true, allergen: product.allergen === true, packaging: product.packaging === true };
