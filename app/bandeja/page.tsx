@@ -69,6 +69,7 @@ export default async function BandejaPage({
               <p className="text-sm text-stone-600">
                 La marcó {item.requestedBy} · {formatWhen(item.requestedAt)}
               </p>
+              {item.observation ? <p className="text-sm">Observación: {item.observation}</p> : null}
               {aprueba ? <TrayActions id={item.id} blocked={!item.available} /> : <p className="text-sm text-stone-600">Espera la aprobación de Calidad.</p>}
             </article>
           ))}
@@ -96,6 +97,7 @@ export default async function BandejaPage({
               <p className="text-stone-600">
                 {item.decidedBy ?? "Calidad"} · {item.decidedAt ? formatWhen(item.decidedAt) : ""}
               </p>
+              {item.observation ? <p>Observación: {item.observation}</p> : null}
             </article>
           ))}
         </section>

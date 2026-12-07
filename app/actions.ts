@@ -202,7 +202,7 @@ export async function dispatchStock(_state: TrayState, formData: FormData): Prom
   if (!destino) return { error: "Elige el destino de la salida." };
   if (units == null) return { error: destino === "descarte" ? "Indica cuántos sacos se descartan." : "Indica cuántos paquetes salen." };
   try {
-    await requestExit({ stockId: str(formData, "stockId"), units, qr: str(formData, "qr"), destination: destino, requestedBy: sesion.nombre });
+    await requestExit({ stockId: str(formData, "stockId"), units, qr: str(formData, "qr"), destination: destino, requestedBy: sesion.nombre, observation: str(formData, "observacion") });
     return { saved: true, message: "Quedó en la bandeja. La paleta sigue en su casillero hasta que Calidad la apruebe." };
   } catch (error) {
     return { error: error instanceof StoreError ? error.message : "No se pudo enviar a la bandeja. Inténtalo de nuevo." };
@@ -218,7 +218,7 @@ export async function dispatchScanned(_state: TrayState, formData: FormData): Pr
   if (destino === "descarte" && units == null) return { error: "Indica cuántos sacos se descartan." };
   if (unitsText && units == null) return { error: "Indica cuántas unidades salen." };
   try {
-    await requestExitByQr({ qr: str(formData, "qr"), units, destination: destino, requestedBy: sesion.nombre });
+    await requestExitByQr({ qr: str(formData, "qr"), units, destination: destino, requestedBy: sesion.nombre, observation: str(formData, "observacion") });
     return { saved: true, message: "Quedó en la bandeja. La paleta sigue en su casillero hasta que Calidad la apruebe." };
   } catch (error) {
     return { error: error instanceof StoreError ? error.message : "No se pudo enviar a la bandeja. Inténtalo de nuevo." };
@@ -285,7 +285,7 @@ export async function movePallet(formData: FormData) {
   const back = `/inventario/${encodeURIComponent(lotId)}`;
   let message = "";
   try {
-    await movePalletInStore({ stockId: str(formData, "stockId"), locationId: str(formData, "locationId") });
+    await movePalletInStore({ stockId: str(formData, "stockId"), locationId: str(formData, "locationId"), observation: str(formData, "observacion") });
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
     message = error.message;

@@ -268,7 +268,14 @@ function assertQr(stock: Stock, lotId: string, qr: string) {
   if (parsed.locationId && parsed.locationId !== stock.locationId.toUpperCase() && !samePallet) fail("El QR corresponde a otra ubicación.");
 }
 
-function queueExit(db: Database, stock: Stock, units: number, destination: ExitDestination, requestedBy: string) {
+function fueraDeFefo(db: Database, stock: Stock) {
+  const lot = db.lots.find((item) => item.id === stock.lotId);
+  if (!lot) return true;
+  const puesto = fefoForProduct(db, lot.productId).find((row) => row.stockId === stock.id);
+  return puesto?.priority !== 1;
+}
+
+function queueExit(db: Database, stock: Stock, units: number, destination: ExitDestination, requestedBy: string, observation: string) {
   const lot = db.lots.find((item) => item.id === stock.lotId);
   if (!lot) fail("No se encontró el lote.");
   const discard = destination === "descarte";
@@ -278,6 +285,9 @@ function queueExit(db: Database, stock: Stock, units: number, destination: ExitD
   if (units > libre) {
     fail(libre < stock.units ? "Parte de esta paleta ya está en la bandeja. Solo puedes marcar el saldo que queda." : "La cantidad supera el saldo de la paleta.");
   }
+  const nota = observation.trim().replace(/\s+/g, " ");
+  if (!discard && fueraDeFefo(db, stock) && nota === "") fail("Indica en la observación por qué se despacha una paleta que FEFO no recomienda.");
+  if (nota.length > 240) fail("La observación es demasiado larga.");
   const request: ExitRequest = {
     id: nextId(db, "BS"),
     stockId: stock.id,
@@ -289,6 +299,7 @@ function queueExit(db: Database, stock: Stock, units: number, destination: ExitD
     destination,
     requestedBy: requestedBy.trim() || "Almacén",
     requestedAt: new Date().toISOString(),
+    observation: nota,
     status: "pendiente",
     decidedBy: null,
     decidedAt: null,
@@ -708,7 +719,17 @@ function dispatchRows(db: Database, productId: string | null) {
     });
   }
   const reserved = pendingByStock(db);
-  return rankFefo(inputs, today).map((row) => {
+  const ranked = rankFefo(inputs, today);
+  const primera = new Set<string>();
+  const vista = new Set<string>();
+  for (const row of ranked) {
+    if (row.expired) continue;
+    const productId = meta.get(row.stockId)?.productId ?? "";
+    if (vista.has(productId)) continue;
+    vista.add(productId);
+    primera.add(row.stockId);
+  }
+  return ranked.map((row) => {
     const product = meta.get(row.stockId);
     const held = reserved.get(row.stockId) ?? 0;
     const units = Math.max(0, row.units - held);
@@ -731,6 +752,7 @@ function dispatchRows(db: Database, productId: string | null) {
       allergen: product?.allergen ?? false,
       shared: product?.shared ?? false,
       measure: product?.measure ?? "kg",
+      recommended: primera.has(row.stockId),
     };
   });
 }
@@ -836,7 +858,7 @@ function localMonth(iso: string) {
 }
 
 function relocationEnds(note: string) {
-  const match = /^(.+?)\s*→\s*(.+)$/.exec(note.trim());
+  const match = /^(.+?)\s*→\s*([A-Za-z0-9]+)/.exec(note.trim());
   if (!match) return null;
   return { from: match[1].trim().toUpperCase(), to: match[2].trim().toUpperCase() };
 }
@@ -1403,7 +1425,7 @@ function resolveQrStock(db: Database, qr: string) {
   fail("Hay varias paletas de este lote. Escanea la etiqueta de la paleta.");
 }
 
-function applyDispatch(db: Database, stock: Stock, units: number, destination: ExitDestination | null) {
+function applyDispatch(db: Database, stock: Stock, units: number, destination: ExitDestination | null, observation?: string) {
   const lot = db.lots.find((item) => item.id === stock.lotId);
   if (!lot) fail("No se encontró el lote.");
   const product = db.products.find((item) => item.id === lot.productId);
@@ -1438,6 +1460,7 @@ function applyDispatch(db: Database, stock: Stock, units: number, destination: E
     };
     db.partialLabels.push(partial);
   }
+  const motivo = observation?.trim();
   const note = !destination
     ? freed
       ? "Salida confirmada. Ubicación liberada."
@@ -1453,13 +1476,14 @@ function applyDispatch(db: Database, stock: Stock, units: number, destination: E
         : partialLabelId
           ? `${label}. Etiqueta ${partialLabelId} de salida parcial de la paleta ${pallet ? String(pallet).padStart(2, "0") + " · " : ""}${location}.`
           : label;
+  const nota = motivo ? `${note} Observación: ${motivo}` : note;
   const movementId = pushMovement(db, {
     type: "salida",
     lotId: lot.id,
     locationId: location,
     units,
     weight,
-    note,
+    note: nota,
     createdAt,
     ...(destination ? { destination } : {}),
   });
@@ -1536,23 +1560,23 @@ export function dispatchByQr(input: { qr: string; units: number | null; destinat
   });
 }
 
-export function requestExit(input: { stockId: string; units: number; destination: ExitDestination; requestedBy: string; qr?: string | null }) {
+export function requestExit(input: { stockId: string; units: number; destination: ExitDestination; requestedBy: string; qr?: string | null; observation?: string }) {
   return update((db) => {
     const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
     if (!stock) fail("Ese saldo ya no está disponible.");
     const lot = db.lots.find((item) => item.id === stock.lotId);
     if (!lot) fail("No se encontró el lote.");
     assertQr(stock, lot.id, input.qr?.trim() ?? "");
-    return queueExit(db, stock, input.units, input.destination, input.requestedBy);
+    return queueExit(db, stock, input.units, input.destination, input.requestedBy, input.observation ?? "");
   });
 }
 
-export function requestExitByQr(input: { qr: string; units: number | null; destination: ExitDestination; requestedBy: string }) {
+export function requestExitByQr(input: { qr: string; units: number | null; destination: ExitDestination; requestedBy: string; observation?: string }) {
   return update((db) => {
     const stock = resolveQrStock(db, input.qr);
     const libre = stock.units - pendingUnits(db, stock.id);
     if (libre <= 0) fail("Esta paleta ya está en la bandeja de salida.");
-    return queueExit(db, stock, input.units ?? libre, input.destination, input.requestedBy);
+    return queueExit(db, stock, input.units ?? libre, input.destination, input.requestedBy, input.observation ?? "");
   });
 }
 
@@ -1575,7 +1599,7 @@ export function decideExit(input: { id: string; decision: "aprobada" | "rechazad
       const originalUnits = request.units;
       request.units = units;
       request.weight = originalUnits > 0 ? round3((request.weight / originalUnits) * units) : 0;
-      const result = applyDispatch(db, stock, units, "descarte");
+      const result = applyDispatch(db, stock, units, "descarte", request.observation);
       return { decision: "rechazada" as const, freed: result.freed, partialLabelId: null as string | null, destination: "descarte" as const, discardedUnits: units };
     }
     const stock = db.stocks.find((item) => item.id === request.stockId && item.units > 0);
@@ -1583,7 +1607,7 @@ export function decideExit(input: { id: string; decision: "aprobada" | "rechazad
     request.status = "aprobada";
     request.decidedBy = decidedBy;
     request.decidedAt = decidedAt;
-    const result = applyDispatch(db, stock, request.units, request.destination);
+    const result = applyDispatch(db, stock, request.units, request.destination, request.observation);
     return { decision: "aprobada" as const, freed: result.freed, partialLabelId: result.partialLabelId, destination: request.destination };
   });
 }
@@ -1614,6 +1638,7 @@ export async function getExitTray() {
       measure: medidaDe({ code: product?.code, measure: lot?.measure }),
       allergen: loteEsAlergeno(lot, product),
       shared: (stock?.shared ?? false) === true,
+      observation: item.observation?.trim() ?? "",
       available: stock != null && stock.units >= item.units,
     };
   };
@@ -1665,7 +1690,7 @@ export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack
   });
 }
 
-export function movePallet(input: { stockId: string; locationId: string }) {
+export function movePallet(input: { stockId: string; locationId: string; observation?: string }) {
   return update((db) => {
     const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
     if (!stock) fail("Ese saldo ya no está disponible.");
@@ -1681,6 +1706,9 @@ export function movePallet(input: { stockId: string; locationId: string }) {
       const hostThere = db.stocks.some((item) => item.units > 0 && item.shared !== true && item.locationId === target);
       if (!hostThere) fail("El sobrante se guarda sobre una paleta. Elige un casillero que ya esté ocupado.");
     } else if (occupied.has(target)) fail(`La ubicación ${target} ya tiene un lote.`);
+    const nota = (input.observation ?? "").trim().replace(/\s+/g, " ");
+    if (nota === "") fail("Indica en la observación por qué se cambia la paleta de casillero.");
+    if (nota.length > 240) fail("La observación es demasiado larga.");
     const from = stock.locationId;
     const lot = db.lots.find((item) => item.id === stock.lotId);
     if (!lot) fail("No se encontró el lote.");
@@ -1693,7 +1721,7 @@ export function movePallet(input: { stockId: string; locationId: string }) {
       locationId: target,
       units: stock.units,
       weight: round3(stock.units * kgPerUnit(stock, lot)),
-      note: riders.length > 0 ? `${from} → ${target} · el sobrante lo acompaña` : `${from} → ${target}`,
+      note: riders.length > 0 ? `${from} → ${target} · el sobrante lo acompaña · Observación: ${nota}` : `${from} → ${target} · Observación: ${nota}`,
       createdAt: now,
     });
     for (const rider of riders) {
@@ -1706,7 +1734,7 @@ export function movePallet(input: { stockId: string; locationId: string }) {
         locationId: target,
         units: rider.units,
         weight: round3(rider.units * kgPerUnit(rider, riderLot)),
-        note: `${from} → ${target} · acompaña a la paleta`,
+        note: `${from} → ${target} · acompaña a la paleta · Observación: ${nota}`,
         createdAt: now,
       });
     }

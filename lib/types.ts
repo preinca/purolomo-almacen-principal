@@ -98,6 +98,7 @@ export type ExitRequest = {
   destination: ExitDestination;
   requestedBy: string;
   requestedAt: string;
+  observation?: string;
   status: "pendiente" | "aprobada" | "rechazada";
   decidedBy: string | null;
   decidedAt: string | null;

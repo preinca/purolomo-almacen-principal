@@ -24,7 +24,23 @@ export function MovePallet({
 }) {
   const [open, setOpen] = useState(false);
   const [chosen, setChosen] = useState<string[]>([]);
+  const [observacion, setObservacion] = useState("");
   const target = chosen[0] ?? "";
+  const lista = (
+    <label className="text-sm font-medium">
+      Observación
+      <textarea
+        className="field min-h-20"
+        name="observacion"
+        required
+        value={observacion}
+        onChange={(event) => setObservacion(event.target.value)}
+        maxLength={240}
+        placeholder="Por qué se cambia esta paleta de casillero"
+        aria-label={`Observación del cambio de ${lotId}`}
+      />
+    </label>
+  );
   if (share) {
     const options = hosts.filter((id) => id !== current);
     return (
@@ -44,7 +60,8 @@ export function MovePallet({
             ))}
           </select>
         </label>
-        <button className="btn" type="submit" disabled={options.length === 0}>
+        {lista}
+        <button className="btn" type="submit" disabled={options.length === 0 || observacion.trim() === ""}>
           {label}
         </button>
       </form>
@@ -61,8 +78,9 @@ export function MovePallet({
           <p className="text-sm">
             La paleta pasará a <span className="font-mono font-semibold">{target}</span>, {formatLocation(target)}. El casillero actual queda libre.
           </p>
+          {lista}
           <div className="flex flex-wrap gap-2">
-            <button className="btn" type="submit">
+            <button className="btn" type="submit" disabled={observacion.trim() === ""}>
               Confirmar cambio
             </button>
             <button className="btn-quiet" type="button" onClick={() => setChosen([])}>

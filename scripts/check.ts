@@ -279,7 +279,11 @@ async function main() {
     () => store.movePallet({ stockId: origin.stockId, locationId: "08A06" }),
     (error: unknown) => error instanceof store.StoreError && /lote/i.test(error.message),
   );
-  const shifted = await store.movePallet({ stockId: origin.stockId, locationId: "08A09" });
+  await assert.rejects(
+    () => store.movePallet({ stockId: origin.stockId, locationId: "08A09" }),
+    (error: unknown) => error instanceof store.StoreError && /observaci/i.test(error.message),
+  );
+  const shifted = await store.movePallet({ stockId: origin.stockId, locationId: "08A09", observation: "Se acomoda el rack." });
   assert.equal(shifted.locationId, "08A09");
   assert.equal(shifted.from, "08A07");
   const afterMove = (await store.getLotDetail(placed.lotId));
@@ -291,7 +295,7 @@ async function main() {
   assert.equal((await store.getSlotHistory("08A09"))?.stays[0]?.arrival, "reubicacion");
   assert.equal((await store.getSlotHistory("08A09"))?.stays[0]?.fromLocation, "08A07");
   assert.equal((await store.getSlotHistory("08A09"))?.stays[0]?.status, "presente");
-  assert.equal((await store.getDashboard()).movements.some((movement) => movement.note === "08A07 → 08A09"), true);
+  assert.equal((await store.getDashboard()).movements.some((movement) => movement.note === "08A07 → 08A09 · Observación: Se acomoda el rack."), true);
   const soya = await store.createProduct({ code: "MP-SOYA", name: "Aislado de soja", unit: "saco" });
   assert.equal(soya.allergen, true);
   const soyaAlias = await store.createProduct({ code: "MP-SOYA2", name: "Aislado de soya", unit: "saco" });
@@ -388,7 +392,7 @@ async function main() {
   );
   const host = packedDetail?.stocks.find((stock) => !stock.shared);
   assert.ok(host);
-  await store.movePallet({ stockId: host.stockId, locationId: "12A02" });
+  await store.movePallet({ stockId: host.stockId, locationId: "12A02", observation: "El sobrante acompaña a su paleta." });
   const followedRider = await store.getLotDetail(packed.lotId);
   assert.equal(followedRider?.stocks.every((stock) => stock.locationId === "12A02"), true);
   const riderQr = await store.previewQrDispatch(`${packed.lotId}|12A01|00`);
@@ -402,7 +406,13 @@ async function main() {
   const target = trayRows[0];
   assert.ok(target);
   const before = target.units;
-  const pedido = await store.requestExit({ stockId: target.stockId, units: 1, destination: "venta", requestedBy: "Pesador" });
+  const pedido = await store.requestExit({
+    stockId: target.stockId,
+    units: 1,
+    destination: "venta",
+    requestedBy: "Pesador",
+    observation: target.recommended ? "" : "La paleta recomendada no está a mano.",
+  });
   assert.equal((await store.getDispatch(null)).rows.find((row) => row.stockId === target.stockId)?.units, before - 1);
   assert.equal((await store.getLotDetail(target.lotId))?.stocks.find((stock) => stock.stockId === target.stockId)?.units, before);
   await assert.rejects(
@@ -416,11 +426,23 @@ async function main() {
   assert.equal(rechazada?.destination, "descarte");
   const descarte = (await store.getHistory("salida")).find((row) => row.lotId === target.lotId && row.destination === "descarte" && row.units === 1);
   assert.ok(descarte);
-  const pedidoOk = await store.requestExit({ stockId: target.stockId, units: 1, destination: "produccion", requestedBy: "Pesador" });
+  const pedidoOk = await store.requestExit({
+    stockId: target.stockId,
+    units: 1,
+    destination: "produccion",
+    requestedBy: "Pesador",
+    observation: target.recommended ? "" : "La paleta recomendada no está a mano.",
+  });
   const approved = await store.decideExit({ id: pedidoOk.id, decision: "aprobada", decidedBy: "Calidad" });
   assert.ok(approved.partialLabelId);
   assert.equal((await store.getLotDetail(target.lotId))?.stocks.find((stock) => stock.stockId === target.stockId)?.units, before - 2);
   assert.equal((await store.getExitTray()).pending.length, 0);
+  const otra = (await store.getDispatch(null)).rows.find((row) => !row.expired && row.recommended === false && row.units > 0);
+  assert.ok(otra);
+  await assert.rejects(
+    () => store.requestExit({ stockId: otra.stockId, units: 1, destination: "venta", requestedBy: "Pesador" }),
+    (error: unknown) => error instanceof store.StoreError && /observaci/i.test(error.message),
+  );
 
   const temporal = await store.createProduct({ code: "MP-TMP", name: "Temporal", unit: "caja" });
   await store.deleteProduct(temporal.id);
@@ -459,8 +481,11 @@ async function main() {
   assert.equal(ctx.suggestion, "01A01");
   const harina = ctx.products.find((item) => item.code === "MP-0042");
   assert.ok(harina);
-  const order = (await store.getDispatch(harina.id)).rows.map((row) => row.locationId);
-  assert.deepEqual(order, ["03B01", "08A12", "02A01"]);
+  const filasHarina = (await store.getDispatch(harina.id)).rows;
+  assert.deepEqual(filasHarina.map((row) => row.locationId), ["03B01", "08A12", "02A01"]);
+  const vigentes = filasHarina.filter((row) => !row.expired);
+  assert.equal(vigentes[0]?.recommended, true);
+  assert.equal(vigentes[1]?.recommended, false);
   console.log("reglas ok");
 }
 

@@ -35,6 +35,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
   const [manual, setManual] = useState("");
   const [preview, setPreview] = useState<Preview | null>(null);
   const [units, setUnits] = useState("");
+  const [nota, setNota] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [tray, sendTray, sending] = useActionState<TrayState, FormData>(dispatchScanned, null);
@@ -60,7 +61,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
         cancel = true;
         await stopScanner(scanner);
         setCamera(false);
-        await identify(text, setPreview, setUnits, setError, setPending, destination === "descarte");
+        await identify(text, setPreview, setUnits, setNota, setError, setPending, destination === "descarte");
       };
       try {
         await scanner.start({ facingMode: "environment" }, config, onScan, () => undefined);
@@ -92,6 +93,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
   const sackCount = Number.isInteger(sacks) && sacks >= 1 && preview != null && sacks <= preview.units ? sacks : 0;
   const kilos = preview != null && sackCount > 0 ? sackCount * preview.weightPerUnit : 0;
   const fullExit = preview != null && units !== "" && Number(units) === preview.units;
+  const fueraDeFefo = !discard && preview != null && preview.priority != null && preview.priority > 1;
 
   return (
     <section className="panel grid gap-4">
@@ -121,7 +123,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
         className="flex flex-wrap items-end gap-3"
         onSubmit={(event) => {
           event.preventDefault();
-          void identify(manual, setPreview, setUnits, setError, setPending, discard);
+          void identify(manual, setPreview, setUnits, setNota, setError, setPending, discard);
         }}
       >
         <label className="min-w-64 flex-1 text-sm font-medium">
@@ -179,6 +181,20 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
             <div className="grid gap-3">
               {preview.reserved ? <p className="text-sm text-stone-600">Parte de esta paleta ya espera en la bandeja. Puedes marcar el saldo que queda.</p> : null}
               {preview.expired ? <p className="text-sm text-blocked">Este lote está vencido. El descarte se envía a la bandeja y, si Calidad lo aprueba, se descuenta de la paleta.</p> : null}
+              {fueraDeFefo ? (
+                <label className="text-sm font-medium">
+                  Observación
+                  <textarea
+                    className="field min-h-20"
+                    name="observacion"
+                    required
+                    value={nota}
+                    onChange={(event) => setNota(event.target.value)}
+                    maxLength={240}
+                    placeholder="Por qué se saca esta paleta y no la que FEFO recomienda"
+                  />
+                </label>
+              ) : null}
               <div className="flex flex-wrap items-end gap-3">
                 <label className="text-sm font-medium">
                   {discard ? (meters ? "Rollos a descartar" : "Sacos a descartar") : meters ? "Rollos que salen" : "Paquetes que salen"}
@@ -194,7 +210,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
                     onChange={(event) => setUnits(event.target.value)}
                   />
                 </label>
-                <button className="btn" type="submit" disabled={sending}>
+                <button className="btn" type="submit" disabled={sending || (fueraDeFefo && nota.trim() === "")}>
                   {sending ? "Enviando…" : "Enviar a la bandeja"}
                 </button>
               </div>
@@ -226,6 +242,7 @@ async function identify(
   raw: string,
   setPreview: (value: Preview | null) => void,
   setUnits: (value: string) => void,
+  setNota: (value: string) => void,
   setError: (value: string | null) => void,
   setPending: (value: boolean) => void,
   leaveUnitsEmpty: boolean,
@@ -236,11 +253,13 @@ async function identify(
   setPending(false);
   if (!result.ok) {
     setPreview(null);
+    setNota("");
     setError(result.error);
     return;
   }
   setPreview(result.preview);
   setUnits(leaveUnitsEmpty ? "" : String(result.preview.units));
+  setNota("");
 }
 
 async function stopScanner(scanner: Html5Qrcode) {
