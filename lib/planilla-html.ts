@@ -31,7 +31,13 @@ function fechaExcel(serial: number) {
 }
 
 type Borde = { l: number; r: number; t: number; b: number };
-type Estilo = { sz: number; bold: boolean; color: string; h: string; v: string; shrink: boolean; numFmt: number; borde: Borde };
+type Estilo = { sz: number; bold: boolean; color: string; h: string; v: string; shrink: boolean; numFmt: number; borde: Borde; fondo: string | null };
+
+function fondoFill(xml: string) {
+  if (xml.includes('patternType="none"')) return null;
+  const rgb = xml.match(/<fgColor[^>]*rgb="([^"]+)"/)?.[1];
+  return rgb ? `#${rgb.slice(-6)}` : null;
+}
 
 function estilosDe(xml: string) {
   const formatos = new Map<number, string>();
@@ -49,6 +55,7 @@ function estilosDe(xml: string) {
     if (style === "thin" || style === "hair") return 1;
     return style ? 2 : 0;
   };
+  const fills = [...xml.matchAll(/<fill>([\s\S]*?)<\/fill>/g)].map((item) => fondoFill(item[1]));
   const borders = [...xml.match(/<borders\b[^>]*>([\s\S]*?)<\/borders>/)?.[1].matchAll(/<border\b[^>]*\/>|<border\b[^>]*>[\s\S]*?<\/border>/g) ?? []].map((item) => ({
     l: grosor(item[0].match(/<left\b[^>]*\/?>/)?.[0] ?? ""),
     r: grosor(item[0].match(/<right\b[^>]*\/?>/)?.[0] ?? ""),
@@ -59,6 +66,8 @@ function estilosDe(xml: string) {
     const xf = item[0];
     const font = fonts[Number(xf.match(/fontId="(\d+)"/)?.[1] ?? 0)] ?? fonts[0];
     const borde = borders[Number(xf.match(/borderId="(\d+)"/)?.[1] ?? 0)] ?? { l: 0, r: 0, t: 0, b: 0 };
+    const fillId = Number(xf.match(/fillId="(\d+)"/)?.[1] ?? 0);
+    const fondo = (xf.includes('applyFill="1"') || fillId > 0) && fills[fillId] ? fills[fillId] : null;
     return {
       sz: font?.sz ?? 11,
       bold: font?.bold ?? false,
@@ -68,6 +77,7 @@ function estilosDe(xml: string) {
       shrink: xf.includes('shrinkToFit="1"'),
       numFmt: Number(xf.match(/numFmtId="(\d+)"/)?.[1] ?? 0),
       borde,
+      fondo,
     } satisfies Estilo;
   });
   return { formatos, xfs };
@@ -146,8 +156,9 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
     }
   }
   const lineas: string[] = [];
+  const fondos: string[] = [];
   const letras: string[] = [];
-  const vacio: Estilo = { sz: 11, bold: false, color: "#000", h: "left", v: "bottom", shrink: false, numFmt: 0, borde: { l: 0, r: 0, t: 0, b: 0 } };
+  const vacio: Estilo = { sz: 11, bold: false, color: "#000", h: "left", v: "bottom", shrink: false, numFmt: 0, borde: { l: 0, r: 0, t: 0, b: 0 }, fondo: null };
   for (const celda of hoja.matchAll(/<c r="([A-Z]+)(\d+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
     const col = columna(celda[1]);
     const fila = Number(celda[2]) - 1;
@@ -167,6 +178,13 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
     if (!grupo || fila === grupo.fila) trazo(borde.t, rect.x, rect.y, rect.w, borde.t, false);
     if (!grupo || fila === grupo.fila2) trazo(borde.b, rect.x, rect.y + rect.h - borde.b, rect.w, borde.b, false);
     if (cubiertas.has(`${col},${fila}`)) continue;
+    const unionFondo = uniones.get(`${col},${fila}`);
+    if (estilo.fondo) {
+      const areaFondo = unionFondo ? caja(grid, unionFondo.col, unionFondo.fila, unionFondo.col2, unionFondo.fila2) : rect;
+      fondos.push(
+        `<div style="position:absolute;left:${s(areaFondo.x)}px;top:${s(areaFondo.y)}px;width:${s(areaFondo.w)}px;height:${s(areaFondo.h)}px;background:${estilo.fondo}"></div>`,
+      );
+    }
     const tipo = celda[3].match(/\bt="([^"]+)"/)?.[1] ?? "";
     const crudo = celda[4] ?? "";
     let texto = "";
@@ -187,8 +205,10 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
     let puntos = estilo.sz;
     if (estilo.shrink) puntos = Math.min(puntos, altoPt * 0.72, anchoPt / Math.max(texto.length * 0.52, 1));
     const px = s((puntos * 96) / 72);
+    const etiquetaCantidad = (fila === 24 || fila === 26) && col === 2 && texto.startsWith("CANT.");
+    const sangria = etiquetaCantidad ? s(12) : 0;
     letras.push(
-      `<div style="position:absolute;left:${s(area.x)}px;top:${s(area.y)}px;width:${s(area.w)}px;height:${s(area.h)}px;${alinear(estilo)}font-family:Calibri,sans-serif;font-size:${Math.max(px, 1)}px;font-weight:${estilo.bold ? 700 : 400};color:${estilo.color};line-height:1.05;white-space:nowrap">${esc(texto)}</div>`,
+      `<div style="position:absolute;left:${s(area.x)}px;top:${s(area.y)}px;width:${s(area.w)}px;height:${s(area.h)}px;${alinear(estilo)}box-sizing:border-box;padding-left:${sangria}px;font-family:Calibri,sans-serif;font-size:${Math.max(px, 1)}px;font-weight:${estilo.bold ? 700 : 400};color:${estilo.color};line-height:1.05;white-space:nowrap">${esc(texto)}</div>`,
     );
   }
   const relaciones = new Map<string, string>();
@@ -244,7 +264,7 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
       `<div style="position:absolute;left:${x}px;top:${y}px;width:${w}px;height:${h}px;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;font-family:Calibri,sans-serif;${borde ? `border:${borde}px solid #071422;box-sizing:border-box;` : ""}">${contenido}</div>`,
     );
   }
-  return { ancho: s(grid.ancho), alto: s(grid.alto), cuerpo: `${lineas.join("")}${letras.join("")}${dibujos.join("")}` };
+  return { ancho: s(grid.ancho), alto: s(grid.alto), cuerpo: `${fondos.join("")}${lineas.join("")}${letras.join("")}${dibujos.join("")}` };
 }
 
 export function htmlDePlanilla(archivo: Uint8Array) {

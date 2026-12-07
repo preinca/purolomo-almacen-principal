@@ -52,6 +52,7 @@ export class StoreError extends Error {
 }
 
 export type ReceiveInput = {
+  lotId: string;
   productId: string;
   totalKg: number;
   palletCount: number;
@@ -323,6 +324,17 @@ function nextLotId(db: Database, receivedAt: string) {
     if (match) max = Math.max(max, Number(match[1]));
   }
   return `LT-${year}-${String(max + 1).padStart(3, "0")}`;
+}
+
+function validarNuevoLot(db: Database, raw: string) {
+  const id = raw.trim();
+  if (id.length < 2) fail("Indica el número de lote.");
+  if (id.length > 40) fail("El número de lote es demasiado largo.");
+  if (id.includes("|")) fail("El número de lote no puede llevar el carácter |.");
+  if (!/^[A-Za-z0-9][A-Za-z0-9._\-/]*$/.test(id)) fail("El número de lote solo puede usar letras, números, guiones, puntos y barras.");
+  const key = id.toUpperCase();
+  if (db.lots.some((lot) => lot.id.toUpperCase() === key)) fail("Ya existe un lote con ese número.");
+  return key;
 }
 
 function occupiedSet(db: Database) {
@@ -1300,7 +1312,7 @@ export function receive(input: ReceiveInput) {
       }
       slots = assignPallets(occupied, blocked, plan.pallets.length, requestedId);
     }
-    const lotId = nextLotId(db, input.receivedAt);
+    const lotId = validarNuevoLot(db, input.lotId);
     const now = new Date().toISOString();
     const palletCount = plan.pallets.length;
     const allergen = productoEsAlergeno(product);

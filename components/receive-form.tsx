@@ -25,6 +25,7 @@ type ReceptionDraft = {
   kgEach: string;
   exceptions: ExceptionDraft[];
   nextKey: number;
+  lotId: string;
   receivedAt: string;
   expiresAt: string;
   locations: string[];
@@ -50,6 +51,7 @@ function freshDraft(products: Product[], today: string): ReceptionDraft {
     kgEach: "25",
     exceptions: [],
     nextKey: 1,
+    lotId: "",
     receivedAt: today,
     expiresAt: "",
     locations: [],
@@ -88,6 +90,7 @@ function draftFrom(raw: unknown, products: Product[], today: string): ReceptionD
     kgEach: clip(data.kgEach, 16),
     exceptions,
     nextKey: Math.max(storedKey, nextFromRows),
+    lotId: clip(data.lotId, 40).toUpperCase(),
     receivedAt: receivedAt > today ? today : receivedAt,
     expiresAt,
     locations,
@@ -174,6 +177,7 @@ export function ReceiveForm({
   const kgEach = draft?.kgEach ?? "";
   const exceptions = draft?.exceptions ?? [];
   const nextKey = draft?.nextKey ?? 1;
+  const lotId = draft?.lotId ?? "";
   const receivedAt = draft?.receivedAt ?? today;
   const expiresAt = draft?.expiresAt ?? "";
   const locations = draft?.locations ?? [];
@@ -313,6 +317,20 @@ export function ReceiveForm({
           </p>
         ) : null}
         <ProveedorCampo suppliers={suppliers} value={supplierId} onChange={(id) => update({ supplierId: id })} />
+        <label className="block text-sm font-medium md:col-span-2">
+          Número de lote
+          <input
+            className="field font-mono uppercase"
+            name="lotId"
+            required
+            maxLength={40}
+            autoComplete="off"
+            spellCheck={false}
+            placeholder="Ej. LT-2026-042"
+            value={lotId}
+            onChange={(event) => update({ lotId: event.target.value.toUpperCase() })}
+          />
+        </label>
         <label className="block text-sm font-medium md:col-span-2">
           {meters ? "Metros totales" : "Kilos totales"}
           <input className="field" name="totalKg" type="number" min="0.001" step="0.001" required value={totalKg} onChange={(event) => update({ totalKg: event.target.value })} />
@@ -495,7 +513,7 @@ export function ReceiveForm({
       ))}
       <p className="text-sm leading-6 text-stone-600">Esta recepción queda guardada en este equipo. Sale de la pantalla y, al volver, sigue como la dejaste.</p>
       <div className="flex flex-wrap gap-2">
-        <button className="btn" type="submit" disabled={pending || summaryError != null || !locationsReady}>
+        <button className="btn" type="submit" disabled={pending || summaryError != null || !locationsReady || lotId.trim() === "" || supplierId === ""}>
           {pending ? "Guardando…" : labelCount > 1 ? `Registrar entrada y generar ${formatInt(labelCount)} etiquetas` : "Registrar entrada"}
         </button>
         <button className="btn-danger" type="button" disabled={pending} onClick={() => setConfirmCancel(true)}>

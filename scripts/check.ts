@@ -70,6 +70,7 @@ async function main() {
   process.env.ALMACEN_EMPTY = "1";
   const store = await import("../lib/store");
   const product = await store.createProduct({ code: "MP-1", name: "Prueba", unit: "saco" });
+  let testLot = 0;
   const reception = (
     units: number,
     weightPerUnit: number,
@@ -86,8 +87,10 @@ async function main() {
       palletCount?: number;
       unitsPerPallet?: number;
       exceptions?: { count: number; units: number; weightPerUnit: number }[];
+      lotId?: string;
     } = {},
   ) => ({
+    lotId: extra.lotId ?? `LT-TST-${String(++testLot).padStart(4, "0")}`,
     productId: product.id,
     totalKg: extra.totalKg ?? round3(units * weightPerUnit),
     palletCount: extra.palletCount ?? 1,
@@ -105,18 +108,23 @@ async function main() {
   });
 
   await assert.rejects(
-    () => store.receive(reception(2, 10, { mode: "pasillo" })),
+    () => store.receive(reception(2, 10, { mode: "pasillo", lotId: "LT-TST-RECH-PAS" })),
     (error: unknown) => error instanceof store.StoreError && /libres/i.test(error.message),
   );
 
   const first = await store.receive(reception(2, 10));
+  assert.equal(first.lotId, "LT-TST-0001");
+  await assert.rejects(
+    () => store.receive({ ...reception(1, 1), lotId: first.lotId }),
+    (error: unknown) => error instanceof store.StoreError && /lote/i.test(error.message),
+  );
   assert.equal(first.locationId, "01A01");
   const firstLabel = (await store.getLabels()).find((label) => label.lotId === first.lotId && label.locationId === "01A01");
   assert.equal(firstLabel?.units, 2);
   assert.equal(firstLabel?.pallet, 1);
   assert.equal((await store.getHistory("entrada")).some((row) => row.lotId === first.lotId), true);
   await assert.rejects(
-    () => store.receive(reception(2, 10, { totalKg: 999 })),
+    () => store.receive(reception(2, 10, { totalKg: 999, lotId: "LT-TST-RECH-KG" })),
     (error: unknown) => error instanceof store.StoreError && /arreglo/i.test(error.message),
   );
 
@@ -260,6 +268,7 @@ async function main() {
           totalKg: 20,
           mode: "slots",
           locations: ["08A08", "PASILLO"],
+          lotId: "LT-TST-RECH-SLOT",
         }),
       ),
     (error: unknown) => error instanceof store.StoreError && /libres/i.test(error.message),
@@ -301,6 +310,7 @@ async function main() {
   const soyaAlias = await store.createProduct({ code: "MP-SOYA2", name: "Aislado de soya", unit: "saco" });
   assert.equal(soyaAlias.allergen, true);
   const soyaIn = await store.receive({
+    lotId: "LT-SOYA-TEST",
     productId: soya.id,
     totalKg: 20,
     palletCount: 1,
@@ -344,11 +354,21 @@ async function main() {
   assert.equal(tape?.measure, "m");
   assert.equal(tape?.name, "Cinta de Embalar");
   await assert.rejects(
-    () => store.receive(reception(1, 1, { exceptions: [{ count: 0, units: 2, weightPerUnit: 1 }], totalKg: 3, palletCount: 1, unitsPerPallet: 1 })),
+    () =>
+      store.receive(
+        reception(1, 1, {
+          exceptions: [{ count: 0, units: 2, weightPerUnit: 1 }],
+          totalKg: 3,
+          palletCount: 1,
+          unitsPerPallet: 1,
+          lotId: "LT-TST-RECH-RIDER",
+        }),
+      ),
     (error: unknown) => error instanceof store.StoreError && /sobrante/i.test(error.message),
   );
   assert.ok(tape);
   const packed = await store.receive({
+    lotId: "LT-CINTA-TEST",
     productId: tape.id,
     totalKg: 11.5,
     palletCount: 1,
@@ -372,6 +392,7 @@ async function main() {
   assert.equal((await store.getReceptionContext()).capacity.occupied, occupiedBefore + 1);
   await assert.rejects(
     () => store.receive({
+      lotId: "LT-CINTA-RECH",
       productId: tape.id,
       totalKg: 11.5,
       palletCount: 1,

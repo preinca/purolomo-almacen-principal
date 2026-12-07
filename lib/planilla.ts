@@ -32,6 +32,14 @@ function xml(value: string) {
   return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+function estilo(hoja: string, ref: string, indice: number) {
+  const encontrado = hoja.match(new RegExp(`<c r="${ref}"([^>]*?)(?:/>|>([\\s\\S]*?)</c>)`));
+  if (!encontrado) throw new Error(`La planilla no tiene la celda ${ref}.`);
+  const attrs = encontrado[1];
+  const nuevo = /\ss="\d+"/.test(attrs) ? attrs.replace(/\ss="\d+"/, ` s="${indice}"`) : `${attrs} s="${indice}"`;
+  return hoja.replace(encontrado[0], encontrado[0].replace(attrs, nuevo));
+}
+
 function celda(hoja: string, ref: string, value: string | number) {
   const encontrado = hoja.match(new RegExp(`<c r="${ref}"([^>]*?)(?:/>|>([\\s\\S]*?)</c>)`));
   if (!encontrado) throw new Error(`La planilla no tiene la celda ${ref}.`);
@@ -89,6 +97,12 @@ function llenar(hoja: string, paleta: PlanillaPaleta, prueba: boolean) {
   next = valorCache(next, "G30", Math.round(paleta.units * paleta.weightPerUnit * 1000) / 1000);
   next = celda(next, "F37", paleta.measure === "m" ? "" : "X");
   next = celda(next, "H37", paleta.measure === "m" ? "X" : "");
+  if (paleta.measure === "m") {
+    next = estilo(next, "E37", 77);
+    next = estilo(next, "E38", 77);
+    next = estilo(next, "G37", 126);
+    next = estilo(next, "G38", 127);
+  }
   if (recibida != null) next = celda(next, "C43", recibida);
   if (vence != null) next = celda(next, "C57", vence);
   return next;

@@ -79,9 +79,12 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
     if (locations.length === 0) return { error: "Elige un casillero para cada paleta." };
   }
   if (!str(formData, "supplierId")) return { error: "Elige el proveedor." };
+  const lotIdInput = str(formData, "lotId");
+  if (!lotIdInput) return { error: "Indica el número de lote." };
   let lotId = "";
   try {
     const created = await receive({
+      lotId: lotIdInput,
       productId: str(formData, "productId"),
       totalKg,
       palletCount,
