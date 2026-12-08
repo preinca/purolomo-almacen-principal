@@ -107,9 +107,9 @@ export function leerPaletasDeMapeo(archivo: string, racks: number[]): PaletaMape
         const weightKg = Number(String(matrix[r + 7]?.[c] ?? "").replace(",", "."));
         if (!productCode || !Number.isFinite(weightKg) || weightKg <= 0) continue;
         if (productName.toUpperCase() === "VACIO") continue;
+        if (!receivedAt || !expiresAt) continue;
         if (receivedAt < "2000-01-01" || expiresAt < "2000-01-01") continue;
         if (!lotRaw) throw new Error(`Falta número de lote en ${locationId}.`);
-        if (!receivedAt || !expiresAt) throw new Error(`Fechas inválidas en ${locationId}.`);
         const lotId = lotRaw.replace(/\s+/g, "");
         if (lotId.includes("|")) throw new Error(`Lote inválido en ${locationId}: ${lotId}`);
         paletas.push({ locationId, lotId, productCode, productName, receivedAt, expiresAt, weightKg });
