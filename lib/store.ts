@@ -1215,6 +1215,72 @@ export function setProductAllergen(_input?: { productId: string; allergen: boole
   });
 }
 
+export async function readDbSnapshot(): Promise<Database> {
+  return readDb();
+}
+
+export function marcarAlergenoPorCodigo(code: string, allergen: boolean) {
+  const key = code.trim().toUpperCase();
+  return update((db) => {
+    const product = db.products.find((item) => item.code.toUpperCase() === key);
+    if (!product) fail(`No se encontró el producto ${key}.`);
+    product.allergen = allergen;
+    let lots = 0;
+    for (const lot of db.lots) {
+      if (lot.productId !== product.id) continue;
+      lot.allergen = allergen;
+      lots += 1;
+    }
+    return { code: product.code, allergen, lots };
+  });
+}
+
+function purgarProductoEnDb(db: Database, code: string) {
+  const key = code.trim().toUpperCase();
+  const product = db.products.find((item) => item.code.toUpperCase() === key);
+  if (!product) return { code: key, removed: false, lots: 0, stocks: 0 };
+  const lotIds = new Set(db.lots.filter((lot) => lot.productId === product.id).map((lot) => lot.id));
+  const stockIds = new Set(db.stocks.filter((stock) => lotIds.has(stock.lotId)).map((stock) => stock.id));
+  const stocksRemoved = stockIds.size;
+  db.stocks = db.stocks.filter((stock) => !lotIds.has(stock.lotId));
+  db.exitRequests = db.exitRequests.filter((item) => !stockIds.has(item.stockId) && !lotIds.has(item.lotId));
+  db.partialLabels = db.partialLabels.filter((item) => !lotIds.has(item.lotId));
+  db.labels = db.labels.filter((label) => !lotIds.has(label.lotId));
+  db.movements = db.movements.filter((movement) => !movement.lotId || !lotIds.has(movement.lotId));
+  const lots = lotIds.size;
+  db.lots = db.lots.filter((lot) => !lotIds.has(lot.id));
+  db.products = db.products.filter((item) => item.id !== product.id);
+  if (!db.retirados.includes(product.code)) db.retirados.push(product.code);
+  return { code: product.code, removed: true, lots, stocks: stocksRemoved };
+}
+
+export function purgarProductoPorCodigo(code: string) {
+  return update((db) => purgarProductoEnDb(db, code));
+}
+
+export function aplicarAjusteHarinaCatalogo() {
+  return update((db) => {
+    const key = "MPCM01039";
+    const product = db.products.find((item) => item.code.toUpperCase() === key);
+    if (!product) fail(`No se encontró el producto ${key}.`);
+    product.allergen = true;
+    let lots = 0;
+    let ultimoLote: string | null = null;
+    let ultimaRecepcion = "";
+    for (const lot of db.lots) {
+      if (lot.productId !== product.id) continue;
+      lot.allergen = true;
+      lots += 1;
+      if (!ultimoLote || lot.createdAt > ultimaRecepcion) {
+        ultimoLote = lot.id;
+        ultimaRecepcion = lot.createdAt;
+      }
+    }
+    const purgado = purgarProductoEnDb(db, "MP-0042");
+    return { marcado: { code: product.code, lots, ultimoLote }, purgado };
+  });
+}
+
 export function setProductPackaging(_input?: { productId: string; packaging: boolean }) {
   return update(() => {
     fail("El material de empaque solo se indica al crear el producto.");
@@ -1965,7 +2031,6 @@ function seed(): Database {
     db.products.push(product);
     return product;
   };
-  const harina = addProduct("MP-0042", "Harina de trigo", "saco");
   const sal = addProduct("MP-0108", "Sal refinada", "saco");
   const tripa = addProduct("MP-0215", "Tripa natural", "paquete");
   const aceite = addProduct("MP-0088", "Aceite vegetal", "bidón");
@@ -2012,9 +2077,6 @@ function seed(): Database {
     });
   };
 
-  addLot({ product: harina, units: 20, weight: 25, receivedDaysAgo: 3, expiresIn: 6, locationId: "03B01", documentRef: "FAC-10421" });
-  addLot({ product: harina, units: 12, weight: 25, receivedDaysAgo: 20, expiresIn: 45, locationId: "08A12", documentRef: "FAC-10302" });
-  addLot({ product: harina, units: 10, weight: 25, receivedDaysAgo: 1, expiresIn: 75, locationId: "02A01", documentRef: "GR-2219" });
   addLot({ product: sal, units: 40, weight: 25, receivedDaysAgo: 12, expiresIn: 200, locationId: "01A05", documentRef: "OC-552" });
   addLot({ product: tripa, units: 15, weight: 1, receivedDaysAgo: 40, expiresIn: -4, locationId: "05D04", documentRef: "GR-1988" });
   addLot({ product: aceite, units: 8, weight: 20, receivedDaysAgo: 15, expiresIn: 90, locationId: "14C08", documentRef: "FAC-10610" });

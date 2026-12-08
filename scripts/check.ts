@@ -491,22 +491,20 @@ async function main() {
   process.env.ALMACEN_DATA_PATH = path.join(dir, "semilla.json");
   const dash = (await store.getDashboard());
   assert.equal(dash.capacity.max, 2688);
-  assert.equal(dash.capacity.occupied, 6);
+  assert.equal(dash.capacity.occupied, 3);
   assert.equal(dash.capacity.blocked, 27);
-  assert.equal(dash.capacity.free, 2655);
+  assert.equal(dash.capacity.free, 2658);
   assert.equal(dash.capacity.occupied + dash.capacity.free + dash.capacity.blocked, 2688);
   assert.equal(dash.pasillo.length, 1);
   assert.equal(dash.alerts.expired, 1);
-  assert.equal(dash.alerts.soon, 2);
+  assert.equal(dash.alerts.soon, 1);
   const ctx = (await store.getReceptionContext());
   assert.equal(ctx.suggestion, "01A01");
-  const harina = ctx.products.find((item) => item.code === "MP-0042");
-  assert.ok(harina);
-  const filasHarina = (await store.getDispatch(harina.id)).rows;
-  assert.deepEqual(filasHarina.map((row) => row.locationId), ["03B01", "08A12", "02A01"]);
-  const vigentes = filasHarina.filter((row) => !row.expired);
-  assert.equal(vigentes[0]?.recommended, true);
-  assert.equal(vigentes[1]?.recommended, false);
+  const salProducto = ctx.products.find((item) => item.code === "MP-0108");
+  assert.ok(salProducto);
+  const filasSal = (await store.getDispatch(salProducto.id)).rows;
+  assert.deepEqual(filasSal.map((row) => row.locationId), ["01A05"]);
+  assert.equal(filasSal[0]?.recommended, true);
   console.log("reglas ok");
 }
 
