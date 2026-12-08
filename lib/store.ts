@@ -4,6 +4,8 @@ import { daysAgoISO, isISODate, todayISO } from "./dates";
 import { destinoLabel } from "./destinos";
 import { medidaDe } from "./format";
 import { loteEsAlergeno, nombreEsAisladoDeSoya, productoEsAlergeno } from "./alergenos";
+import type { FilaCodigoGp } from "./codigos-gp-excel";
+import { leerFilasCodigosGp, medidaEmpaquePorNombre, unidadPorDefecto } from "./codigos-gp-excel";
 import type { PaletaMapeo } from "./mapeo-excel";
 import { planReception, sameWeight, weightGapMessage } from "./pallets";
 import { parseLotQr } from "./qr";
@@ -1256,6 +1258,69 @@ function purgarProductoEnDb(db: Database, code: string) {
 
 export function purgarProductoPorCodigo(code: string) {
   return update((db) => purgarProductoEnDb(db, code));
+}
+
+const DEMO_MATERIA_PRIMA = /^MP-\d{4}$/;
+
+export function sincronizarCatalogoCodigosGp(filas: FilaCodigoGp[]) {
+  return update((db) => {
+    const retirados: string[] = [];
+    for (const product of [...db.products]) {
+      if (product.code === "MP-0216" || DEMO_MATERIA_PRIMA.test(product.code)) {
+        const purgado = purgarProductoEnDb(db, product.code);
+        if (purgado.removed) retirados.push(product.code);
+      }
+    }
+    let creados = 0;
+    let actualizados = 0;
+    let alergenos = 0;
+    const byCode = new Map(db.products.map((product) => [product.code.toUpperCase(), product]));
+    for (const fila of filas) {
+      const code = fila.code.toUpperCase();
+      let product = byCode.get(code);
+      const packaging = fila.packaging;
+      const measure = packaging ? medidaEmpaquePorNombre(fila.name) : ("kg" as const);
+      const unit = unidadPorDefecto(packaging, measure);
+      if (!product) {
+        const allergen = fila.allergen || productoEsAlergeno({ name: fila.name });
+        product = {
+          id: nextId(db, "PRD"),
+          code,
+          name: fila.name,
+          unit,
+          allergen,
+          packaging,
+          measure,
+        };
+        db.products.push(product);
+        byCode.set(code, product);
+        db.retirados = db.retirados.filter((item) => item !== code);
+        creados += 1;
+        if (allergen) alergenos += 1;
+        continue;
+      }
+      product.name = fila.name;
+      product.packaging = packaging;
+      product.measure = measure;
+      if (!product.unit?.trim()) product.unit = unit;
+      const marcar = fila.allergen || productoEsAlergeno({ name: fila.name, allergen: product.allergen });
+      if (product.allergen === true) product.allergen = true;
+      else if (marcar) {
+        product.allergen = true;
+        alergenos += 1;
+      }
+      for (const lot of db.lots) {
+        if (lot.productId === product.id && product.allergen === true) lot.allergen = true;
+      }
+      actualizados += 1;
+    }
+    return { creados, actualizados, alergenos, demosRetirados: retirados, totalLista: filas.length, catalogo: db.products.length };
+  });
+}
+
+export function sincronizarCatalogoDesdeArchivoGp(archivo: string) {
+  const filas = leerFilasCodigosGp(archivo);
+  return sincronizarCatalogoCodigosGp(filas);
 }
 
 export function aplicarAjusteHarinaCatalogo() {
