@@ -42,7 +42,8 @@ function fieldList(formData: FormData, key: string) {
 }
 
 export async function receiveLot(_: ActionState, formData: FormData): Promise<ActionState> {
-  await exigirRango(["administrador", "recepcionista"]);
+  if (str(formData, "reemplaza")) await exigirRango(["administrador"]);
+  else await exigirRango(["administrador", "recepcionista"]);
   const totalKg = num(formData, "totalKg");
   const palletCount = int(formData, "palletCount");
   const unitsPerPallet = int(formData, "unitsPerPallet");
@@ -101,6 +102,7 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
       depth,
       locations,
       riderLocation: str(formData, "riderLocation") || null,
+      reemplaza: str(formData, "reemplaza") || null,
     });
     lotId = created.lotId;
   } catch (error) {

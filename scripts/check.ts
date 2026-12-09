@@ -123,6 +123,25 @@ async function main() {
   assert.equal(firstLabel?.units, 2);
   assert.equal(firstLabel?.pallet, 1);
   assert.equal((await store.getHistory("entrada")).some((row) => row.lotId === first.lotId), true);
+  const corregida = await store.receive({
+    ...reception(4, 12, { lotId: first.lotId, mode: "slots", locations: ["01A02"], totalKg: 48 }),
+    reemplaza: first.lotId,
+  });
+  assert.equal(corregida.locationId, "01A02");
+  const corregido = await store.getLotDetail(first.lotId);
+  assert.equal(corregido?.stocks[0]?.locationId, "01A02");
+  assert.equal(corregido?.stocks[0]?.units, 4);
+  assert.equal(corregido?.lot.weightPerUnit, 12);
+  assert.equal((await store.getLabels()).some((label) => label.lotId === first.lotId && label.locationId === "01A01"), false);
+  const planillaCorregida = await store.datosParaPlanilla(first.lotId);
+  assert.equal(planillaCorregida?.stocks[0]?.locationId, "01A02");
+  assert.equal(planillaCorregida?.stocks[0]?.units, 4);
+  assert.equal(planillaCorregida?.labels[0]?.weightPerUnit, 12);
+  await store.receive({
+    ...reception(2, 10, { lotId: first.lotId, mode: "slots", locations: ["01A01"], totalKg: 20 }),
+    reemplaza: first.lotId,
+  });
+  assert.equal((await store.getLotDetail(first.lotId))?.stocks[0]?.locationId, "01A01");
   await assert.rejects(
     () => store.receive(reception(2, 10, { totalKg: 999, lotId: "LT-TST-RECH-KG" })),
     (error: unknown) => error instanceof store.StoreError && /arreglo/i.test(error.message),

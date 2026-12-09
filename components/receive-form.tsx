@@ -9,28 +9,12 @@ import { LocationPicker } from "@/components/location-picker";
 import { ProveedorCampo } from "@/components/proveedor-campo";
 import { formatInt, formatQty, placementNotice } from "@/lib/format";
 import { planReception, sameWeight, weightGapMessage } from "@/lib/pallets";
+import type { BorradorRecepcion } from "@/lib/recepcion-edicion";
 import type { Product } from "@/lib/types";
 
 const DRAFT_KEY = "purolomo.recepcion.borrador";
 
-type ExceptionDraft = { key: number; count: string; units: string; kg: string };
-
-type ReceptionDraft = {
-  v: 1;
-  productId: string;
-  supplierId: string;
-  totalKg: string;
-  palletCount: string;
-  unitsPerPallet: string;
-  kgEach: string;
-  exceptions: ExceptionDraft[];
-  nextKey: number;
-  lotId: string;
-  receivedAt: string;
-  expiresAt: string;
-  locations: string[];
-  riderLocation: string;
-};
+type ReceptionDraft = BorradorRecepcion;
 
 function clip(value: unknown, max: number) {
   return typeof value === "string" ? value.slice(0, max) : "";
@@ -131,6 +115,7 @@ export function ReceiveForm({
   freeSlots,
   unavailable,
   occupied,
+  edition,
 }: {
   products: Product[];
   suppliers: { id: string; name: string }[];
@@ -138,9 +123,10 @@ export function ReceiveForm({
   freeSlots: number;
   unavailable: string[];
   occupied: string[];
+  edition?: { lotId: string; draft: ReceptionDraft };
 }) {
-  const [hydrated, setHydrated] = useState(false);
-  const [draft, setDraft] = useState<ReceptionDraft | null>(null);
+  const [hydrated, setHydrated] = useState(Boolean(edition));
+  const [draft, setDraft] = useState<ReceptionDraft | null>(edition?.draft ?? null);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [placementNote, setPlacementNote] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
@@ -149,18 +135,19 @@ export function ReceiveForm({
   const registeredLot = state && "saved" in state && state.lotId ? state.lotId : "";
   useEffect(() => {
     if (!registeredLot) return;
-    writeDraft(null);
+    if (!edition) writeDraft(null);
     setDraft(null);
-    router.push(`/inventario/${registeredLot}?ok=entrada`);
-  }, [registeredLot, router]);
+    router.push(`/inventario/${registeredLot}?ok=${edition ? "editada" : "entrada"}`);
+  }, [registeredLot, router, edition]);
   useEffect(() => {
+    if (edition) return;
     setDraft(readDraft(products, today));
     setHydrated(true);
-  }, [products, today]);
+  }, [products, today, edition]);
   useEffect(() => {
-    if (!hydrated) return;
+    if (edition || !hydrated) return;
     writeDraft(draft);
-  }, [hydrated, draft]);
+  }, [hydrated, draft, edition]);
   useEffect(() => {
     if (!confirmCancel) return;
     function onKey(event: KeyboardEvent) {
@@ -255,7 +242,9 @@ export function ReceiveForm({
     return (
       <div className="panel">
         <p role="status" className="max-w-xl text-sm leading-6">
-          Entrada registrada. Abriendo la recepción para imprimir las planillas, una hoja por paleta.
+          {edition
+            ? "Recepción actualizada. Abriendo el lote para imprimir de nuevo las planillas."
+            : "Entrada registrada. Abriendo la recepción para imprimir las planillas, una hoja por paleta."}
         </p>
         <Link className="btn mt-4" href={`/inventario/${registeredLot}?ok=entrada`}>
           Imprimir planillas
@@ -285,6 +274,7 @@ export function ReceiveForm({
 
   return (
     <form action={action} className="panel grid gap-4" autoComplete="off">
+      {edition ? <input type="hidden" name="reemplaza" value={edition.lotId} /> : null}
       {state && "error" in state ? (
         <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
           {state.error}
@@ -538,14 +528,30 @@ export function ReceiveForm({
       {placed.map((id, index) => (
         <input key={`${id}-${index}`} type="hidden" name="locationId" value={id} />
       ))}
-      <p className="text-sm leading-6 text-stone-600">Esta recepción queda guardada en este equipo. Sale de la pantalla y, al volver, sigue como la dejaste.</p>
+      {edition ? (
+        <p className="text-sm leading-6 text-stone-600">Al guardar se reemplazan las paletas de este lote y las planillas salen con estos datos la próxima vez que las imprimas.</p>
+      ) : (
+        <p className="text-sm leading-6 text-stone-600">Esta recepción queda guardada en este equipo. Sale de la pantalla y, al volver, sigue como la dejaste.</p>
+      )}
       <div className="flex flex-wrap gap-2">
         <button className="btn" type="submit" disabled={pending || summaryError != null || !locationsReady || lotId.trim() === "" || supplierId === ""}>
-          {pending ? "Guardando…" : labelCount > 1 ? `Registrar entrada y generar ${formatInt(labelCount)} etiquetas` : "Registrar entrada"}
+          {pending
+            ? "Guardando…"
+            : edition
+              ? "Guardar cambios"
+              : labelCount > 1
+                ? `Registrar entrada y generar ${formatInt(labelCount)} etiquetas`
+                : "Registrar entrada"}
         </button>
-        <button className="btn-danger" type="button" disabled={pending} onClick={() => setConfirmCancel(true)}>
-          Cancelar Recepción
-        </button>
+        {edition ? (
+          <Link className="btn-quiet" href={`/inventario/${encodeURIComponent(edition.lotId)}`}>
+            Volver al lote
+          </Link>
+        ) : (
+          <button className="btn-danger" type="button" disabled={pending} onClick={() => setConfirmCancel(true)}>
+            Cancelar Recepción
+          </button>
+        )}
       </div>
       {confirmCancel ? (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#071422]/60 p-4" onClick={() => setConfirmCancel(false)}>

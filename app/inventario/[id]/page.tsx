@@ -112,6 +112,11 @@ export default async function LotPage({
         <BotonPlanilla href={enlacePlanilla(detail.lot.id)} className="btn">
           Imprimir planillas
         </BotonPlanilla>
+        {sesion.rango === "administrador" ? (
+          <Link href={`/inventario/${encodeURIComponent(detail.lot.id)}/editar`} className="btn-quiet">
+            Editar Recepción
+          </Link>
+        ) : null}
         {detail.stocks.length > 0 ? <PrintButton modo="lista" label="Imprimir lista de ubicación" /> : null}
       </div>
       <p className="no-print text-sm text-stone-600">Cada paleta sale en su hoja del formulario 22-LIF-018, con el QR. Se abre la impresión para mandarla a la impresora.</p>

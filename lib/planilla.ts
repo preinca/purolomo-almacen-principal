@@ -96,9 +96,7 @@ function llenar(hoja: string, paleta: PlanillaPaleta, prueba: boolean) {
   next = celda(next, "H27", paleta.units);
   next = valorCache(next, "G30", Math.round(paleta.units * paleta.weightPerUnit * 1000) / 1000);
   const medida = paleta.measure ?? "kg";
-  next = celda(next, "F37", medida === "kg" ? "X" : "");
-  next = celda(next, "H37", medida === "m" ? "X" : "");
-  next = celda(next, "J37", medida === "u" ? "X" : "");
+  for (const ref of ["F37", "H37", "J37"]) next = celda(next, ref, "");
   const amarillo = medida === "kg" ? 126 : 77;
   const amarilloBajo = medida === "kg" ? 127 : 77;
   const amarilloM = medida === "m" ? 126 : 77;

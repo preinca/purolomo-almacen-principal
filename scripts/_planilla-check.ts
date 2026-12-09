@@ -68,13 +68,15 @@ assert.match(ancla, /r:embed="rId2"/);
 const hoja2 = strFromU8(zip["xl/worksheets/paleta2.xml"]);
 assert.match(strFromU8(zip["xl/drawings/paleta2.xml"]), /Sobrante/);
 assert.match(strFromU8(zip["xl/drawings/paleta2.xml"]), /X {2}No/);
-assert.match(hoja, /<c r="F37"[^>]*t="inlineStr"/);
 assert.match(hoja, /<c r="E37"[^>]*\ss="126"/);
+assert.equal(hoja.includes("<c r=\"F37\" t=\"inlineStr\">"), false);
+assert.equal(hoja.includes("<c r=\"H37\" t=\"inlineStr\">"), false);
 assert.equal(hoja.includes("<c r=\"J37\" t=\"inlineStr\">"), false);
-assert.match(hoja2, /<c r="H37"[^>]*t="inlineStr"/);
 assert.match(hoja2, /<c r="G37"[^>]*\ss="126"/);
 assert.match(hoja2, /<c r="E37"[^>]*\ss="77"/);
 assert.equal(hoja2.includes("<c r=\"F37\" t=\"inlineStr\">"), false);
+assert.equal(hoja2.includes("<c r=\"H37\" t=\"inlineStr\">"), false);
+assert.equal(hoja2.includes("<c r=\"J37\" t=\"inlineStr\">"), false);
 assert.match(strFromU8(zip["xl/workbook.xml"]), /'P02 14C08'!\$A\$1:\$L\$77/);
 assert.match(strFromU8(zip["xl/workbook.xml"]), /'SOB 01A17'!\$A\$1:\$L\$77/);
 assert.ok(!zip["xl/worksheets/sheet1.xml"]);
@@ -172,10 +174,10 @@ const unidades = await planillaDeRecepcion([
   },
 ]);
 const hojaUnd = strFromU8(unzipSync(unidades)["xl/worksheets/paleta1.xml"]);
-assert.match(hojaUnd, /<c r="J37"[^>]*t="inlineStr"/);
 assert.match(hojaUnd, /<c r="I37"[^>]*\ss="126"/);
 assert.equal(hojaUnd.includes("<c r=\"F37\" t=\"inlineStr\">"), false);
 assert.equal(hojaUnd.includes("<c r=\"H37\" t=\"inlineStr\">"), false);
+assert.equal(hojaUnd.includes("<c r=\"J37\" t=\"inlineStr\">"), false);
 console.log("planilla ok", archivo.byteLength, columnas.join(","), filas.join(","));
 }
 

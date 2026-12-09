@@ -1,5 +1,6 @@
 const messages: Record<string, string> = {
   entrada: "Entrada registrada. Imprime las planillas, una hoja por paleta, y aparte la lista para quien coloca las paletas.",
+  editada: "Recepción actualizada. Imprime de nuevo las planillas: salen con los datos que acabas de guardar.",
   salida: "Salida registrada. Queda saldo en la misma ubicación.",
   "salida-parcial": "Salida parcial registrada. Imprime la planilla de lo que salió. La paleta original conserva el resto.",
   "salida-libre": "Salida registrada. La ubicación del QR quedó libre.",

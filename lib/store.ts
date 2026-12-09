@@ -73,6 +73,7 @@ export type ReceiveInput = {
   depth: number | null;
   locations: string[] | null;
   riderLocation?: string | null;
+  reemplaza?: string | null;
 };
 
 const PALLET_NOTE = /^Paleta (\d+)\/(\d+)/;
@@ -330,14 +331,15 @@ function nextLotId(db: Database, receivedAt: string) {
   return `LT-${year}-${String(max + 1).padStart(3, "0")}`;
 }
 
-function validarNuevoLot(db: Database, raw: string) {
+function validarNuevoLot(db: Database, raw: string, excepto?: string) {
   const id = raw.trim();
   if (id.length < 2) fail("Indica el número de lote.");
   if (id.length > 40) fail("El número de lote es demasiado largo.");
   if (id.includes("|")) fail("El número de lote no puede llevar el carácter |.");
   if (!/^[A-Za-z0-9][A-Za-z0-9._\-/]*$/.test(id)) fail("El número de lote solo puede usar letras, números, guiones, puntos y barras.");
   const key = id.toUpperCase();
-  if (db.lots.some((lot) => lot.id.toUpperCase() === key)) fail("Ya existe un lote con ese número.");
+  const propio = excepto?.trim().toUpperCase();
+  if (db.lots.some((lot) => lot.id.toUpperCase() === key && lot.id.toUpperCase() !== propio)) fail("Ya existe un lote con ese número.");
   return key;
 }
 
@@ -1260,6 +1262,31 @@ export function purgarProductoPorCodigo(code: string) {
   return update((db) => purgarProductoEnDb(db, code));
 }
 
+export function purgarLote(rawId: string) {
+  const key = rawId.trim().toUpperCase();
+  return update((db) => {
+    const lot = db.lots.find((item) => item.id.toUpperCase() === key);
+    if (!lot) fail(`No se encontró el lote ${key}.`);
+    const stocks = db.stocks.filter((stock) => stock.lotId === lot.id);
+    const locations = [...new Set(stocks.map((stock) => stock.locationId))].sort();
+    const stockIds = new Set(stocks.map((stock) => stock.id));
+    db.stocks = db.stocks.filter((stock) => stock.lotId !== lot.id);
+    db.exitRequests = db.exitRequests.filter((item) => item.lotId !== lot.id && !stockIds.has(item.stockId));
+    db.partialLabels = db.partialLabels.filter((item) => item.lotId !== lot.id);
+    db.labels = db.labels.filter((label) => label.lotId !== lot.id);
+    db.movements = db.movements.filter((movement) => movement.lotId !== lot.id);
+    db.lots = db.lots.filter((item) => item.id !== lot.id);
+    const stillTaken = locations.filter((id) => db.stocks.some((stock) => stock.locationId === id && stock.units > 0));
+    return {
+      lotId: lot.id,
+      stocks: stocks.length,
+      locations,
+      freed: locations.filter((id) => !stillTaken.includes(id)),
+      shared: stillTaken,
+    };
+  });
+}
+
 const DEMO_MATERIA_PRIMA = /^MP-\d{4}$/;
 
 export function sincronizarCatalogoCodigosGp(filas: FilaCodigoGp[]) {
@@ -1439,10 +1466,33 @@ export function receive(input: ReceiveInput) {
     if (referencia.length > 120) fail("El nombre del proveedor es demasiado largo.");
     if (input.mode !== "auto" && input.mode !== "manual" && input.mode !== "pasillo" && input.mode !== "slots") fail("No se indicó cómo ubicar el lote.");
 
+    const previo = input.reemplaza?.trim()
+      ? db.lots.find((item) => item.id.toUpperCase() === input.reemplaza!.trim().toUpperCase())
+      : undefined;
+    if (input.reemplaza?.trim() && !previo) fail("No se encontró la recepción que quieres editar.");
+    if (previo) {
+      if (db.movements.some((movement) => movement.lotId === previo.id && movement.type === "salida")) {
+        fail("Esta recepción ya tiene salidas. No se puede editar.");
+      }
+      if (db.exitRequests.some((item) => item.lotId === previo.id && item.status === "pendiente")) {
+        fail("Hay una salida de este lote en la bandeja. Resuélvela antes de editar.");
+      }
+      if (db.partialLabels.some((item) => item.lotId === previo.id)) fail("Esta recepción ya tiene una salida parcial. No se puede editar.");
+      if (!db.stocks.some((stock) => stock.lotId === previo.id && stock.units > 0 && stock.shared !== true)) {
+        fail("Esta recepción ya no tiene paletas.");
+      }
+    }
     const hostsBefore = new Set(
-      db.stocks.filter((stock) => stock.units > 0 && stock.shared !== true && parseLocation(stock.locationId)).map((stock) => stock.locationId),
+      db.stocks
+        .filter((stock) => stock.units > 0 && stock.shared !== true && parseLocation(stock.locationId) && stock.lotId !== previo?.id)
+        .map((stock) => stock.locationId),
     );
     const occupied = new Set(occupiedSet(db));
+    if (previo) {
+      for (const stock of db.stocks) {
+        if (stock.lotId === previo.id && stock.units > 0 && stock.shared !== true && parseLocation(stock.locationId)) occupied.delete(stock.locationId);
+      }
+    }
     const blocked = blockedSet(db);
     let slots: { locationId: string; temporary: boolean }[];
     if (input.mode === "slots") {
@@ -1458,8 +1508,17 @@ export function receive(input: ReceiveInput) {
       }
       slots = assignPallets(occupied, blocked, plan.pallets.length, requestedId);
     }
-    const lotId = validarNuevoLot(db, input.lotId);
+    const lotId = validarNuevoLot(db, input.lotId, previo?.id);
     const now = new Date().toISOString();
+    if (previo) {
+      const stockIds = new Set(db.stocks.filter((stock) => stock.lotId === previo.id).map((stock) => stock.id));
+      db.stocks = db.stocks.filter((stock) => stock.lotId !== previo.id);
+      db.labels = db.labels.filter((label) => label.lotId !== previo.id);
+      db.movements = db.movements.filter((movement) => movement.lotId !== previo.id);
+      db.exitRequests = db.exitRequests.filter((item) => item.lotId !== previo.id && !stockIds.has(item.stockId));
+      db.partialLabels = db.partialLabels.filter((item) => item.lotId !== previo.id);
+      db.lots = db.lots.filter((item) => item.id !== previo.id);
+    }
     const palletCount = plan.pallets.length;
     const allergen = productoEsAlergeno(product);
     db.lots.push({
@@ -1472,7 +1531,7 @@ export function receive(input: ReceiveInput) {
       expiresAt: input.expiresAt,
       documentRef: referencia,
       proveedor: proveedor || undefined,
-      createdAt: now,
+      createdAt: previo?.createdAt ?? now,
       allergen,
       measure,
     });
@@ -1494,7 +1553,7 @@ export function receive(input: ReceiveInput) {
         locationId: slot.locationId,
         units: pallet.units,
         weight: pallet.weight,
-        note: allergen ? `Paleta ${number}/${palletCount} · Alérgeno` : `Paleta ${number}/${palletCount}`,
+        note: `${previo ? "Corrección · " : ""}${allergen ? `Paleta ${number}/${palletCount} · Alérgeno` : `Paleta ${number}/${palletCount}`}`,
         createdAt: now,
       });
       rememberLabel(db, {
