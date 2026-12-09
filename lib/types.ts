@@ -133,6 +133,12 @@ export type Capacity = {
   blockedPct: number;
 };
 
+export type TotalesMedida = {
+  kg: number;
+  m: number;
+  u: number;
+};
+
 export type RackSummary = Capacity & { rack: number };
 
 export type LotLocation = {
@@ -247,6 +253,7 @@ export type SlotNotice = {
 export type PasilloItem = {
   stockId: string;
   lotId: string;
+  locationId: string;
   productCode: string;
   productName: string;
   unit: string;
@@ -255,6 +262,14 @@ export type PasilloItem = {
   measure: Measure;
   expiresAt: string;
   allergen?: boolean;
+};
+
+export type AvisoPasillo = {
+  lotId: string;
+  productCode: string;
+  productName: string;
+  pasillos: string[];
+  paletas: number;
 };
 
 export type LotDetail = {

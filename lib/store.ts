@@ -25,9 +25,11 @@ import type {
   Measure,
   Movement,
   MovementRow,
+  AvisoPasillo,
   PasilloItem,
   Product,
   RackSummary,
+  TotalesMedida,
   SlotNotice,
   SlotStay,
   Stock,
@@ -41,7 +43,10 @@ import {
   firstFree,
   locationId,
   lotStatus,
+  esPasillo,
+  etiquetaPasillo,
   parseLocation,
+  parsePasillo,
   rankFefo,
   round3,
   LEVELS,
@@ -480,6 +485,25 @@ function fefoForProduct(db: Database, productId: string): FefoRow[] {
   }));
 }
 
+function totalesMedida(db: Database, rack?: number): TotalesMedida {
+  const products = productMap(db);
+  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
+  const totales: TotalesMedida = { kg: 0, m: 0, u: 0 };
+  for (const stock of db.stocks) {
+    if (stock.units <= 0) continue;
+    if (rack != null) {
+      const parsed = parseLocation(stock.locationId);
+      if (!parsed || parsed.rack !== rack) continue;
+    }
+    const lot = lots.get(stock.lotId);
+    if (!lot) continue;
+    const product = products.get(lot.productId);
+    const measure = medidaDe({ code: product?.code, measure: lot.measure ?? product?.measure });
+    totales[measure] = round3(totales[measure] + stock.units * kgPerUnit(stock, lot));
+  }
+  return totales;
+}
+
 function rackSummaries(occupied: Set<string>, blocked: Set<string>): RackSummary[] {
   return Array.from({ length: RACK_COUNT }, (_, index) => {
     const rack = index + 1;
@@ -507,13 +531,14 @@ export async function getDashboard() {
   const products = productMap(db);
   const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
   const pasillo: PasilloItem[] = db.stocks
-    .filter((stock) => stock.units > 0 && stock.locationId === PASILLO)
+    .filter((stock) => stock.units > 0 && esPasillo(stock.locationId))
     .map((stock) => {
       const lot = lots.get(stock.lotId);
       const product = lot ? products.get(lot.productId) : undefined;
       return {
         stockId: stock.id,
         lotId: stock.lotId,
+        locationId: stock.locationId,
         productCode: product?.code ?? "",
         productName: product?.name ?? "Producto",
         unit: product?.unit ?? "unidad",
@@ -526,6 +551,7 @@ export async function getDashboard() {
     });
   return {
     capacity: capacityFromSets(occupied, blocked),
+    totales: totalesMedida(db),
     racks: rackSummaries(occupied, blocked),
     pasillo,
     alerts: {
@@ -539,6 +565,33 @@ export async function getDashboard() {
   };
 }
 
+export async function getAvisosPasillo(): Promise<AvisoPasillo[]> {
+  const db = await readDb();
+  const products = productMap(db);
+  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
+  const grupos = new Map<string, { pasillos: Set<string>; paletas: number }>();
+  for (const stock of db.stocks) {
+    if (stock.units <= 0 || !esPasillo(stock.locationId)) continue;
+    const grupo = grupos.get(stock.lotId) ?? { pasillos: new Set<string>(), paletas: 0 };
+    grupo.pasillos.add(etiquetaPasillo(stock.locationId));
+    grupo.paletas += 1;
+    grupos.set(stock.lotId, grupo);
+  }
+  return [...grupos.entries()]
+    .map(([lotId, grupo]) => {
+      const lot = lots.get(lotId);
+      const product = lot ? products.get(lot.productId) : undefined;
+      return {
+        lotId,
+        productCode: product?.code ?? "",
+        productName: product?.name ?? "",
+        pasillos: [...grupo.pasillos].sort((a, b) => a.localeCompare(b, "es", { numeric: true })),
+        paletas: grupo.paletas,
+      };
+    })
+    .sort((a, b) => a.lotId.localeCompare(b.lotId));
+}
+
 export async function getReceptionContext() {
   const db = await readDb();
   const occupied = occupiedSet(db);
@@ -547,7 +600,7 @@ export async function getReceptionContext() {
     products: [...db.products].sort((a, b) => a.code.localeCompare(b.code)),
     suggestion: firstFree(occupied, blocked),
     capacity: capacityFromSets(occupied, blocked),
-    pasillo: db.stocks.filter((stock) => stock.locationId === PASILLO && stock.units > 0).length,
+    pasillo: db.stocks.filter((stock) => esPasillo(stock.locationId) && stock.units > 0).length,
     today: todayISO(),
     unavailable: [...occupied, ...blocked],
     occupied: [...occupied].sort(),
@@ -1134,7 +1187,9 @@ export async function getMap(rack: number) {
     rack: safeRack,
     levels,
     capacity: capacityFromSets(occupied, blocked),
+    totales: totalesMedida(db),
     rackCapacity: capacityForRack(safeRack, occupied, blocked),
+    rackTotales: totalesMedida(db, safeRack),
     racks: rackSummaries(occupied, blocked),
     suggestion: firstFree(occupied, blocked),
     slotCount: RACK_SLOTS,
@@ -1392,8 +1447,9 @@ function assignChosen(occupied: Set<string>, blocked: Set<string>, locations: st
   const slots: { locationId: string; temporary: boolean }[] = [];
   for (const raw of locations) {
     const id = raw.trim().toUpperCase();
-    if (id === PASILLO) {
-      slots.push({ locationId: PASILLO, temporary: true });
+    const pasillo = parsePasillo(id);
+    if (pasillo != null) {
+      slots.push({ locationId: pasillo === 0 ? PASILLO : id, temporary: true });
       continue;
     }
     if (seen.has(id)) fail(`La ubicación ${id} está repetida.`);
@@ -1404,8 +1460,8 @@ function assignChosen(occupied: Set<string>, blocked: Set<string>, locations: st
     slots.push({ locationId: id, temporary: false });
     occupied.add(id);
   }
-  const aisle = slots.some((slot) => slot.temporary);
-  if (aisle && firstFree(occupied, blocked)) fail("Todavía hay ubicaciones libres. El pasillo se usa cuando los racks llegan al máximo.");
+  const generico = slots.some((slot) => slot.locationId === PASILLO);
+  if (generico && firstFree(occupied, blocked)) fail("Todavía hay ubicaciones libres. El pasillo se usa cuando los racks llegan al máximo.");
   return slots;
 }
 
@@ -1885,7 +1941,7 @@ export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack
   return update((db) => {
     const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
     if (!stock) fail("Ese saldo ya no está disponible.");
-    if (stock.locationId !== PASILLO) fail("Solo se reubican lotes que están en el pasillo.");
+    if (!esPasillo(stock.locationId)) fail("Solo se reubican lotes que están en el pasillo.");
     const occupied = occupiedSet(db);
     const blocked = blockedSet(db);
     let target: string | null;
@@ -1921,9 +1977,9 @@ export function movePallet(input: { stockId: string; locationId: string; observa
   return update((db) => {
     const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
     if (!stock) fail("Ese saldo ya no está disponible.");
-    if (stock.locationId === PASILLO || stock.temporary) fail("Las paletas del pasillo se reubican desde el pasillo, no con este cambio.");
+    if (esPasillo(stock.locationId) || stock.temporary) fail("Las paletas del pasillo se reubican desde el pasillo, no con este cambio.");
     const target = input.locationId.trim().toUpperCase();
-    if (target === PASILLO) fail("El pasillo solo se usa cuando no quedan casilleros libres.");
+    if (esPasillo(target)) fail("El pasillo se elige al recibir. Desde aquí la paleta pasa a un casillero.");
     if (target === stock.locationId) fail("Elige un casillero distinto.");
     if (!parseLocation(target)) fail("Esa ubicación no existe en el mapa.");
     const occupied = occupiedSet(db);
@@ -1969,46 +2025,50 @@ export function movePallet(input: { stockId: string; locationId: string; observa
   });
 }
 
-export function sincronizarRacksDesdeMapeo(paletas: PaletaMapeo[], racks: number[]) {
+export function sincronizarRacksDesdeMapeo(paletas: PaletaMapeo[], racks: number[], opciones?: { conservar?: boolean }) {
   const rackSet = new Set(racks);
+  const conservar = opciones?.conservar === true;
   const enRack = (id: string) => {
     const rack = parseLocation(id)?.rack;
     return rack != null && rackSet.has(rack);
   };
   return update((db) => {
     const now = new Date().toISOString();
-    const removedStocks = db.stocks.filter((stock) => enRack(stock.locationId));
+    const removedStocks = conservar ? [] : db.stocks.filter((stock) => enRack(stock.locationId));
     const removedStockIds = new Set(removedStocks.map((stock) => stock.id));
-    for (const stock of removedStocks) {
-      const lot = db.lots.find((item) => item.id === stock.lotId);
-      if (!lot) continue;
-      lot.unitsReceived = Math.max(0, round3(lot.unitsReceived - stock.units));
-    }
-    db.stocks = db.stocks.filter((stock) => !removedStockIds.has(stock.id));
-  db.exitRequests = db.exitRequests.filter((item) => !removedStockIds.has(item.stockId));
-  db.partialLabels = db.partialLabels.filter((item) => !enRack(item.locationId));
-  db.labels = db.labels.filter((label) => !enRack(label.locationId));
+    let unblocked: { locationId: string }[] = [];
+    if (!conservar) {
+      for (const stock of removedStocks) {
+        const lot = db.lots.find((item) => item.id === stock.lotId);
+        if (!lot) continue;
+        lot.unitsReceived = Math.max(0, round3(lot.unitsReceived - stock.units));
+      }
+      db.stocks = db.stocks.filter((stock) => !removedStockIds.has(stock.id));
+      db.exitRequests = db.exitRequests.filter((item) => !removedStockIds.has(item.stockId));
+      db.partialLabels = db.partialLabels.filter((item) => !enRack(item.locationId));
+      db.labels = db.labels.filter((label) => !enRack(label.locationId));
 
-  const unblocked = db.blocks.filter((block) => enRack(block.locationId));
-  if (unblocked.length > 0) {
-    db.blocks = db.blocks.filter((block) => !enRack(block.locationId));
-    pushMovement(db, {
-      type: "desbloqueo",
-      lotId: null,
-      locationId: unblocked[0].locationId,
-      units: unblocked.length,
-      weight: 0,
-      note: "Liberado al sincronizar mapeo del almacén",
-      createdAt: now,
-    });
-  }
+      unblocked = db.blocks.filter((block) => enRack(block.locationId));
+      if (unblocked.length > 0) {
+        db.blocks = db.blocks.filter((block) => !enRack(block.locationId));
+        pushMovement(db, {
+          type: "desbloqueo",
+          lotId: null,
+          locationId: unblocked[0].locationId,
+          units: unblocked.length,
+          weight: 0,
+          note: "Liberado al sincronizar mapeo del almacén",
+          createdAt: now,
+        });
+      }
 
-  for (const lot of [...db.lots]) {
-    if (!db.stocks.some((stock) => stock.lotId === lot.id)) {
-      db.lots = db.lots.filter((item) => item.id !== lot.id);
-      db.labels = db.labels.filter((label) => label.lotId !== lot.id);
+      for (const lot of [...db.lots]) {
+        if (!db.stocks.some((stock) => stock.lotId === lot.id)) {
+          db.lots = db.lots.filter((item) => item.id !== lot.id);
+          db.labels = db.labels.filter((label) => label.lotId !== lot.id);
+        }
+      }
     }
-  }
 
   const productByCode = new Map(db.products.map((product) => [product.code.toUpperCase(), product]));
   const palletOfLot = new Map<string, number>();
@@ -2018,8 +2078,24 @@ export function sincronizarRacksDesdeMapeo(paletas: PaletaMapeo[], racks: number
   }
   let createdProducts = 0;
   let createdLots = 0;
-  const ordered = [...paletas].sort((a, b) => a.locationId.localeCompare(b.locationId, "es"));
-  const ubicaciones = new Set<string>();
+    const ordered = [...paletas].sort((a, b) => a.locationId.localeCompare(b.locationId, "es"));
+    const ubicaciones = new Set<string>();
+    if (conservar) {
+      const destinos = new Set(ordered.map((paleta) => paleta.locationId));
+      unblocked = db.blocks.filter((block) => destinos.has(block.locationId));
+      if (unblocked.length > 0) {
+        db.blocks = db.blocks.filter((block) => !destinos.has(block.locationId));
+        pushMovement(db, {
+          type: "desbloqueo",
+          lotId: null,
+          locationId: unblocked[0].locationId,
+          units: unblocked.length,
+          weight: 0,
+          note: "Liberado al completar el mapeo del almacén",
+          createdAt: now,
+        });
+      }
+    }
 
   for (const paleta of ordered) {
     if (ubicaciones.has(paleta.locationId)) fail(`La ubicación ${paleta.locationId} aparece más de una vez en el mapeo.`);

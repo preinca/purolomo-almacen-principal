@@ -28,7 +28,8 @@ export default async function HomePage() {
       <CapacityPanel
         title="Capacidad del almacén"
         capacity={data.capacity}
-        note="El pasillo es un área temporal, aparte de estas ubicaciones de rack."
+        totales={data.totales}
+        note="Estas ubicaciones no cuentan el pasillo. El peso, los metros y las unidades sí incluyen lo que está ahí."
       />
       <section className="panel">
         <div className="mb-4 flex flex-wrap items-baseline justify-between gap-2">
@@ -57,7 +58,7 @@ export default async function HomePage() {
                     {item.allergen ? <span className="ml-2 align-middle"><AllergenMark /></span> : null}
                   </p>
                   <p className="text-stone-600">
-                    {formatInt(item.units)} {item.unit} · {formatQty(item.weight, item.measure)} · {expiryPhrase(item.expiresAt)}
+                    {formatLocation(item.locationId)} · {formatInt(item.units)} {item.unit} · {formatQty(item.weight, item.measure)} · {expiryPhrase(item.expiresAt)}
                   </p>
                 </div>
                 <Link href={`/inventario/${item.lotId}`} className="btn-quiet shrink-0">

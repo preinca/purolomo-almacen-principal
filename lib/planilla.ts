@@ -3,6 +3,7 @@ import path from "node:path";
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 import QRCode from "qrcode";
 import { lotQrPayload } from "./qr";
+import { esPasillo, etiquetaPasillo } from "./warehouse";
 import type { Measure } from "./types";
 
 export type PlanillaPaleta = {
@@ -65,17 +66,22 @@ function serieExcel(iso: string) {
   return Math.round((Date.UTC(year, month - 1, day) - Date.UTC(1899, 11, 30)) / 86400000);
 }
 
+function lugar(id: string) {
+  return esPasillo(id) ? etiquetaPasillo(id) : id;
+}
+
 function referencia(paleta: PlanillaPaleta) {
   const cual = paleta.shared || paleta.pallet === 0 ? "Sobrante" : paleta.pallet != null ? `Paleta ${String(paleta.pallet).padStart(2, "0")}` : "";
-  return [paleta.locationId, cual, paleta.documentRef.trim()].filter(Boolean).join(" · ");
+  return [lugar(paleta.locationId), cual, paleta.documentRef.trim()].filter(Boolean).join(" · ");
 }
 
 function marcaDe(paleta: PlanillaPaleta) {
-  if (paleta.shared || paleta.pallet === 0) return [paleta.locationId, "Sobrante"].filter(Boolean);
-  if (paleta.pallet == null) return [paleta.locationId].filter(Boolean);
+  const sitio = lugar(paleta.locationId);
+  if (paleta.shared || paleta.pallet === 0) return [sitio, "Sobrante"].filter(Boolean);
+  if (paleta.pallet == null) return [sitio].filter(Boolean);
   const numero = String(paleta.pallet).padStart(2, "0");
-  if (numero.length >= 5) return [paleta.locationId, "Paleta", numero].filter(Boolean);
-  return [paleta.locationId, `Paleta ${numero}`].filter(Boolean);
+  if (numero.length >= 5) return [sitio, "Paleta", numero].filter(Boolean);
+  return [sitio, `Paleta ${numero}`].filter(Boolean);
 }
 
 function llenar(hoja: string, paleta: PlanillaPaleta, prueba: boolean) {

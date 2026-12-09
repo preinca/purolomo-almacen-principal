@@ -1,4 +1,5 @@
 import { formatDate, formatInt, formatLocation } from "@/lib/format";
+import { parsePasillo } from "@/lib/warehouse";
 
 type Fila = {
   pallet: number | null;
@@ -9,7 +10,8 @@ type Fila = {
 const NIVEL: Record<string, number> = { A: 0, B: 1, C: 2, D: 3 };
 
 function recorrido(id: string) {
-  if (id === "PASILLO") return [17, 0, 0];
+  const pasillo = parsePasillo(id);
+  if (pasillo != null) return [17, pasillo, 0];
   const match = /^(\d{2})([ABCD])(\d{2})$/.exec(id);
   if (!match) return [18, 0, 0];
   return [Number(match[1]), NIVEL[match[2]] ?? 9, Number(match[3])];

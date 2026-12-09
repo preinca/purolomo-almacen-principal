@@ -56,10 +56,10 @@ function sheetMatrix(name: string, zip: Record<string, Uint8Array>, strings: str
   const cells = new Map<string, string>();
   let maxR = 0;
   let maxC = 0;
-  for (const m of xml.matchAll(/<c r="([^"]+)"([^>]*)>([\s\S]*?)<\/c>/g)) {
+  for (const m of xml.matchAll(/<c r="([^"]+)"([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
     const pos = colRow(m[1]);
-    if (!pos) continue;
-    const val = cellValue(m[0], strings).trim();
+    if (!pos || m[3] == null) continue;
+    const val = cellValue(`<c r="${m[1]}"${m[2]}>${m[3]}</c>`, strings).trim();
     if (val === "") continue;
     cells.set(`${pos.row},${pos.col}`, val);
     maxR = Math.max(maxR, pos.row);

@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ReceiveForm } from "@/components/receive-form";
 import { borradorDeRecepcion } from "@/lib/recepcion-edicion";
 import { getLotDetail, getReceptionContext } from "@/lib/store";
+import { esPasillo } from "@/lib/warehouse";
 import { exigirRango } from "@/lib/usuarios";
 
 export default async function EditarRecepcionPage({ params }: { params: Promise<{ id: string }> }) {
@@ -14,7 +15,7 @@ export default async function EditarRecepcionPage({ params }: { params: Promise<
   const data = await getReceptionContext();
   const draft = borradorDeRecepcion(detail, data.suppliers);
   const propias = new Set(
-    detail.stocks.filter((stock) => stock.shared !== true && stock.locationId !== "PASILLO").map((stock) => stock.locationId),
+    detail.stocks.filter((stock) => stock.shared !== true && !esPasillo(stock.locationId)).map((stock) => stock.locationId),
   );
   const salida = detail.movements.some((movement) => movement.type === "salida");
   return (

@@ -185,7 +185,7 @@ function buscarCasillero(filas: PaletaSalida[], consulta: string) {
 
 function normalizarCasillero(value: string) {
   const limpio = value.trim().toUpperCase().replace(/\s+/g, "");
-  if (limpio === "PASILLO") return limpio;
+  if (limpio === "PASILLO" || /^PASILLO-[1-9]$/.test(limpio)) return limpio;
   const match = /^(\d{1,2})([ABCD])(\d{1,2})$/.exec(limpio);
   if (!match) return limpio;
   return `${match[1].padStart(2, "0")}${match[2]}${match[3].padStart(2, "0")}`;

@@ -514,6 +514,8 @@ async function main() {
   assert.equal(dash.capacity.blocked, 27);
   assert.equal(dash.capacity.free, 2658);
   assert.equal(dash.capacity.occupied + dash.capacity.free + dash.capacity.blocked, 2688);
+  assert.deepEqual(dash.totales, { kg: 1235, m: 0, u: 0 });
+  assert.deepEqual((await store.getMap(1)).rackTotales, { kg: 1000, m: 0, u: 0 });
   assert.equal(dash.pasillo.length, 1);
   assert.equal(dash.alerts.expired, 1);
   assert.equal(dash.alerts.soon, 1);

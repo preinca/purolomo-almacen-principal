@@ -7,7 +7,32 @@ export const DEPTH_COUNT = 42;
 export const RACK_SLOTS = LEVELS.length * DEPTH_COUNT;
 export const MAX_CAPACITY = RACK_COUNT * RACK_SLOTS;
 export const PASILLO = "PASILLO";
+export const PASILLO_COUNT = 9;
 export const ALERT_DAYS = 30;
+
+export function pasilloId(numero: number) {
+  return `${PASILLO}-${numero}`;
+}
+
+export function parsePasillo(id: string) {
+  if (id === PASILLO) return 0;
+  const match = /^PASILLO-([1-9])$/.exec(id);
+  if (!match) return null;
+  const numero = Number(match[1]);
+  if (numero < 1 || numero > PASILLO_COUNT) return null;
+  return numero;
+}
+
+export function esPasillo(id: string) {
+  return parsePasillo(id) != null;
+}
+
+export function etiquetaPasillo(id: string) {
+  const numero = parsePasillo(id);
+  if (numero == null) return id;
+  if (numero === 0) return "Pasillo";
+  return `Pasillo ${numero}`;
+}
 
 export function locationId(rack: number, level: Level, depth: number) {
   return `${String(rack).padStart(2, "0")}${level}${String(depth).padStart(2, "0")}`;

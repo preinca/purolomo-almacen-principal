@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
+import { esPasillo } from "@/lib/warehouse";
 import { BotonPlanilla } from "@/components/boton-planilla";
 import { enlacePlanilla } from "@/lib/planilla-enlace";
 import type { Measure } from "@/lib/types";
@@ -66,7 +67,7 @@ export function LabelCard({ label }: { label: EtiquetaVista }) {
           <Dato etiqueta="Vencimiento" valor={formatDate(label.expiresAt)} />
           <Dato etiqueta="Producto" valor={label.allergen ? `${label.productName} · Alérgeno` : label.productName} />
           <Dato etiqueta="Código" valor={label.productCode} />
-          <Dato etiqueta="Ubicación" valor={label.locationId} />
+          <Dato etiqueta="Ubicación" valor={esPasillo(label.locationId) ? formatLocation(label.locationId) : label.locationId} />
           <Dato etiqueta="Casillero" valor={formatLocation(label.locationId)} />
           <Dato etiqueta="Paleta" valor={paleta} />
           <Dato etiqueta="Unidades" valor={`${formatInt(label.units)} ${label.unit}`} />

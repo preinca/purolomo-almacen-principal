@@ -19,8 +19,8 @@ export default async function MapaPage({ searchParams }: { searchParams: Promise
       />
       <RackOverview racks={data.racks} active={data.rack} />
       <div className="grid gap-4 lg:grid-cols-2">
-        <CapacityPanel title="Capacidad del almacén" capacity={data.capacity} note="El pasillo es un área temporal, aparte de estas ubicaciones de rack." />
-        <CapacityPanel title={`Rack ${rackCode(data.rack)}`} capacity={data.rackCapacity} />
+        <CapacityPanel title="Capacidad del almacén" capacity={data.capacity} totales={data.totales} note="Estas ubicaciones no cuentan el pasillo. El peso, los metros y las unidades sí incluyen lo que está ahí." />
+        <CapacityPanel title={`Rack ${rackCode(data.rack)}`} capacity={data.rackCapacity} totales={data.rackTotales} />
       </div>
       <p className="text-sm text-stone-700">
         {data.suggestion ? `Primera ubicación libre del almacén: ${data.suggestion} · ${formatLocation(data.suggestion)}.` : "No quedan ubicaciones libres en los racks. La próxima recepción va al pasillo."}

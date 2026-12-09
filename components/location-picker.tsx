@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatInt } from "@/lib/format";
 import type { Level } from "@/lib/types";
-import { DEPTH_COUNT, LEVELS, RACK_COUNT, fillFromOrigin, locationId } from "@/lib/warehouse";
+import { DEPTH_COUNT, LEVELS, PASILLO_COUNT, RACK_COUNT, esPasillo, fillFromOrigin, locationId, pasilloId } from "@/lib/warehouse";
 
 const LEVEL_NAME: Record<Level, string> = {
   A: "Nivel A · piso",
@@ -34,6 +34,7 @@ export function LocationPicker({
   single?: boolean;
 }) {
   const [rack, setRack] = useState<number | null>(null);
+  const [pasillos, setPasillos] = useState(false);
   const taken = useMemo(() => new Set(unavailable), [unavailable]);
   const chosen = useMemo(() => new Set(value), [value]);
   const racks = useMemo(() => {
@@ -66,7 +67,10 @@ export function LocationPicker({
   const freeLeft = racks.reduce((sum, item) => sum + item.free, 0);
 
   useEffect(() => {
-    if (open) setRack(null);
+    if (open) {
+      setRack(null);
+      setPasillos(false);
+    }
   }, [open]);
 
   useEffect(() => {
@@ -86,12 +90,19 @@ export function LocationPicker({
   if (!open) return null;
 
   function toggle(id: string) {
-    if (chosen.has(id)) {
-      onChange(value.filter((item) => item !== id));
+    const base = value.length > 0 && value.every((item) => esPasillo(item)) ? [] : value;
+    if (base.includes(id)) {
+      onChange(base.filter((item) => item !== id));
       return;
     }
-    if (value.length >= palletTotal) return;
-    onChange([...value, id]);
+    if (base.length >= palletTotal) return;
+    onChange([...base, id]);
+  }
+
+  function elegirPasillo(numero: number) {
+    if (palletTotal <= 0) return;
+    onChange(Array.from({ length: palletTotal }, () => pasilloId(numero)));
+    onClose();
   }
 
   const rackFree = rack == null ? 0 : (racks.find((item) => item.number === rack)?.free ?? 0);
@@ -108,7 +119,7 @@ export function LocationPicker({
         <header className="flex items-start justify-between gap-3 border-b border-line px-5 py-4">
           <div>
             <h2 id="elegir-ubicacion-titulo" className="text-lg font-semibold">
-              {rack == null ? (single ? "Elige el rack de destino" : "Elige el rack") : `Rack ${String(rack).padStart(2, "0")}`}
+              {pasillos ? "Elige el pasillo" : rack == null ? (single ? "Elige el rack de destino" : "Elige el rack") : `Rack ${String(rack).padStart(2, "0")}`}
             </h2>
             <p className="mt-1 text-sm text-stone-600">
               {single
@@ -128,26 +139,63 @@ export function LocationPicker({
               {notice}
             </p>
           ) : null}
-          {rack == null ? (
-            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-              {racks.map((item) => {
-                const disabled = item.free === 0 && item.picked === 0;
-                return (
+          {pasillos ? (
+            <div className="grid gap-3">
+              <p className="text-sm text-stone-700">Elige un pasillo. Todas las paletas de esta recepción quedan ahí hasta que se acomoden en un rack.</p>
+              <button
+                type="button"
+                className="rounded-lg border border-line px-3 py-4 text-center hover:border-copper"
+                onClick={() => elegirPasillo(9)}
+              >
+                <span className="block text-lg font-semibold">Pasillo 9</span>
+              </button>
+              <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
+                {Array.from({ length: PASILLO_COUNT - 1 }, (_, index) => index + 1).map((numero) => (
                   <button
-                    key={item.number}
+                    key={numero}
                     type="button"
-                    className="rounded-lg border border-line px-3 py-3 text-left hover:border-copper disabled:cursor-not-allowed disabled:opacity-40"
-                    disabled={disabled}
-                    onClick={() => setRack(item.number)}
+                    className="rounded-lg border border-line px-2 py-4 text-center hover:border-copper"
+                    onClick={() => elegirPasillo(numero)}
                   >
-                    <span className="block font-mono text-lg font-semibold">{String(item.number).padStart(2, "0")}</span>
-                    <span className="mt-1 block text-xs text-stone-600">
-                      {item.free === 0 ? "Sin casilleros libres" : `${formatInt(item.free)} libres`}
-                      {item.picked > 0 ? ` · ${formatInt(item.picked)} elegidas` : ""}
-                    </span>
+                    <span className="block font-mono text-lg font-semibold">{numero}</span>
+                    <span className="mt-1 block text-xs text-stone-600">Pasillo</span>
                   </button>
-                );
-              })}
+                ))}
+              </div>
+              <p className="text-sm leading-6 text-stone-700">Las ubicaciones en Pasillo son temporales, recuerde reacomodarlas en un casillero.</p>
+            </div>
+          ) : rack == null ? (
+            <div className="grid gap-2">
+              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+                {racks.map((item) => {
+                  const disabled = item.free === 0 && item.picked === 0;
+                  return (
+                    <button
+                      key={item.number}
+                      type="button"
+                      className="rounded-lg border border-line px-3 py-3 text-left hover:border-copper disabled:cursor-not-allowed disabled:opacity-40"
+                      disabled={disabled}
+                      onClick={() => setRack(item.number)}
+                    >
+                      <span className="block font-mono text-lg font-semibold">{String(item.number).padStart(2, "0")}</span>
+                      <span className="mt-1 block text-xs text-stone-600">
+                        {item.free === 0 ? "Sin casilleros libres" : `${formatInt(item.free)} libres`}
+                        {item.picked > 0 ? ` · ${formatInt(item.picked)} elegidas` : ""}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+              {single ? null : (
+                <button
+                  type="button"
+                  className="rounded-lg border border-line px-3 py-3 text-left hover:border-copper"
+                  onClick={() => setPasillos(true)}
+                >
+                  <span className="block text-lg font-semibold">Pasillo</span>
+                  <span className="mt-1 block text-xs text-stone-600">Ubicación temporal para toda la recepción</span>
+                </button>
+              )}
             </div>
           ) : (
             <div className="grid gap-4">
@@ -157,7 +205,7 @@ export function LocationPicker({
                   {single
                     ? "Este rack no tiene casilleros libres. Vuelve atrás y elige otro."
                     : freeLeft === 0
-                      ? "Este rack ya no tiene casilleros libres y el resto del almacén tampoco. Las paletas que faltan quedan en el pasillo."
+                      ? "Este rack ya no tiene casilleros libres y el resto del almacén tampoco. Vuelve atrás y elige Pasillo."
                       : `Este rack ya no tiene casilleros libres. Vuelve atrás y elige otro rack para las ${formatInt(pending)} paletas que faltan.`}
                 </p>
               ) : null}
@@ -193,14 +241,22 @@ export function LocationPicker({
         </div>
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-line px-5 py-3">
           <div className="flex flex-wrap items-center gap-2">
-            {rack == null ? (
+            {pasillos ? (
+              <button
+                className="btn-quiet"
+                type="button"
+                onClick={() => setPasillos(false)}
+              >
+                Volver a los racks
+              </button>
+            ) : rack == null ? (
               <span className="text-sm text-stone-600">Selecciona un rack para ver sus casilleros.</span>
             ) : (
               <button className="btn-quiet" type="button" onClick={() => setRack(null)}>
                 Volver a los racks
               </button>
             )}
-            {!single ? (
+            {!single && !pasillos ? (
               <button
                 className="btn"
                 type="button"

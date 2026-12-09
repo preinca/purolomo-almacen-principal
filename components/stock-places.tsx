@@ -4,6 +4,7 @@ import { useMemo, useState } from "react";
 import { RelocateForm } from "@/components/relocate-form";
 import { MovePallet } from "@/components/move-pallet";
 import { formatInt, formatQty, formatLocation } from "@/lib/format";
+import { esPasillo, etiquetaPasillo, parsePasillo } from "@/lib/warehouse";
 import type { LotLocation, Measure } from "@/lib/types";
 
 type Place = LotLocation & { weight: number };
@@ -18,13 +19,16 @@ function placeText(stock: Place) {
 }
 
 function groupKey(locationId: string) {
+  const pasillo = parsePasillo(locationId);
+  if (pasillo != null) return pasillo === 0 ? "pasillo" : `pasillo-${pasillo}`;
   const match = /^(\d{2})([ABCD])(\d{2})$/.exec(locationId);
-  if (!match) return locationId === "PASILLO" ? "pasillo" : "otras";
+  if (!match) return "otras";
   return `${match[1]}-${match[2]}`;
 }
 
 function groupTitle(key: string) {
   if (key === "pasillo") return "Pasillo";
+  if (key.startsWith("pasillo-")) return `Pasillo ${key.slice("pasillo-".length)}`;
   if (key === "otras") return "Otras ubicaciones";
   const [rack, level] = key.split("-");
   const name = level === "A" ? "piso A" : level === "B" ? "nivel B" : level === "C" ? "nivel C" : "nivel D";
@@ -99,7 +103,7 @@ export function StockPlaces({
                   <li key={stock.stockId} className="rounded-lg border border-line px-3 py-2 text-sm">
                     <p className="font-mono font-semibold">
                       {stock.shared ? "Sobrante · " : stock.pallet != null ? `P${String(stock.pallet).padStart(2, "0")} · ` : ""}
-                      {stock.locationId === "PASILLO" ? "Pasillo" : stock.locationId}
+                      {esPasillo(stock.locationId) ? etiquetaPasillo(stock.locationId) : stock.locationId}
                     </p>
                     <p className="text-xs text-stone-600">{stock.shared ? "Comparte este casillero. " : ""}{formatLocation(stock.locationId)}</p>
                     <p className="tabular-nums">

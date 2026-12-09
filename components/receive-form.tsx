@@ -8,7 +8,8 @@ import { AllergenMark } from "@/components/allergen-mark";
 import { LocationPicker } from "@/components/location-picker";
 import { ProductoCampo } from "@/components/producto-campo";
 import { ProveedorCampo } from "@/components/proveedor-campo";
-import { formatInt, formatQty, placementNotice } from "@/lib/format";
+import { formatInt, formatLocation, formatQty, placementNotice } from "@/lib/format";
+import { esPasillo, parsePasillo } from "@/lib/warehouse";
 import { planReception, sameWeight, weightGapMessage } from "@/lib/pallets";
 import type { BorradorRecepcion } from "@/lib/recepcion-edicion";
 import type { Product } from "@/lib/types";
@@ -220,18 +221,21 @@ export function ReceiveForm({
   const palletTotal = plan.ok ? plan.pallets.length : 0;
   const full = freeSlots === 0;
   const slotsNeeded = full ? 0 : Math.min(palletTotal, freeSlots);
-  const chosen = locations.slice(0, slotsNeeded);
-  const aisleCount = full ? palletTotal : Math.max(0, palletTotal - freeSlots);
-  const placed = full ? [] : aisleCount > 0 && chosen.length === freeSlots ? [...chosen, ...Array.from({ length: aisleCount }, () => "PASILLO")] : chosen;
+  const enPasillo = locations.length > 0 && locations.every((id) => {
+    const numero = parsePasillo(id);
+    return numero != null && numero > 0;
+  });
+  const chosen = enPasillo ? locations.slice(0, palletTotal) : locations.slice(0, slotsNeeded);
+  const placed = enPasillo ? chosen : full ? [] : chosen;
   const rider = plan.ok ? plan.rider : null;
   const shareOptions = rider
     ? [
-        ...placed.filter((id) => id !== "PASILLO").map((id) => ({ id, group: "Esta recepción" })),
+        ...placed.filter((id) => !esPasillo(id)).map((id) => ({ id, group: "Esta recepción" })),
         ...occupied.filter((id) => !placed.includes(id)).map((id) => ({ id, group: "Ya ocupado" })),
       ]
     : [];
   const riderReady = !rider || shareOptions.some((option) => option.id === riderLocation);
-  const locationsReady = (full ? palletTotal > 0 : palletTotal > 0 && placed.length === palletTotal) && riderReady;
+  const locationsReady = palletTotal > 0 && placed.length === palletTotal && riderReady;
   const labelCount = palletTotal + (rider ? 1 : 0);
   const expiredAlready = expiresAt !== "" && expiresAt < today;
 
@@ -429,39 +433,44 @@ export function ReceiveForm({
       <fieldset className="rounded-lg border border-line p-4">
         <legend className="px-1 text-sm font-semibold">Ubicación</legend>
         {full ? (
-          <p className="text-sm leading-6">Los racks llegaron a su capacidad máxima. Las paletas se guardarán en el pasillo hasta que se libere una ubicación.</p>
+          <p className="text-sm leading-6">Los racks llegaron a su capacidad máxima. Elige un pasillo para guardar las paletas de forma temporal.</p>
         ) : (
-          <>
-            <p className="text-sm leading-6">
-              Elige un rack y después cada casillero libre, uno por paleta. Si el rack se llena, puedes volver y continuar en otro. Al abrir la elección también puedes colocarlas todas desde el rack 01.
-            </p>
-            <button className="btn-quiet mt-3" type="button" disabled={palletTotal === 0} onClick={() => setPickerOpen(true)}>
-              {chosen.length > 0 ? "Cambiar ubicación" : "Elegir ubicación"}
-            </button>
-            {placementNote ? (
-              <p role="status" className="mt-3 rounded-md border border-[#1f6b4a] bg-[#eef6f1] px-3 py-2 text-sm leading-6 text-[#143d2c]">
-                {placementNote}
-              </p>
-            ) : null}
-            {chosen.length > 0 ? (
-              <ul className="mt-3 flex flex-wrap gap-2">
-                {placed.map((id, index) => (
-                  <li key={`${id}-${index}`} className="rounded-md bg-paper px-2 py-1 font-mono text-xs">
-                    P{index + 1} · {id === "PASILLO" ? "Pasillo" : id}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            {palletTotal > 0 && placed.length !== palletTotal ? (
-              <p className="mt-2 text-sm text-red-900">
-                {slotsNeeded - chosen.length === 1 ? "Falta elegir 1 casillero." : `Faltan ${formatInt(slotsNeeded - chosen.length)} casilleros por elegir.`}
-              </p>
-            ) : null}
-            {aisleCount > 0 && chosen.length === freeSlots ? (
-              <p className="mt-2 text-sm leading-6">{formatInt(aisleCount)} paletas quedan en el pasillo porque ya no hay casilleros libres.</p>
-            ) : null}
-          </>
+          <p className="text-sm leading-6">
+            Elige un rack y después cada casillero libre, uno por paleta. Si prefieres dejarlas temporalmente, abre la elección y usa Pasillo.
+          </p>
         )}
+        <button className="btn-quiet mt-3" type="button" disabled={palletTotal === 0} onClick={() => setPickerOpen(true)}>
+          {chosen.length > 0 ? "Cambiar ubicación" : "Elegir ubicación"}
+        </button>
+        {placementNote ? (
+          <p role="status" className="mt-3 rounded-md border border-[#1f6b4a] bg-[#eef6f1] px-3 py-2 text-sm leading-6 text-[#143d2c]">
+            {placementNote}
+          </p>
+        ) : null}
+        {chosen.length > 0 ? (
+          <ul className="mt-3 flex flex-wrap gap-2">
+            {placed.map((id, index) => (
+              <li key={`${id}-${index}`} className="rounded-md bg-paper px-2 py-1 font-mono text-xs">
+                P{index + 1} · {esPasillo(id) ? formatLocation(id) : id}
+              </li>
+            ))}
+          </ul>
+        ) : null}
+        {!enPasillo && palletTotal > 0 && placed.length !== palletTotal ? (
+          <p className="mt-2 text-sm text-red-900">
+            {full || freeSlots <= placed.length
+              ? "Ya no quedan casilleros libres. Elige un pasillo para toda la recepción."
+              : palletTotal - placed.length === 1
+                ? "Falta elegir 1 casillero."
+                : `Faltan ${formatInt(palletTotal - placed.length)} casilleros por elegir.`}
+          </p>
+        ) : null}
+        {enPasillo && placed.length !== palletTotal ? (
+          <p className="mt-2 text-sm text-red-900">Cambió la cantidad de paletas. Vuelve a elegir el pasillo.</p>
+        ) : null}
+        {enPasillo && placed.length === palletTotal ? (
+          <p className="mt-2 text-sm leading-6">Las ubicaciones en Pasillo son temporales, recuerde reacomodarlas en un casillero.</p>
+        ) : null}
         {rider ? (
           <div className="mt-4 grid gap-2 border-t border-line pt-4">
             <label className="block text-sm font-medium">
@@ -490,7 +499,7 @@ export function ReceiveForm({
       </fieldset>
       <LocationPicker
         open={pickerOpen}
-        palletTotal={slotsNeeded}
+        palletTotal={palletTotal}
         unavailable={unavailable}
         value={chosen}
         notice={placementNote}
@@ -505,7 +514,7 @@ export function ReceiveForm({
         }}
         onClose={() => setPickerOpen(false)}
       />
-      <input type="hidden" name="mode" value={full ? "pasillo" : "slots"} />
+      <input type="hidden" name="mode" value="slots" />
       {placed.map((id, index) => (
         <input key={`${id}-${index}`} type="hidden" name="locationId" value={id} />
       ))}

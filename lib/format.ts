@@ -1,5 +1,6 @@
 import { daysUntil, todayISO } from "./dates";
 import type { Measure, MovementType } from "./types";
+import { esPasillo, etiquetaPasillo } from "./warehouse";
 
 export function formatInt(value: number) {
   return new Intl.NumberFormat("es-VE", { maximumFractionDigits: 0 }).format(value);
@@ -46,7 +47,7 @@ export function formatWhen(iso: string) {
 }
 
 export function formatLocation(id: string) {
-  if (id === "PASILLO") return "Pasillo (temporal)";
+  if (esPasillo(id)) return etiquetaPasillo(id);
   const match = /^(\d{2})([ABCD])(\d{2})$/.exec(id);
   if (!match) return id;
   return `Rack ${match[1]} · Nivel ${match[2]} · Profundidad ${match[3]}`;
@@ -85,13 +86,17 @@ export function describeLocations(locations: { locationId: string; shared?: bool
   const shared = locations.filter((location) => location.shared);
   const sharedLine = shared.length === 0 ? null : shared.length === 1 ? `Sobrante en ${shared[0].locationId}` : `Sobrantes en ${shared.map((item) => item.locationId).join(", ")}`;
   if (placed.length === 0) return { title: shared.length > 0 ? "Sobrante" : "Sin saldo", lines: sharedLine ? [sharedLine] : [] };
-  if (placed.length === 1) return { title: placed[0].locationId, lines: [formatLocation(placed[0].locationId), ...(sharedLine ? [sharedLine] : [])] };
+  if (placed.length === 1) {
+    const titulo = esPasillo(placed[0].locationId) ? etiquetaPasillo(placed[0].locationId) : placed[0].locationId;
+    return { title: titulo, lines: [formatLocation(placed[0].locationId), ...(sharedLine ? [sharedLine] : [])] };
+  }
   const groups = new Map<string, { rack: string; level: string; depths: number[] }>();
-  let aisle = 0;
+  const aisles = new Map<string, number>();
   const loose: string[] = [];
   for (const location of placed) {
-    if (location.locationId === "PASILLO") {
-      aisle += 1;
+    if (esPasillo(location.locationId)) {
+      const label = etiquetaPasillo(location.locationId);
+      aisles.set(label, (aisles.get(label) ?? 0) + 1);
       continue;
     }
     const match = /^(\d{2})([ABCD])(\d{2})$/.exec(location.locationId);
@@ -107,16 +112,17 @@ export function describeLocations(locations: { locationId: string; shared?: bool
   const lines = [...groups.values()]
     .sort((a, b) => a.rack.localeCompare(b.rack) || a.level.localeCompare(b.level))
     .map((group) => `Rack ${group.rack} · ${LEVEL_LABEL[group.level] ?? group.level} · ${depthRanges(group.depths)}`);
-  if (aisle === 1) lines.push("1 en el pasillo");
-  if (aisle > 1) lines.push(`${aisle} en el pasillo`);
+  for (const [label, count] of [...aisles.entries()].sort((a, b) => a[0].localeCompare(b[0], "es"))) {
+    lines.push(count === 1 ? `1 en el ${label}` : `${formatInt(count)} en el ${label}`);
+  }
   lines.push(...loose);
   if (sharedLine) lines.push(sharedLine);
   return { title: `${formatInt(placed.length)} paletas`, lines };
 }
 
 export function placementNotice(ids: string[], aisle = 0) {
-  const slots = ids.filter((id) => id !== "PASILLO");
-  const overflow = aisle + ids.filter((id) => id === "PASILLO").length;
+  const slots = ids.filter((id) => !esPasillo(id));
+  const overflow = aisle + ids.filter((id) => esPasillo(id)).length;
   if (slots.length === 0 && overflow === 0) return "No hay casilleros libres desde el rack 01, piso A, profundidad 01.";
   const described = describeLocations([
     ...slots.map((locationId) => ({ locationId })),

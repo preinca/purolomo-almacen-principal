@@ -1,7 +1,7 @@
-import { formatInt, formatPct } from "@/lib/format";
-import type { Capacity } from "@/lib/types";
+import { formatInt, formatPct, formatQty } from "@/lib/format";
+import type { Capacity, TotalesMedida } from "@/lib/types";
 
-export function CapacityPanel({ capacity, title, note }: { capacity: Capacity; title: string; note?: string }) {
+export function CapacityPanel({ capacity, totales, title, note }: { capacity: Capacity; totales: TotalesMedida; title: string; note?: string }) {
   const label = `Ocupado ${formatPct(capacity.occupiedPct)}, libre ${formatPct(capacity.freePct)}, bloqueado ${formatPct(capacity.blockedPct)}`;
   return (
     <section className="panel border-t-4 border-t-copper">
@@ -41,6 +41,20 @@ export function CapacityPanel({ capacity, title, note }: { capacity: Capacity; t
       <p className="mt-3 text-xs leading-5 tabular-nums text-stone-600">
         {formatInt(capacity.occupied)} ocupadas + {formatInt(capacity.free)} libres + {formatInt(capacity.blocked)} bloqueadas = {formatInt(capacity.max)}
       </p>
+      <dl className="mt-3 grid gap-1.5 border-t border-line pt-3 text-sm">
+        <div className="flex items-baseline justify-between gap-3">
+          <dt className="text-stone-600">Peso Total:</dt>
+          <dd className="font-semibold tabular-nums text-ink">{formatQty(totales.kg, "kg")}</dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-3">
+          <dt className="text-stone-600">Metros Totales:</dt>
+          <dd className="font-semibold tabular-nums text-ink">{formatQty(totales.m, "m")}</dd>
+        </div>
+        <div className="flex items-baseline justify-between gap-3">
+          <dt className="text-stone-600">Unidades Totales:</dt>
+          <dd className="font-semibold tabular-nums text-ink">{formatQty(totales.u, "u")}</dd>
+        </div>
+      </dl>
       {note ? <p className="mt-1 text-xs text-stone-500">{note}</p> : null}
     </section>
   );
