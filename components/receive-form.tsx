@@ -6,6 +6,7 @@ import { useActionState, useEffect, useMemo, useState } from "react";
 import { receiveLot, type ActionState } from "@/app/actions";
 import { AllergenMark } from "@/components/allergen-mark";
 import { LocationPicker } from "@/components/location-picker";
+import { ProductoCampo } from "@/components/producto-campo";
 import { ProveedorCampo } from "@/components/proveedor-campo";
 import { formatInt, formatQty, placementNotice } from "@/lib/format";
 import { planReception, sameWeight, weightGapMessage } from "@/lib/pallets";
@@ -281,27 +282,7 @@ export function ReceiveForm({
         </p>
       ) : null}
       <div className="grid gap-4 md:grid-cols-2">
-        <label className="block text-sm font-medium">
-          Producto
-          <select className="field" name="productId" value={productId} onChange={(event) => update({ productId: event.target.value })} required>
-            <optgroup label="Materias primas">
-              {products.filter((item) => !item.packaging).map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.code} · {item.name}
-                  {item.allergen ? " · Alérgeno" : ""}
-                </option>
-              ))}
-            </optgroup>
-            <optgroup label="Material de empaque">
-              {products.filter((item) => item.packaging).map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.code} · {item.name}
-                  {item.allergen ? " · Alérgeno" : ""}
-                </option>
-              ))}
-            </optgroup>
-          </select>
-        </label>
+        <ProductoCampo products={products} value={productId} onChange={(id) => update({ productId: id })} />
         {product?.packaging ? (
           <p className="rounded-md border border-line bg-paper px-3 py-2 text-sm leading-6 md:col-span-2">
             {measure === "m"
@@ -534,7 +515,7 @@ export function ReceiveForm({
         <p className="text-sm leading-6 text-stone-600">Esta recepción queda guardada en este equipo. Sale de la pantalla y, al volver, sigue como la dejaste.</p>
       )}
       <div className="flex flex-wrap gap-2">
-        <button className="btn" type="submit" disabled={pending || summaryError != null || !locationsReady || lotId.trim() === "" || supplierId === ""}>
+        <button className="btn" type="submit" disabled={pending || summaryError != null || !locationsReady || lotId.trim() === "" || supplierId === "" || productId === ""}>
           {pending
             ? "Guardando…"
             : edition

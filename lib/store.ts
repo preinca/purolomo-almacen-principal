@@ -76,7 +76,7 @@ export type ReceiveInput = {
   reemplaza?: string | null;
 };
 
-const PALLET_NOTE = /^Paleta (\d+)\/(\d+)/;
+const PALLET_NOTE = /(?:^|Corrección · )Paleta (\d+)\/(\d+)/;
 
 function kgPerUnit(stock: { weightPerUnit?: number }, lot: { weightPerUnit: number }) {
   return stock.weightPerUnit ?? lot.weightPerUnit;
@@ -372,18 +372,26 @@ function labelKey(label: { lotId: string; locationId: string; pallet?: number })
 function ensureLabels(db: Database) {
   if (!Array.isArray(db.labels)) db.labels = [];
   const seen = new Set(db.labels.map((label) => labelKey(label)));
+  const palletVisto = new Set(db.labels.flatMap((label) => (label.pallet != null ? [`${label.lotId}|${label.pallet}`] : [])));
   for (const movement of db.movements) {
     if (movement.type !== "entrada" || !movement.lotId) continue;
     const note = PALLET_NOTE.exec(movement.note);
     const pallet = note ? Number(note[1]) : undefined;
     const palletCount = note ? Number(note[2]) : undefined;
-    const key = labelKey({ lotId: movement.lotId, locationId: movement.locationId, pallet });
+    if (pallet != null && palletVisto.has(`${movement.lotId}|${pallet}`)) continue;
+    const stock =
+      pallet != null ? db.stocks.find((item) => item.lotId === movement.lotId && item.pallet === pallet && item.units > 0) : undefined;
+    const locationId = stock?.locationId ?? movement.locationId;
+    const key = labelKey({ lotId: movement.lotId, locationId, pallet });
     if (seen.has(key)) continue;
+    const haySaldo = db.stocks.some((item) => item.lotId === movement.lotId && item.units > 0 && item.locationId === locationId);
+    if (!haySaldo) continue;
     seen.add(key);
+    if (pallet != null) palletVisto.add(`${movement.lotId}|${pallet}`);
     db.labels.push({
       id: `ETQ-${movement.id}`,
       lotId: movement.lotId,
-      locationId: movement.locationId,
+      locationId,
       createdAt: movement.createdAt,
       pallet,
       palletCount,
@@ -1969,11 +1977,14 @@ export function sincronizarRacksDesdeMapeo(paletas: PaletaMapeo[], racks: number
   };
   return update((db) => {
     const now = new Date().toISOString();
-    const removedStockIds = new Set<string>();
-  for (const stock of db.stocks) {
-    if (enRack(stock.locationId)) removedStockIds.add(stock.id);
-  }
-  db.stocks = db.stocks.filter((stock) => !removedStockIds.has(stock.id));
+    const removedStocks = db.stocks.filter((stock) => enRack(stock.locationId));
+    const removedStockIds = new Set(removedStocks.map((stock) => stock.id));
+    for (const stock of removedStocks) {
+      const lot = db.lots.find((item) => item.id === stock.lotId);
+      if (!lot) continue;
+      lot.unitsReceived = Math.max(0, round3(lot.unitsReceived - stock.units));
+    }
+    db.stocks = db.stocks.filter((stock) => !removedStockIds.has(stock.id));
   db.exitRequests = db.exitRequests.filter((item) => !removedStockIds.has(item.stockId));
   db.partialLabels = db.partialLabels.filter((item) => !enRack(item.locationId));
   db.labels = db.labels.filter((label) => !enRack(label.locationId));
@@ -2001,6 +2012,10 @@ export function sincronizarRacksDesdeMapeo(paletas: PaletaMapeo[], racks: number
 
   const productByCode = new Map(db.products.map((product) => [product.code.toUpperCase(), product]));
   const palletOfLot = new Map<string, number>();
+  for (const stock of db.stocks) {
+    if (stock.pallet == null) continue;
+    palletOfLot.set(stock.lotId, Math.max(palletOfLot.get(stock.lotId) ?? 0, stock.pallet));
+  }
   let createdProducts = 0;
   let createdLots = 0;
   const ordered = [...paletas].sort((a, b) => a.locationId.localeCompare(b.locationId, "es"));
@@ -2025,10 +2040,6 @@ export function sincronizarRacksDesdeMapeo(paletas: PaletaMapeo[], racks: number
       db.products.push(product);
       productByCode.set(paleta.productCode, product);
       createdProducts += 1;
-    } else if (paleta.productName && product.name !== paleta.productName) {
-      product = { ...product, name: paleta.productName };
-      const index = db.products.findIndex((item) => item.id === product!.id);
-      if (index >= 0) db.products[index] = product;
     }
 
     let lot = db.lots.find((item) => item.id.toUpperCase() === paleta.lotId.toUpperCase());
