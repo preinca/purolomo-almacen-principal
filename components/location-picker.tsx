@@ -150,7 +150,7 @@ export function LocationPicker({
                 <span className="block text-lg font-semibold">Pasillo 9</span>
               </button>
               <div className="grid grid-cols-4 gap-2 sm:grid-cols-8">
-                {Array.from({ length: PASILLO_COUNT - 1 }, (_, index) => index + 1).map((numero) => (
+                {Array.from({ length: PASILLO_COUNT - 1 }, (_, index) => PASILLO_COUNT - 1 - index).map((numero) => (
                   <button
                     key={numero}
                     type="button"
