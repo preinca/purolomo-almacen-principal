@@ -3,9 +3,9 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { esDestino } from "@/lib/destinos";
-import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
+import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, registrarImpresion as registrarImpresionEnStore, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
 import type { ExitDestination, Level, LocationMode } from "@/lib/types";
-import { exigirRango } from "@/lib/usuarios";
+import { exigirRango, exigirSesion } from "@/lib/usuarios";
 
 export type ActionState = { error: string } | { saved: true; allergen: boolean; packaging?: boolean; lotId?: string } | null;
 export type TrayState = { error: string } | { saved: true; message: string; partialLabelId?: string } | null;
@@ -311,6 +311,18 @@ export async function blockSlots(ids: string[], reason: string): Promise<ActionR
     const result = await blockSlotsInStore(ids, reason);
     refresh();
     return { ok: true, message: result.count === 1 ? "Se bloqueó 1 ubicación." : `Se bloquearon ${result.count} ubicaciones.` };
+  } catch (error) {
+    if (error instanceof StoreError) return { ok: false, error: error.message };
+    throw error;
+  }
+}
+
+export async function registrarImpresion(input: { lotIds?: string[]; parcialId?: string }): Promise<ActionResult> {
+  await exigirSesion();
+  try {
+    const count = await registrarImpresionEnStore(input);
+    revalidatePath("/historial/impresiones");
+    return { ok: true, message: count === 1 ? "Se anotó 1 impresión." : `Se anotaron ${count} impresiones.` };
   } catch (error) {
     if (error instanceof StoreError) return { ok: false, error: error.message };
     throw error;

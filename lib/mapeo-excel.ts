@@ -74,7 +74,23 @@ function sheetMatrix(name: string, zip: Record<string, Uint8Array>, strings: str
   return matrix;
 }
 
+function fechaEscrita(raw: string) {
+  const match = /^(\d{1,2})\/(\d{1,2})\/(\d{2,4})$/.exec(raw.trim());
+  if (!match) return null;
+  const day = Number(match[1]);
+  const month = Number(match[2]);
+  let year = Number(match[3]);
+  if (match[3].length === 2) year += 2000;
+  else if (match[3].length === 3 && year >= 200 && year <= 209) year = 2020 + (year - 200);
+  if (month < 1 || month > 12 || day < 1 || day > 31 || year < 2000) return null;
+  const date = new Date(Date.UTC(year, month - 1, day));
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return null;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
 export function fechaExcelSerial(raw: string) {
+  const escrita = fechaEscrita(raw);
+  if (escrita) return escrita;
   const serial = Number(raw);
   if (!Number.isFinite(serial) || serial <= 0) return null;
   const date = new Date(Date.UTC(1899, 11, 30) + serial * 86_400_000);

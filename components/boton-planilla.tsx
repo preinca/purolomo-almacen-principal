@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { registrarImpresion } from "@/app/actions";
 
 type Pedido = { lotId: string; locationId: string; pallet: number | null; shared?: boolean };
 
@@ -21,6 +22,16 @@ export function BotonPlanilla({
       {pending ? "Preparando…" : children}
     </button>
   );
+}
+
+function referenciaImpresion(href: string | undefined, pedidos: Pedido[] | undefined) {
+  if (pedidos?.length) return { lotIds: pedidos.map((pedido) => pedido.lotId) };
+  if (!href) return null;
+  const parcial = href.match(/\/etiquetas\/planilla\/parcial\/([^/?#]+)/);
+  if (parcial) return { parcialId: decodeURIComponent(parcial[1]) };
+  const lote = href.match(/\/etiquetas\/planilla\/([^/?#]+)/);
+  if (lote) return { lotIds: [decodeURIComponent(lote[1])] };
+  return null;
 }
 
 async function imprimir(href: string | undefined, pedidos: Pedido[] | undefined, setPending: (value: boolean) => void) {
@@ -59,9 +70,8 @@ async function imprimir(href: string | undefined, pedidos: Pedido[] | undefined,
           }),
       ),
     );
+    mostrarVistaPrevia(ventana, referenciaImpresion(href, pedidos));
     ventana.focus();
-    ventana.print();
-    ventana.addEventListener("afterprint", () => ventana.close());
   } catch {
     ventana.document.open();
     ventana.document.write("<!DOCTYPE html><p style=\"font-family:Calibri,sans-serif\">No se pudo preparar la planilla.</p>");
@@ -69,6 +79,38 @@ async function imprimir(href: string | undefined, pedidos: Pedido[] | undefined,
   } finally {
     setPending(false);
   }
+}
+
+function mostrarVistaPrevia(ventana: Window, referencia: { lotIds?: string[]; parcialId?: string } | null) {
+  const estilo = ventana.document.createElement("style");
+  estilo.textContent = "@media screen{body{padding-bottom:64px}}@media print{#vista-previa{display:none !important}}#vista-previa{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 16px;background:#071422;color:#fff;font-family:Calibri,sans-serif;font-size:14px}#vista-previa p{margin:0}#vista-previa button{font:inherit;font-weight:700;border:0;border-radius:8px;background:#e30613;color:#fff;padding:8px 16px;cursor:pointer}#vista-previa button:disabled{opacity:.6;cursor:wait}";
+  ventana.document.head.appendChild(estilo);
+  const barra = ventana.document.createElement("div");
+  barra.id = "vista-previa";
+  const texto = ventana.document.createElement("p");
+  texto.textContent = "Vista previa. Se anota en el historial al imprimir.";
+  const boton = ventana.document.createElement("button");
+  boton.type = "button";
+  boton.textContent = "Imprimir";
+  boton.onclick = () => {
+    if (boton.disabled) return;
+    if (!referencia) {
+      ventana.alert("No se pudo identificar la planilla.");
+      return;
+    }
+    boton.disabled = true;
+    const anotar = () => {
+      ventana.removeEventListener("afterprint", anotar);
+      void registrarImpresion(referencia).then((resultado) => {
+        if (!resultado.ok) ventana.alert(resultado.error);
+        ventana.close();
+      });
+    };
+    ventana.addEventListener("afterprint", anotar);
+    ventana.print();
+  };
+  barra.append(texto, boton);
+  ventana.document.body.appendChild(barra);
 }
 
 function esc(value: string) {

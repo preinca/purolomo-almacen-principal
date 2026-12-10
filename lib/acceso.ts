@@ -67,6 +67,7 @@ export function menuDe(rango: Rango): { title: string; links: Enlace[] }[] {
         { href: "/etiquetas", label: "Buscar Etiquetas", roles: TODOS },
         { href: "/historial/recepciones", label: "Historial de recepciones", roles: TODOS },
         { href: "/historial/salidas", label: "Historial de salidas", roles: TODOS },
+        { href: "/historial/impresiones", label: "Historial de impresiones", roles: TODOS },
       ],
     },
     { title: "Administración", links: [{ href: "/usuarios", label: "Usuarios", roles: ["administrador"] }] },

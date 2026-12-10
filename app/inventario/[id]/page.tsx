@@ -12,8 +12,7 @@ import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation, formatW
 import { BotonPlanilla } from "@/components/boton-planilla";
 import { enlacePlanilla } from "@/lib/planilla-enlace";
 import { lotQrPayload } from "@/lib/qr";
-import { puedeReubicar } from "@/lib/acceso";
-import { getLotDetail, listHostSlots, listUnavailable } from "@/lib/store";
+import { getLotDetail, listOcupacion } from "@/lib/store";
 import { exigirSesion } from "@/lib/usuarios";
 import type { LotStatus } from "@/lib/types";
 
@@ -96,17 +95,7 @@ export default async function LotPage({
           <p className="mt-2 text-sm">Este lote no tiene saldo.</p>
         </section>
       ) : (
-        <StockPlaces
-          stocks={detail.stocks}
-          unit={detail.product.unit}
-          measure={measure}
-          lotId={detail.lot.id}
-          suggestion={detail.suggestion}
-          canRelocate={puedeReubicar(sesion.rango)}
-          canMove={sesion.rango === "administrador"}
-          unavailable={sesion.rango === "administrador" ? await listUnavailable() : []}
-          hosts={sesion.rango === "administrador" ? await listHostSlots() : []}
-        />
+        <StockPlaces stocks={detail.stocks} lotId={detail.lot.id} ocupacion={await listOcupacion()} />
       )}
       <div className="no-print flex flex-wrap gap-2">
         <BotonPlanilla href={enlacePlanilla(detail.lot.id)} className="btn">

@@ -528,6 +528,14 @@ async function main() {
   await store.deleteSupplier(proveedor.id);
   assert.equal((await store.listSuppliers()).some((item) => item.id === proveedor.id), false);
   assert.equal((await store.getLotDetail(recibido.lotId))?.lot.proveedor, "Molinos del Centro C.A.");
+  assert.equal((await store.listarImpresiones()).length, 0);
+  await store.registrarImpresion({ lotIds: [recibido.lotId, recibido.lotId.toLowerCase()] });
+  const impresiones = await store.listarImpresiones();
+  assert.equal(impresiones.length, 1);
+  assert.equal(impresiones[0]?.lotId, recibido.lotId);
+  assert.equal(impresiones[0]?.productCode, (await store.getLotDetail(recibido.lotId))?.product.code);
+  await assert.rejects(() => store.registrarImpresion({ lotIds: ["NO-EXISTE-999"] }), /lote/i);
+  assert.equal((await store.listarImpresiones()).length, 1);
 
   delete process.env.ALMACEN_EMPTY;
   process.env.ALMACEN_DATA_PATH = path.join(dir, "semilla.json");

@@ -98,7 +98,7 @@ function dataFile() {
 }
 
 function emptyDb(): Database {
-  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], partialLabels: [], exitRequests: [], suppliers: [], retirados: [], seq: 1 };
+  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], partialLabels: [], exitRequests: [], suppliers: [], impresiones: [], retirados: [], seq: 1 };
 }
 
 function nombreProveedor(lot: { proveedor?: string; documentRef?: string } | undefined) {
@@ -158,7 +158,13 @@ function normalize(db: Database): Database {
   if (!Array.isArray(db.partialLabels)) db.partialLabels = [];
   if (!Array.isArray(db.exitRequests)) db.exitRequests = [];
   if (!Array.isArray(db.suppliers)) db.suppliers = [];
+  if (!Array.isArray(db.impresiones)) db.impresiones = [];
   if (!Array.isArray(db.retirados)) db.retirados = [];
+  db.impresiones = db.impresiones.flatMap((item) => {
+    if (!item || typeof item.id !== "string" || typeof item.lotId !== "string") return [];
+    if (typeof item.productCode !== "string" || typeof item.productName !== "string" || typeof item.createdAt !== "string") return [];
+    return [{ id: item.id, lotId: item.lotId, productCode: item.productCode, productName: item.productName, createdAt: item.createdAt }];
+  });
   db.suppliers = db.suppliers.flatMap((supplier) => {
     if (!supplier || typeof supplier.id !== "string" || typeof supplier.name !== "string") return [];
     const name = supplier.name.trim().replace(/\s+/g, " ");
@@ -930,6 +936,46 @@ export async function getHistory(type: "entrada" | "salida") {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
 }
 
+export async function listarImpresiones() {
+  const db = await readDb();
+  return [...db.impresiones].sort((a, b) => b.createdAt.localeCompare(a.createdAt) || b.id.localeCompare(a.id));
+}
+
+export function registrarImpresion(input: { lotIds?: string[]; parcialId?: string }) {
+  return update((db) => {
+    const ids: string[] = [];
+    const visto = new Set<string>();
+    const agregar = (id: string) => {
+      const key = id.trim().toUpperCase();
+      if (!key || visto.has(key)) return;
+      visto.add(key);
+      ids.push(key);
+    };
+    if (input.parcialId?.trim()) {
+      const parcial = db.partialLabels.find((item) => item.id === input.parcialId);
+      if (!parcial) fail("No se encontró la planilla de esa salida.");
+      agregar(parcial.lotId);
+    }
+    const lista = input.lotIds ?? [];
+    if (lista.length > 150) fail("Son demasiadas planillas de una vez.");
+    for (const id of lista) {
+      if (typeof id !== "string") fail("No se pudo identificar el lote.");
+      agregar(id);
+    }
+    if (ids.length === 0) fail("No hay planillas para anotar.");
+    const filas = ids.map((lotId) => {
+      const lot = db.lots.find((item) => item.id.toUpperCase() === lotId);
+      if (!lot) fail(`No se encontró el lote ${lotId}.`);
+      const product = db.products.find((item) => item.id === lot.productId);
+      if (!product) fail(`No se encontró el producto del lote ${lot.id}.`);
+      return { lotId: lot.id, productCode: product.code, productName: product.name };
+    });
+    const createdAt = new Date().toISOString();
+    for (const fila of filas) db.impresiones.push({ id: nextId(db, "IM"), ...fila, createdAt });
+    return filas.length;
+  });
+}
+
 function localMonth(iso: string) {
   const date = new Date(iso);
   if (Number.isNaN(date.getTime())) return iso.slice(0, 7);
@@ -1105,6 +1151,14 @@ export async function getProductCatalog() {
 export async function listUnavailable() {
   const db = await readDb();
   return [...occupiedSet(db), ...blockedSet(db)];
+}
+
+export async function listOcupacion() {
+  const db = await readDb();
+  return {
+    occupied: [...occupiedSet(db)].sort(),
+    blocked: [...blockedSet(db)].sort(),
+  };
 }
 
 export async function listHostSlots() {

@@ -109,6 +109,14 @@ export type Supplier = {
   name: string;
 };
 
+export type Impresion = {
+  id: string;
+  lotId: string;
+  productCode: string;
+  productName: string;
+  createdAt: string;
+};
+
 export type Database = {
   products: Product[];
   lots: Lot[];
@@ -119,6 +127,7 @@ export type Database = {
   partialLabels: PartialLabel[];
   exitRequests: ExitRequest[];
   suppliers: Supplier[];
+  impresiones: Impresion[];
   retirados: string[];
   seq: number;
 };
