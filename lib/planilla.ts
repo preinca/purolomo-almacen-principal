@@ -9,6 +9,7 @@ import type { Measure } from "./types";
 
 export type PlanillaPaleta = {
   lotId: string;
+  loteVisible?: string;
   locationId: string;
   pallet: number | null;
   shared?: boolean;
@@ -22,6 +23,7 @@ export type PlanillaPaleta = {
   documentRef: string;
   measure: Measure;
   proveedor?: string;
+  composicion?: string;
   qr?: string;
 };
 
@@ -73,7 +75,7 @@ function lugar(id: string) {
 
 function referencia(paleta: PlanillaPaleta) {
   const cual = paleta.shared || paleta.pallet === 0 ? "Sobrante" : paleta.pallet != null ? `Paleta ${String(paleta.pallet).padStart(2, "0")}` : "";
-  return [lugar(paleta.locationId), cual, paleta.documentRef.trim()].filter(Boolean).join(" · ");
+  return [lugar(paleta.locationId), cual, paleta.composicion?.trim() ?? "", paleta.documentRef.trim()].filter(Boolean).join(" · ");
 }
 
 function marcaDe(paleta: PlanillaPaleta) {
@@ -92,7 +94,7 @@ function llenar(hoja: string, paleta: PlanillaPaleta, prueba: boolean) {
   let next = hoja;
   next = celda(next, "F7", paleta.productCode);
   next = celda(next, "C11", nombre);
-  next = celda(next, "E15", paleta.lotId);
+  next = celda(next, "E15", paleta.loteVisible ?? paleta.lotId);
   for (const ref of ["F15", "G15", "H15", "J15", "E20", "F20", "G20", "H20", "J20", "B57"]) next = celda(next, ref, "");
   if (prueba) next = celda(next, "E22", paleta.proveedor?.trim() ?? "");
   else {

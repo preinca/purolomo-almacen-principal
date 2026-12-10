@@ -22,6 +22,7 @@ export function LocationPicker({
   onFill,
   notice,
   single = false,
+  sinPasillo = false,
 }: {
   open: boolean;
   palletTotal: number;
@@ -32,6 +33,7 @@ export function LocationPicker({
   onFill?: (locations: string[]) => void;
   notice?: string | null;
   single?: boolean;
+  sinPasillo?: boolean;
 }) {
   const [rack, setRack] = useState<number | null>(null);
   const [pasillos, setPasillos] = useState(false);
@@ -186,7 +188,7 @@ export function LocationPicker({
                   );
                 })}
               </div>
-              {single ? null : (
+              {single || sinPasillo ? null : (
                 <button
                   type="button"
                   className="rounded-lg border border-line px-3 py-3 text-left hover:border-copper"
@@ -205,7 +207,9 @@ export function LocationPicker({
                   {single
                     ? "Este rack no tiene casilleros libres. Vuelve atrás y elige otro."
                     : freeLeft === 0
-                      ? "Este rack ya no tiene casilleros libres y el resto del almacén tampoco. Vuelve atrás y elige Pasillo."
+                      ? sinPasillo
+                        ? "Este rack ya no tiene casilleros libres y el resto del almacén tampoco."
+                        : "Este rack ya no tiene casilleros libres y el resto del almacén tampoco. Vuelve atrás y elige Pasillo."
                       : `Este rack ya no tiene casilleros libres. Vuelve atrás y elige otro rack para las ${formatInt(pending)} paletas que faltan.`}
                 </p>
               ) : null}

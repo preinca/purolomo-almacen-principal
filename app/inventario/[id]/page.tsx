@@ -66,7 +66,7 @@ export default async function LotPage({
           <p className="font-mono text-sm text-stone-600">{detail.product.code}</p>
           <h1 className="text-2xl font-semibold">{detail.product.name}</h1>
           {detail.product.allergen || detail.lot.allergen ? <p className="mt-2"><AllergenMark /></p> : null}
-          <p className="mt-1 font-mono text-lg">{detail.lot.id}</p>
+          <p className="mt-1 font-mono text-lg">{detail.lot.impreso ?? detail.lot.id}</p>
         </div>
         <StatusPill status={detail.status} />
       </header>

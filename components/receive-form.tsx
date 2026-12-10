@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { receiveLot, type ActionState } from "@/app/actions";
+import { RecepcionVarias } from "@/components/recepcion-varias";
 import { AllergenMark } from "@/components/allergen-mark";
 import { LocationPicker } from "@/components/location-picker";
 import { ProductoCampo } from "@/components/producto-campo";
@@ -136,6 +137,7 @@ export function ReceiveForm({
   const [pickerOpen, setPickerOpen] = useState(false);
   const [placementNote, setPlacementNote] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
+  const [modo, setModo] = useState<"empaque" | "materias" | null>(null);
   const router = useRouter();
   const [state, action, pending] = useActionState(receiveLot, null);
   const registeredLot = state && "saved" in state && state.lotId ? state.lotId : "";
@@ -248,6 +250,19 @@ export function ReceiveForm({
     update({ exceptions: [...exceptions, { key: nextKey, count: "", units: "", kg: kgEach }], nextKey: nextKey + 1 });
   }
 
+  if (!edition && modo) {
+    return (
+      <RecepcionVarias
+        modo={modo}
+        products={products}
+        suppliers={suppliers}
+        today={today}
+        unavailable={unavailable}
+        onCancel={() => setModo(null)}
+      />
+    );
+  }
+
   if (registeredLot) {
     return (
       <div className="panel">
@@ -271,9 +286,17 @@ export function ReceiveForm({
             <p className="max-w-xl text-sm leading-6">
               Empieza la recepción de materia prima. Lo que escribas se guarda en este equipo y sigue aquí si sales de la pestaña o se cierra el navegador.
             </p>
-            <button className="btn mt-4" type="button" onClick={() => setDraft(freshDraft(products, today))}>
-              Iniciar Recepción
-            </button>
+            <div className="mt-4 flex flex-wrap gap-2">
+              <button className="btn" type="button" onClick={() => setDraft(freshDraft(products, today))}>
+                Iniciar recepción de un lote
+              </button>
+              <button className="btn-quiet" type="button" onClick={() => setModo("empaque")}>
+                Empaque: una paleta, varias etiquetas
+              </button>
+              <button className="btn-quiet" type="button" onClick={() => setModo("materias")}>
+                Varias materias primas
+              </button>
+            </div>
           </>
         ) : (
           <p className="text-sm text-stone-600">Cargando la recepción…</p>
@@ -285,6 +308,16 @@ export function ReceiveForm({
   return (
     <form action={action} className="panel grid gap-4" autoComplete="off">
       {edition ? <input type="hidden" name="reemplaza" value={edition.lotId} /> : null}
+      {!edition ? (
+        <div className="flex flex-wrap gap-2">
+          <button className="btn-quiet" type="button" onClick={() => setModo("empaque")}>
+            Empaque: una paleta, varias etiquetas
+          </button>
+          <button className="btn-quiet" type="button" onClick={() => setModo("materias")}>
+            Varias materias primas
+          </button>
+        </div>
+      ) : null}
       {state && "error" in state ? (
         <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
           {state.error}

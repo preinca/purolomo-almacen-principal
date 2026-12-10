@@ -3,11 +3,11 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { esDestino } from "@/lib/destinos";
-import { StoreError, blockSlots as blockSlotsInStore, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, registrarImpresion as registrarImpresionEnStore, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
+import { StoreError, blockSlots as blockSlotsInStore, buscarEtiquetas as buscarEtiquetasEnStore, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, recibirGrupo as recibirGrupoEnStore, registrarImpresion as registrarImpresionEnStore, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
 import type { ExitDestination, Level, LocationMode } from "@/lib/types";
 import { exigirRango, exigirSesion } from "@/lib/usuarios";
 
-export type ActionState = { error: string } | { saved: true; allergen: boolean; packaging?: boolean; lotId?: string } | null;
+export type ActionState = { error: string } | { saved: true; allergen: boolean; packaging?: boolean; lotId?: string; planillas?: { lotId: string; locationId: string; pallet: number | null; loteVisible?: string }[] } | null;
 export type TrayState = { error: string } | { saved: true; message: string; partialLabelId?: string } | null;
 export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
 
@@ -110,6 +110,68 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
     throw error;
   }
   return { saved: true, allergen: false, lotId };
+}
+
+export async function recibirGrupo(_: ActionState, formData: FormData): Promise<ActionState> {
+  await exigirRango(["administrador", "recepcionista"]);
+  let datos: unknown;
+  try {
+    datos = JSON.parse(str(formData, "grupo"));
+  } catch {
+    return { error: "No se pudo leer la recepción." };
+  }
+  if (!datos || typeof datos !== "object") return { error: "No se pudo leer la recepción." };
+  const fila = datos as { modo?: unknown; supplierId?: unknown; receivedAt?: unknown; locationId?: unknown; etiquetas?: unknown };
+  if (fila.modo !== "empaque" && fila.modo !== "materias") return { error: "No se indicó el tipo de recepción." };
+  if (typeof fila.supplierId !== "string" || typeof fila.receivedAt !== "string") return { error: "Completa el proveedor y la fecha." };
+  if (!Array.isArray(fila.etiquetas)) return { error: "Agrega los materiales de la recepción." };
+  const etiquetas = [];
+  for (const item of fila.etiquetas) {
+    if (!item || typeof item !== "object") return { error: "Revisa las líneas de la recepción." };
+    const etiqueta = item as { productId?: unknown; lotId?: unknown; expiresAt?: unknown; locationId?: unknown; arreglos?: unknown };
+    if (typeof etiqueta.productId !== "string" || typeof etiqueta.lotId !== "string" || typeof etiqueta.expiresAt !== "string") {
+      return { error: "Completa el material, el lote y el vencimiento." };
+    }
+    if (!Array.isArray(etiqueta.arreglos) || etiqueta.arreglos.length === 0) return { error: "Cada material necesita su arreglo." };
+    const arreglos = [];
+    for (const raw of etiqueta.arreglos) {
+      if (!raw || typeof raw !== "object") return { error: "Revisa el arreglo." };
+      const arreglo = raw as { paquetes?: unknown; rollos?: unknown; cada?: unknown; total?: unknown; confirmar?: unknown };
+      if (typeof arreglo.paquetes !== "number" || typeof arreglo.rollos !== "number" || typeof arreglo.cada !== "number") {
+        return { error: "Revisa las cantidades del arreglo." };
+      }
+      const total = arreglo.total == null || arreglo.total === "" ? null : Number(arreglo.total);
+      if (total != null && !Number.isFinite(total)) return { error: "Revisa el total escrito del arreglo." };
+      arreglos.push({
+        paquetes: arreglo.paquetes,
+        rollos: arreglo.rollos,
+        cada: arreglo.cada,
+        total,
+        confirmar: arreglo.confirmar === true,
+      });
+    }
+    etiquetas.push({
+      productId: etiqueta.productId,
+      lotId: etiqueta.lotId,
+      expiresAt: etiqueta.expiresAt,
+      locationId: typeof etiqueta.locationId === "string" ? etiqueta.locationId : undefined,
+      arreglos,
+    });
+  }
+  try {
+    const created = await recibirGrupoEnStore({
+      modo: fila.modo,
+      supplierId: fila.supplierId,
+      receivedAt: fila.receivedAt,
+      locationId: typeof fila.locationId === "string" ? fila.locationId : undefined,
+      etiquetas,
+    });
+    refresh();
+    return { saved: true, allergen: created.allergen, lotId: created.lotIds[0], planillas: created.planillas };
+  } catch (error) {
+    if (error instanceof StoreError) return { error: error.message };
+    throw error;
+  }
 }
 
 export async function createProduct(_state: ActionState, formData: FormData): Promise<ActionState> {
@@ -313,6 +375,20 @@ export async function blockSlots(ids: string[], reason: string): Promise<ActionR
     return { ok: true, message: result.count === 1 ? "Se bloqueó 1 ubicación." : `Se bloquearon ${result.count} ubicaciones.` };
   } catch (error) {
     if (error instanceof StoreError) return { ok: false, error: error.message };
+    throw error;
+  }
+}
+
+export async function buscarEtiquetas(texto: string) {
+  await exigirSesion();
+  try {
+    const resultado = await buscarEtiquetasEnStore(texto);
+    return { ok: true as const, ...resultado };
+  } catch (error) {
+    if (error instanceof StoreError) return { ok: false as const, error: error.message };
+    if (error && typeof error === "object" && "code" in error && String(error.code) === "QUERY_TIMEOUT") {
+      return { ok: false as const, error: "La búsqueda tardó demasiado. Inténtalo de nuevo." };
+    }
     throw error;
   }
 }

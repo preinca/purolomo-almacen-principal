@@ -24,6 +24,8 @@ export type Lot = {
   expiresAt: string;
   documentRef: string;
   proveedor?: string;
+  /** Lote tal como viene impreso, cuando el id interno tiene que distinguirlo de otro material. */
+  impreso?: string;
   createdAt: string;
   allergen?: boolean;
   measure?: Measure;
@@ -38,6 +40,9 @@ export type Stock = {
   pallet?: number;
   weightPerUnit?: number;
   shared?: boolean;
+  /** Paletas que comparten un mismo casillero en una recepción de empaque. */
+  grupoId?: string;
+  composicion?: string;
 };
 
 export type MovementType = "entrada" | "salida" | "reubicacion" | "bloqueo" | "desbloqueo";
@@ -72,6 +77,7 @@ export type LabelRecord = {
   units?: number;
   weightPerUnit?: number;
   shared?: boolean;
+  composicion?: string;
 };
 
 export type PartialLabel = {
@@ -191,7 +197,7 @@ export type MapCell = {
   reason: string | null;
   allergen?: boolean;
   shared?: boolean;
-  shares?: { stockId: string; lotId: string; productCode: string; productName: string; units: number; allergen?: boolean }[];
+  shares?: { stockId: string; lotId: string; productCode: string; productName: string; units: number; allergen?: boolean; companera?: boolean }[];
 };
 
 export type FefoInput = {

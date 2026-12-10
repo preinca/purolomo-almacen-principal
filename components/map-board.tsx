@@ -173,7 +173,7 @@ function CellDetail({ cell, canMove, unavailable }: { cell: MapCell; canMove: bo
           <p className="font-medium">También en este casillero</p>
           {cell.shares.map((share) => (
             <p key={share.stockId}>
-              Sobrante · {share.productCode} · {share.productName} · {share.units} unidades
+              {share.companera ? "Misma paleta" : "Sobrante"} · {share.productCode} · {share.productName} · {share.units} unidades
               {share.allergen ? " · Alérgeno" : ""}
             </p>
           ))}
@@ -217,7 +217,7 @@ function markClass(pressed: boolean, current: boolean) {
 
 function cellTitle(cell: MapCell) {
   if (cell.state === "ocupado") {
-    const extra = cell.shares && cell.shares.length > 0 ? `, con sobrante de ${cell.shares.map((share) => share.productCode).join(", ")}` : "";
+    const extra = cell.shares && cell.shares.length > 0 ? `, junto con ${cell.shares.map((share) => share.productCode).join(", ")}` : "";
     return `${cell.id}, ${cell.shared ? "sobrante de empaque" : "ocupado"}, lote ${cell.lotId}, ${cell.productCode}${cell.allergen ? ", alérgeno" : ""}${extra}`;
   }
   if (cell.state === "bloqueado") return `${cell.id}, bloqueado, ${cell.reason}`;
