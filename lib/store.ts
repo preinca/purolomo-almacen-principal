@@ -1,6 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
-import { daysAgoISO, isISODate, todayISO } from "./dates";
+import { daysAgoISO, isISODate, sinVencimiento, todayISO } from "./dates";
 import { destinoLabel } from "./destinos";
 import { medidaDe } from "./format";
 import { loteEsAlergeno, nombreEsAisladoDeSoya, productoEsAlergeno } from "./alergenos";
@@ -290,7 +290,7 @@ function queueExit(db: Database, stock: Stock, units: number, destination: ExitD
   const lot = db.lots.find((item) => item.id === stock.lotId);
   if (!lot) fail("No se encontró el lote.");
   const discard = destination === "descarte";
-  if (!discard && lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
+  if (!discard && !sinVencimiento(lot.expiresAt) && lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
   if (!Number.isInteger(units) || units <= 0) fail(discard ? "Indica cuántos sacos se descartan." : "Indica cuántas unidades salen.");
   const libre = stock.units - pendingUnits(db, stock.id);
   if (units > libre) {
@@ -1515,10 +1515,12 @@ export function receive(input: ReceiveInput) {
     });
     if (!plan.ok) fail(plan.error);
     if (!sameWeight(plan.totalKg, input.totalKg)) fail(weightGapMessage(plan.totalKg, input.totalKg, measure));
-    if (!isISODate(input.receivedAt) || !isISODate(input.expiresAt)) fail("Revisa las fechas de recepción y vencimiento.");
+    const sinVence = sinVencimiento(input.expiresAt);
+    if (!isISODate(input.receivedAt) || (!sinVence && !isISODate(input.expiresAt))) fail("Revisa las fechas de recepción y vencimiento.");
+    if (sinVence && product.packaging !== true) fail("Solo el material de empaque puede registrarse sin fecha de vencimiento.");
     const today = todayISO();
     if (input.receivedAt > today) fail("La fecha de recepción no puede ser futura.");
-    if (input.expiresAt < input.receivedAt) fail("El vencimiento es anterior a la recepción.");
+    if (!sinVence && input.expiresAt < input.receivedAt) fail("El vencimiento es anterior a la recepción.");
     const documentRef = input.documentRef.trim();
     let proveedor = "";
     if (input.supplierId) {
@@ -1592,7 +1594,7 @@ export function receive(input: ReceiveInput) {
       weightPerUnit: input.weightPerUnit,
       palletCount,
       receivedAt: input.receivedAt,
-      expiresAt: input.expiresAt,
+      expiresAt: sinVence ? "N/A" : input.expiresAt,
       documentRef: referencia,
       proveedor: proveedor || undefined,
       createdAt: previo?.createdAt ?? now,
@@ -1711,7 +1713,7 @@ function applyDispatch(db: Database, stock: Stock, units: number, destination: E
   if (!lot) fail("No se encontró el lote.");
   const product = db.products.find((item) => item.id === lot.productId);
   const discard = destination === "descarte";
-  if (!discard && lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
+  if (!discard && !sinVencimiento(lot.expiresAt) && lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
   if (!Number.isInteger(units) || units <= 0) fail(discard ? "Indica cuántos sacos se descartan." : "Indica cuántas unidades salen.");
   if (units > stock.units) fail("La cantidad supera el saldo de la paleta.");
   const location = stock.locationId;
@@ -1805,7 +1807,7 @@ export async function previewQrDispatch(qr: string) {
     pallet: stock.pallet ?? null,
     shared: stock.shared === true,
     expiresAt: lot.expiresAt,
-    expired: lot.expiresAt < todayISO(),
+    expired: !sinVencimiento(lot.expiresAt) && lot.expiresAt < todayISO(),
     priority: ranked?.priority ?? null,
     allergen: loteEsAlergeno(lot, product),
   };

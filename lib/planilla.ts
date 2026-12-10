@@ -3,6 +3,7 @@ import path from "node:path";
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 import QRCode from "qrcode";
 import { lotQrPayload } from "./qr";
+import { sinVencimiento } from "./dates";
 import { esPasillo, etiquetaPasillo } from "./warehouse";
 import type { Measure } from "./types";
 
@@ -116,7 +117,8 @@ function llenar(hoja: string, paleta: PlanillaPaleta, prueba: boolean) {
   next = estilo(next, "I37", amarilloU);
   next = estilo(next, "I38", amarilloUBajo);
   if (recibida != null) next = celda(next, "C43", recibida);
-  if (vence != null) next = celda(next, "C57", vence);
+  if (sinVencimiento(paleta.expiresAt)) next = celda(next, "C57", "N/A");
+  else if (vence != null) next = celda(next, "C57", vence);
   return next;
 }
 

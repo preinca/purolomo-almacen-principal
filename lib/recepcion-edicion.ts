@@ -1,3 +1,4 @@
+import { sinVencimiento } from "./dates";
 import { round3 } from "./warehouse";
 
 export type BorradorRecepcion = {
@@ -13,6 +14,7 @@ export type BorradorRecepcion = {
   lotId: string;
   receivedAt: string;
   expiresAt: string;
+  sinVencimiento?: boolean;
   locations: string[];
   riderLocation: string;
 };
@@ -87,7 +89,8 @@ export function borradorDeRecepcion(
     nextKey: key,
     lotId: input.lot.id,
     receivedAt: input.lot.receivedAt,
-    expiresAt: input.lot.expiresAt,
+    expiresAt: sinVencimiento(input.lot.expiresAt) ? "" : input.lot.expiresAt,
+    sinVencimiento: sinVencimiento(input.lot.expiresAt),
     locations: ordered.map((pallet) => pallet.locationId),
     riderLocation: rider?.locationId ?? "",
   };

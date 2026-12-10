@@ -5,6 +5,10 @@ export function todayISO(date = new Date()) {
   return `${year}-${month}-${day}`;
 }
 
+export function sinVencimiento(value: string) {
+  return value.trim().toUpperCase() === "N/A";
+}
+
 export function isISODate(value: string) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year, month, day] = value.split("-").map(Number);

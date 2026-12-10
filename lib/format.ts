@@ -1,4 +1,4 @@
-import { daysUntil, todayISO } from "./dates";
+import { daysUntil, sinVencimiento, todayISO } from "./dates";
 import type { Measure, MovementType } from "./types";
 import { esPasillo, etiquetaPasillo } from "./warehouse";
 
@@ -35,6 +35,7 @@ export function formatPct(value: number) {
 }
 
 export function formatDate(iso: string) {
+  if (sinVencimiento(iso)) return "N/A";
   const [year, month, day] = iso.split("-");
   if (!year || !month || !day) return iso;
   return `${day}/${month}/${year}`;
@@ -137,6 +138,7 @@ export function placementNotice(ids: string[], aisle = 0) {
 }
 
 export function expiryPhrase(iso: string, today = todayISO()) {
+  if (sinVencimiento(iso)) return "no aplica";
   const days = daysUntil(iso, today);
   if (days === 0) return "vence hoy";
   if (days === 1) return "vence en 1 día";

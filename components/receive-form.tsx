@@ -40,6 +40,7 @@ function freshDraft(products: Product[], today: string): ReceptionDraft {
     lotId: "",
     receivedAt: today,
     expiresAt: "",
+    sinVencimiento: false,
     locations: [],
     riderLocation: "",
   };
@@ -59,7 +60,9 @@ function draftFrom(raw: unknown, products: Product[], today: string): ReceptionD
       })
     : [];
   const receivedAt = /^\d{4}-\d{2}-\d{2}$/.test(clip(data.receivedAt, 10)) ? clip(data.receivedAt, 10) : today;
-  const expiresAt = /^\d{4}-\d{2}-\d{2}$/.test(clip(data.expiresAt, 10)) ? clip(data.expiresAt, 10) : "";
+  const expiresRaw = clip(data.expiresAt, 10);
+  const expiresAt = /^\d{4}-\d{2}-\d{2}$/.test(expiresRaw) ? expiresRaw : "";
+  const sinVencimiento = data.sinVencimiento === true || expiresRaw.toUpperCase() === "N/A";
   const locations = Array.isArray(data.locations)
     ? data.locations.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 16).map((id) => id.toUpperCase())
     : [];
@@ -79,6 +82,7 @@ function draftFrom(raw: unknown, products: Product[], today: string): ReceptionD
     lotId: clip(data.lotId, 40).toUpperCase(),
     receivedAt: receivedAt > today ? today : receivedAt,
     expiresAt,
+    sinVencimiento,
     locations,
     riderLocation,
   };
@@ -176,6 +180,7 @@ export function ReceiveForm({
     if (!Object.prototype.hasOwnProperty.call(partial, "locations") && !Object.prototype.hasOwnProperty.call(partial, "riderLocation")) setPlacementNote(null);
   }
   const product = products.find((item) => item.id === productId);
+  const sinVence = product?.packaging === true && draft?.sinVencimiento === true;
   const unitName = product?.unit || "unidad";
   const measure = product?.measure ?? "kg";
   const qty = (value: number) => formatQty(value, measure);
@@ -237,7 +242,7 @@ export function ReceiveForm({
   const riderReady = !rider || shareOptions.some((option) => option.id === riderLocation);
   const locationsReady = palletTotal > 0 && placed.length === palletTotal && riderReady;
   const labelCount = palletTotal + (rider ? 1 : 0);
-  const expiredAlready = expiresAt !== "" && expiresAt < today;
+  const expiredAlready = !sinVence && expiresAt !== "" && expiresAt < today;
 
   function addException() {
     update({ exceptions: [...exceptions, { key: nextKey, count: "", units: "", kg: kgEach }], nextKey: nextKey + 1 });
@@ -286,7 +291,14 @@ export function ReceiveForm({
         </p>
       ) : null}
       <div className="grid gap-4 md:grid-cols-2">
-        <ProductoCampo products={products} value={productId} onChange={(id) => update({ productId: id })} />
+        <ProductoCampo
+          products={products}
+          value={productId}
+          onChange={(id) => {
+            const next = products.find((item) => item.id === id);
+            update({ productId: id, ...(next?.packaging ? {} : { sinVencimiento: false }) });
+          }}
+        />
         {product?.packaging ? (
           <p className="rounded-md border border-line bg-paper px-3 py-2 text-sm leading-6 md:col-span-2">
             {measure === "m"
@@ -324,10 +336,33 @@ export function ReceiveForm({
           Fecha de recepción
           <input className="field" name="receivedAt" type="date" required max={today} value={receivedAt} onChange={(event) => update({ receivedAt: event.target.value })} />
         </label>
-        <label className="block text-sm font-medium">
-          Fecha de vencimiento
-          <input className="field" name="expiresAt" type="date" required min={receivedAt} value={expiresAt} onChange={(event) => update({ expiresAt: event.target.value })} />
-        </label>
+        <div className="block text-sm font-medium">
+          <label>
+            Fecha de vencimiento
+            <input
+              className="field disabled:bg-paper"
+              name={sinVence ? undefined : "expiresAt"}
+              type="date"
+              required={!sinVence}
+              disabled={sinVence}
+              min={receivedAt}
+              value={expiresAt}
+              onChange={(event) => update({ expiresAt: event.target.value })}
+            />
+          </label>
+          {product?.packaging ? (
+            <label className="mt-2 flex items-start gap-2 font-normal text-stone-700">
+              <input
+                className="mt-1"
+                type="checkbox"
+                checked={sinVence}
+                onChange={(event) => update({ sinVencimiento: event.target.checked })}
+              />
+              La fecha de vencimiento no aplica
+            </label>
+          ) : null}
+          {sinVence ? <input type="hidden" name="expiresAt" value="N/A" /> : null}
+        </div>
       </div>
       <fieldset className="rounded-lg border border-line p-4">
         <legend className="px-1 text-sm font-semibold">Arreglo del lote</legend>

@@ -146,6 +146,10 @@ async function main() {
     () => store.receive(reception(2, 10, { totalKg: 999, lotId: "LT-TST-RECH-KG" })),
     (error: unknown) => error instanceof store.StoreError && /arreglo/i.test(error.message),
   );
+  await assert.rejects(
+    () => store.receive(reception(1, 1, { expiresAt: "N/A", lotId: "LT-TST-RECH-NA" })),
+    (error: unknown) => error instanceof store.StoreError && /empaque/i.test(error.message),
+  );
 
   await store.blockSlots(
     allLocationIds().filter((id) => id !== "01A01"),
@@ -435,6 +439,25 @@ async function main() {
   await store.movePallet({ stockId: host.stockId, locationId: "12A02", observation: "El sobrante acompaña a su paleta." });
   const followedRider = await store.getLotDetail(packed.lotId);
   assert.equal(followedRider?.stocks.every((stock) => stock.locationId === "12A02"), true);
+  await store.unblockSlots(["12A04"]);
+  const sinFecha = await store.receive({
+    lotId: "LT-TST-NA",
+    productId: tape.id,
+    totalKg: 10,
+    palletCount: 1,
+    unitsPerPallet: 10,
+    weightPerUnit: 1,
+    exceptions: [],
+    receivedAt: today,
+    expiresAt: "N/A",
+    documentRef: "NA",
+    mode: "slots",
+    rack: null,
+    level: null,
+    depth: null,
+    locations: ["12A04"],
+  });
+  assert.equal((await store.getLotDetail(sinFecha.lotId))?.lot.expiresAt, "N/A");
   const riderQr = await store.previewQrDispatch(`${packed.lotId}|12A01|00`);
   assert.equal(riderQr.locationId, "12A02");
   assert.equal(riderQr.shared, true);

@@ -1,4 +1,4 @@
-import { addDays } from "./dates";
+import { addDays, sinVencimiento } from "./dates";
 import type { Capacity, FefoInput, Level, LotStatus } from "./types";
 
 export const RACK_COUNT = 16;
@@ -128,6 +128,7 @@ export function resolveAssignment(input: { requestedId: string | null; suggested
 
 export function lotStatus(units: number, expiresAt: string, today: string): LotStatus {
   if (units <= 0) return "agotado";
+  if (sinVencimiento(expiresAt)) return "vigente";
   if (expiresAt < today) return "vencido";
   if (expiresAt <= addDays(today, ALERT_DAYS)) return "por-vencer";
   return "vigente";
@@ -153,7 +154,7 @@ export function rankFefo(rows: FefoInput[], today: string): RankedFefo[] {
   });
   let priority = 0;
   return sorted.map((row) => {
-    const expired = row.expiresAt < today;
+    const expired = !sinVencimiento(row.expiresAt) && row.expiresAt < today;
     if (!expired) priority += 1;
     return {
       ...row,
