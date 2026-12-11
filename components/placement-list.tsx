@@ -53,7 +53,20 @@ export function PlacementList({
         Recibida el {formatDate(receivedAt)}
         {documentRef ? ` · Proveedor ${documentRef}` : ""}
       </p>
-      <div className="mt-4 overflow-x-auto">
+      <ul className="lista-fichas mt-4 divide-y divide-line overflow-hidden rounded-lg border border-line md:hidden">
+        {ordenadas.map((fila) => (
+          <li key={`${fila.pallet ?? "s"}-${fila.locationId}`} className="grid grid-cols-[1.25rem_minmax(0,1fr)] gap-x-3 gap-y-1 p-3">
+            <span className="mt-1 inline-block h-5 w-5 rounded-sm border-2 border-[#071422]" aria-hidden="true" />
+            <div className="min-w-0">
+              <p className="font-mono text-base font-semibold">{fila.locationId}</p>
+              <p className="text-xs text-[#3a3a3a]">{formatLocation(fila.locationId)}</p>
+              <p className="mt-1 font-mono text-sm font-semibold tabular-nums">{fila.shared ? "Sobrante" : fila.pallet == null ? "Paleta —" : `Paleta ${String(fila.pallet).padStart(2, "0")}`}</p>
+              <p className="break-words text-sm">{materia}</p>
+            </div>
+          </li>
+        ))}
+      </ul>
+      <div className="lista-tabla mt-4 hidden overflow-x-auto md:block">
         <table className="sheet min-w-[36rem]">
           <thead>
             <tr>

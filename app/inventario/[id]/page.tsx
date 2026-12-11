@@ -54,50 +54,53 @@ export default async function LotPage({
         },
       ];
   return (
-    <div className="mx-auto grid w-full max-w-4xl gap-6">
+    <div className="mx-auto grid w-full min-w-0 max-w-4xl gap-6">
       <p className="no-print text-sm">
         <Link href="/inventario" className="font-semibold text-copper hover:underline">
           Inventario
         </Link>
       </p>
       <Banner code={query.ok} error={query.error} />
-      <header className="no-print flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="font-mono text-sm text-stone-600">{detail.product.code}</p>
-          <h1 className="text-2xl font-semibold">{detail.product.name}</h1>
+      <header className="no-print flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div className="min-w-0">
+          <div className="flex items-start justify-between gap-3 sm:block">
+            <p className="font-mono text-sm text-stone-600">{detail.product.code}</p>
+            <span className="sm:hidden"><StatusPill status={detail.status} /></span>
+          </div>
+          <h1 className="break-words text-2xl font-semibold">{detail.product.name}</h1>
           {detail.product.allergen || detail.lot.allergen ? <p className="mt-2"><AllergenMark /></p> : null}
           <p className="mt-1 text-sm text-stone-600">
-            Lote asignado <span className="font-mono text-lg font-semibold text-stone-900">{detail.lot.impreso ?? detail.lot.id}</span>
+            Lote asignado <span className="break-all font-mono text-lg font-semibold text-stone-900">{detail.lot.impreso ?? detail.lot.id}</span>
           </p>
           {detail.lot.lotesReales?.length ? (
             <div className="mt-1 text-sm text-stone-600">
               <p>{detail.lot.lotesReales.length === 1 ? "Lote real" : "Lotes reales"}</p>
               <ul className="mt-1 grid gap-1">
                 {detail.lot.lotesReales.map((lote) => (
-                  <li key={lote} className="font-mono text-lg font-semibold text-stone-900">{lote}</li>
+                  <li key={lote} className="break-all font-mono text-lg font-semibold text-stone-900">{lote}</li>
                 ))}
               </ul>
             </div>
           ) : null}
         </div>
-        <StatusPill status={detail.status} />
+        <span className="hidden sm:inline-flex"><StatusPill status={detail.status} /></span>
       </header>
       <section className="no-print grid gap-3 sm:grid-cols-3">
         <article className="panel">
           <p className="text-xs uppercase tracking-wide text-stone-500">Disponible</p>
-          <p className="mt-1 text-2xl font-semibold tabular-nums">
+          <p className="mt-1 break-words text-xl font-semibold tabular-nums sm:text-2xl">
             {formatInt(detail.unitsAvailable)} {detail.product.unit}
           </p>
           <p className="text-sm text-stone-600">{formatQty(detail.weightAvailable, measure)}</p>
         </article>
         <article className="panel">
           <p className="text-xs uppercase tracking-wide text-stone-500">Vencimiento</p>
-          <p className="mt-1 text-2xl font-semibold">{formatDate(detail.lot.expiresAt)}</p>
+          <p className="mt-1 text-xl font-semibold sm:text-2xl">{formatDate(detail.lot.expiresAt)}</p>
           <p className="text-sm text-stone-600">{expiryPhrase(detail.lot.expiresAt)}</p>
         </article>
         <article className="panel">
           <p className="text-xs uppercase tracking-wide text-stone-500">FEFO</p>
-          <p className="mt-1 text-2xl font-semibold">{detail.fefoPriority === 1 ? "Primero" : detail.fefoPriority ? `${detail.fefoPriority}°` : "—"}</p>
+          <p className="mt-1 text-xl font-semibold sm:text-2xl">{detail.fefoPriority === 1 ? "Primero" : detail.fefoPriority ? `${detail.fefoPriority}°` : "—"}</p>
           <p className="text-sm text-stone-600">{fefoText(detail.status, detail.fefoPriority)}</p>
         </article>
       </section>
@@ -109,16 +112,16 @@ export default async function LotPage({
       ) : (
         <StockPlaces stocks={detail.stocks} lotId={detail.lot.id} ocupacion={await listOcupacion()} />
       )}
-      <div className="no-print flex flex-wrap gap-2">
-        <BotonPlanilla href={enlacePlanilla(detail.lot.id)} className="btn">
+      <div className="no-print grid grid-cols-1 gap-2 sm:flex sm:flex-wrap">
+        <BotonPlanilla href={enlacePlanilla(detail.lot.id)} className="btn w-full sm:w-auto">
           Imprimir planillas
         </BotonPlanilla>
         {sesion.rango === "administrador" ? (
-          <Link href={`/inventario/${encodeURIComponent(detail.lot.id)}/editar`} className="btn-quiet">
+          <Link href={`/inventario/${encodeURIComponent(detail.lot.id)}/editar`} className="btn-quiet w-full sm:w-auto">
             Editar Recepción
           </Link>
         ) : null}
-        {detail.stocks.length > 0 ? <PrintButton modo="lista" label="Imprimir lista de ubicación" /> : null}
+        {detail.stocks.length > 0 ? <PrintButton modo="lista" label="Imprimir lista de ubicación" className="w-full sm:w-auto" /> : null}
       </div>
       <p className="no-print text-sm text-stone-600">Cada paleta sale en su hoja del formulario 22-LIF-018, con el QR. Se abre la impresión para mandarla a la impresora.</p>
       {detail.stocks.length > 0 ? (

@@ -13,17 +13,57 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-6xl gap-6">
       <PageHeader title="Inventario" lede="Cada lote conserva su identidad. El porcentaje es el saldo que sigue disponible sobre lo recibido." />
-      <form className="flex flex-wrap gap-2" action="/inventario">
+      <form className="flex flex-col gap-2 sm:flex-row sm:flex-wrap" action="/inventario">
         <label className="sr-only" htmlFor="q">
           Buscar
         </label>
-        <input id="q" className="field mt-0 max-w-md" name="q" defaultValue={query} placeholder="Lote, producto o ubicación" />
-        <button className="btn" type="submit">
+        <input id="q" className="field mt-0 w-full text-base sm:max-w-md sm:text-sm" name="q" defaultValue={query} placeholder="Lote, producto o ubicación" enterKeyHint="search" />
+        <button className="btn w-full sm:w-auto" type="submit">
           Buscar
         </button>
       </form>
       {rows.length > 0 ? <AvailabilitySummary rows={rows} title={query ? "Disponible en esta búsqueda" : "Disponible"} /> : null}
-      <div className="overflow-x-auto rounded-xl border border-line bg-card">
+      {rows.length === 0 ? (
+        <p className="rounded-xl border border-line bg-card px-4 py-6 text-sm md:hidden">No hay lotes con ese criterio.</p>
+      ) : (
+        <ul className="divide-y divide-line overflow-hidden rounded-xl border border-line bg-card md:hidden">
+          {rows.map((row) => (
+            <li key={row.id} className="grid gap-3 p-4">
+              <div className="flex items-start justify-between gap-3">
+                <Link className="min-w-0 break-all font-mono text-base font-semibold text-copper" href={`/inventario/${row.id}`}>
+                  {row.id}
+                </Link>
+                <StatusPill status={row.status} />
+              </div>
+              <div className="min-w-0">
+                <p className="font-mono text-xs text-stone-600">{row.productCode}</p>
+                <p className="break-words text-sm">{row.productName}</p>
+                {row.allergen ? <p className="mt-1"><AllergenMark /></p> : null}
+              </div>
+              <div className="grid grid-cols-2 gap-3">
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Disponible</p>
+                  <RemainingMeter available={row.unitsAvailable} received={row.unitsReceived} status={row.status} />
+                  <p className="mt-1 text-xs text-stone-700">
+                    {formatInt(row.unitsAvailable)} de {formatInt(row.unitsReceived)} {row.unit}
+                  </p>
+                  <p className="text-xs text-stone-600">{formatQty(row.weightAvailable, row.measure)}</p>
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Vencimiento</p>
+                  <p className="mt-1 text-sm font-semibold">{formatDate(row.expiresAt)}</p>
+                  <p className="text-xs text-stone-600">{expiryPhrase(row.expiresAt)}</p>
+                </div>
+              </div>
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wide text-stone-500">Ubicación</p>
+                <LocationCell locations={row.locations} />
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      <div className="hidden overflow-x-auto rounded-xl border border-line bg-card md:block">
         <table className="sheet min-w-[860px]">
           <thead>
             <tr>

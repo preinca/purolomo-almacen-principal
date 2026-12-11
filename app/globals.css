@@ -17,13 +17,13 @@ body {
     @apply mt-1 w-full rounded-md border border-line bg-white px-3 py-2 text-sm text-ink outline-none focus:border-copper;
   }
   .btn {
-    @apply inline-flex items-center justify-center rounded-lg bg-copper px-4 py-2 text-sm font-semibold text-white hover:bg-[#9f0a14] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-11 touch-manipulation select-none items-center justify-center rounded-lg bg-copper px-4 py-2 text-sm font-semibold text-white hover:bg-[#9f0a14] disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-quiet {
-    @apply inline-flex items-center justify-center rounded-lg border border-line bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-[#f4f4f4] disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-11 touch-manipulation select-none items-center justify-center rounded-lg border border-line bg-white px-4 py-2 text-sm font-semibold text-ink hover:bg-[#f4f4f4] disabled:cursor-not-allowed disabled:opacity-50;
   }
   .btn-danger {
-    @apply inline-flex items-center justify-center rounded-lg bg-blocked px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50;
+    @apply inline-flex min-h-11 touch-manipulation select-none items-center justify-center rounded-lg bg-blocked px-4 py-2 text-sm font-semibold text-white disabled:cursor-not-allowed disabled:opacity-50;
   }
   .panel {
     @apply rounded-xl border border-line bg-card p-4 shadow-sm sm:p-5;
@@ -48,6 +48,24 @@ body {
 
 .solo-impresion {
   display: none;
+}
+
+@media (max-width: 639px) {
+  dialog.mapa-lote {
+    position: fixed;
+    inset: 0;
+    width: 100vw;
+    max-width: 100vw;
+    height: 100dvh;
+    max-height: 100dvh;
+    margin: 0;
+    border: 0;
+    border-radius: 0;
+  }
+}
+
+.mapa-lote-cuerpo {
+  padding-bottom: max(1rem, env(safe-area-inset-bottom, 0px));
 }
 
 @media print {
@@ -123,5 +141,11 @@ body {
   }
   body.imprimir-lista .lista-ubicacion thead {
     display: table-header-group;
+  }
+  .lista-fichas {
+    display: none !important;
+  }
+  .lista-tabla {
+    display: block !important;
   }
 }

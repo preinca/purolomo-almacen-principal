@@ -17,15 +17,15 @@ export function StockPlaces({
   const sobrantes = stocks.filter((stock) => stock.shared).length;
   return (
     <section className="no-print panel">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0">
           <h2 className="font-semibold">Ubicación y saldo</h2>
-          <LotMap lotId={lotId} locations={stocks.map((stock) => stock.locationId)} occupied={ocupacion.occupied} blocked={ocupacion.blocked} />
+          <p className="mt-1 text-sm text-stone-600">
+            {formatInt(paletas)} {paletas === 1 ? "paleta" : "paletas"}
+            {sobrantes > 0 ? ` · ${formatInt(sobrantes)} ${sobrantes === 1 ? "sobrante" : "sobrantes"}` : ""}
+          </p>
         </div>
-        <p className="text-sm text-stone-600">
-          {formatInt(paletas)} {paletas === 1 ? "paleta" : "paletas"}
-          {sobrantes > 0 ? ` · ${formatInt(sobrantes)} sobrante` : ""}
-        </p>
+        <LotMap lotId={lotId} locations={stocks.map((stock) => stock.locationId)} occupied={ocupacion.occupied} blocked={ocupacion.blocked} />
       </div>
     </section>
   );

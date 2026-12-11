@@ -1,10 +1,10 @@
 "use client";
 
-export function PrintButton({ label = "Imprimir etiqueta", modo = "etiquetas" }: { label?: string; modo?: "etiquetas" | "lista" }) {
+export function PrintButton({ label = "Imprimir etiqueta", modo = "etiquetas", className = "" }: { label?: string; modo?: "etiquetas" | "lista"; className?: string }) {
   return (
     <button
       type="button"
-      className="btn-quiet"
+      className={className ? `btn-quiet ${className}` : "btn-quiet"}
       onClick={() => {
         document.body.classList.remove("imprimir-una", "imprimir-lista");
         document.querySelectorAll(".imprimir-esta").forEach((etiqueta) => etiqueta.classList.remove("imprimir-esta"));

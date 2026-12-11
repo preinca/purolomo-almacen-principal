@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { headers } from "next/headers";
 import { cerrarSesion } from "@/app/usuarios-acciones";
 import { AvisosPasillo } from "@/components/avisos-pasillo";
@@ -11,6 +11,13 @@ import "./globals.css";
 export const metadata: Metadata = {
   title: "Almacén principal · Purolomo",
   description: "Control de materias primas, ubicación de lotes y despacho FEFO.",
+};
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#071422",
 };
 
 export const dynamic = "force-dynamic";
