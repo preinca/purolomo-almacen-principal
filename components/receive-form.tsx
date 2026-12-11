@@ -343,7 +343,8 @@ export function ReceiveForm({
     ? [
         {
           id: "host" as const,
-          nombre: product ? `${product.code} · ${product.name}` : "Primer material",
+          nombre: product?.name || product?.code || "",
+          codigo: product?.code ?? "",
           paletas: palletTotal,
           listas: palletTotal > 0 && placed.length === palletTotal,
         },
@@ -352,7 +353,8 @@ export function ReceiveForm({
           const paletas = paletasDe(material, itemProduct);
           return {
             id: material.key,
-            nombre: itemProduct ? `${itemProduct.code} · ${itemProduct.name}` : "Material",
+            nombre: itemProduct?.name || itemProduct?.code || "",
+            codigo: itemProduct?.code ?? "",
             paletas,
             listas: paletas > 0 && material.locations.length === paletas,
           };
@@ -360,7 +362,7 @@ export function ReceiveForm({
       ]
     : [];
   const labelCount = enLineas ? arreglosEnPaleta.length : palletTotal + (rider ? 1 : 0);
-  const cierre = usaGrupo ? cierreRecepcion({ productos: products, measure, product, plan, summaryError, locationsReady, placed, arreglosEnPaleta, materiales, receivedAt }) : null;
+  const cierre = usaGrupo ? cierreRecepcion({ productos: products, measure, product, plan, summaryError, locationsReady, placed, arreglosEnPaleta: enLineas ? arreglosEnPaleta : [], materiales, receivedAt }) : null;
   const expiredAlready = !sinVence && expiresAt !== "" && expiresAt < today;
 
   function addException() {
@@ -413,7 +415,7 @@ export function ReceiveForm({
   return (
     <form action={action} className="panel grid gap-4" autoComplete="off">
       {edition ? <input type="hidden" name="reemplaza" value={edition.lotId} /> : null}
-      {usaGrupo ? <input type="hidden" name="recepcion" value={JSON.stringify(payloadRecepcion({ supplierId, receivedAt, productId, lotId, lotesReales, expiresAt: sinVence ? "N/A" : expiresAt, totalKg: toNumber(totalKg), palletCount: toNumber(palletCount), unitsPerPallet: toNumber(unitsPerPallet), weightPerUnit: toNumber(kgEach), exceptions, locations: placed, riderLocation, arreglosEnPaleta, materiales, products }))} /> : null}
+      {usaGrupo ? <input type="hidden" name="recepcion" value={JSON.stringify(payloadRecepcion({ supplierId, receivedAt, productId, lotId, lotesReales, expiresAt: sinVence ? "N/A" : expiresAt, totalKg: toNumber(totalKg), palletCount: toNumber(palletCount), unitsPerPallet: toNumber(unitsPerPallet), weightPerUnit: toNumber(kgEach), exceptions, locations: placed, riderLocation, arreglosEnPaleta: enLineas ? arreglosEnPaleta : [], materiales, products }))} /> : null}
       {state && "error" in state ? (
         <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
           {state.error}
@@ -651,7 +653,17 @@ export function ReceiveForm({
                   </div>
                 </div>
                 <div className="mt-3 flex flex-wrap gap-2">
-                  <button className={material.donde === "propia" ? "btn" : "btn-quiet"} type="button" onClick={() => cambiarMaterial(material.key, { donde: "propia" })}>
+                  <button
+                    className={material.donde === "propia" ? "btn" : "btn-quiet"}
+                    type="button"
+                    onClick={() => {
+                      const siguientes = materiales.map((item) => (item.key === material.key ? { ...item, donde: "propia" as const } : item));
+                      update({
+                        materiales: siguientes,
+                        ...(siguientes.some((item) => item.donde === "misma") ? {} : { arreglosEnPaleta: [] }),
+                      });
+                    }}
+                  >
                     En su propia paleta
                   </button>
                   <button
@@ -818,7 +830,7 @@ export function ReceiveForm({
           <ul className="mt-3 grid gap-1 text-sm">
             {destinosUbicacion.map((item) => (
               <li key={String(item.id)}>
-                {item.nombre} · {formatInt(item.paletas)} {item.paletas === 1 ? "paleta" : "paletas"} · {item.listas ? "ubicada" : "falta ubicar"}
+                {item.nombre}{item.codigo && item.codigo !== item.nombre ? ` · ${item.codigo}` : ""} · {formatInt(item.paletas)} {item.paletas === 1 ? "paleta" : "paletas"} · {item.listas ? "ubicada" : "falta ubicar"}
               </li>
             ))}
           </ul>
@@ -892,7 +904,10 @@ export function ReceiveForm({
                   disabled={item.paletas === 0}
                   onClick={() => setObjetivo(item.id)}
                 >
-                  <span>{item.nombre}</span>
+                  <span className="grid text-left">
+                    <span>{item.nombre}</span>
+                    {item.codigo && item.codigo !== item.nombre ? <span className="text-xs font-normal">{item.codigo}</span> : null}
+                  </span>
                   <span className="shrink-0 font-normal">{formatInt(item.paletas)} {item.paletas === 1 ? "paleta" : "paletas"}</span>
                 </button>
               ))}
@@ -1101,7 +1116,9 @@ function cierreRecepcion(args: {
     usados.add(id);
   }
   if (args.arreglosEnPaleta.length > 0) {
-    for (const arreglo of args.arreglosEnPaleta) {
+    const conDatos = args.arreglosEnPaleta.filter((arreglo) => arreglo.paquetes.trim() !== "" || arreglo.rollos.trim() !== "" || arreglo.cada.trim() !== "" || arreglo.total.trim() !== "");
+    const filas = conDatos.length > 0 ? conDatos : args.arreglosEnPaleta;
+    for (const arreglo of filas) {
       const linea = describirArreglo(arreglo, args.measure, args.product?.packaging === true);
       if (!linea) {
         aviso = aviso ?? "Completa los arreglos de esta paleta.";

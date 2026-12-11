@@ -55,15 +55,22 @@ export function ProductoCampo({
         value={texto}
         required
         onChange={(event) => {
-          setTexto(event.target.value);
+          const next = event.target.value;
+          setTexto(next);
           setAbierto(true);
-          if (value) onChange("");
+          const exacto = products.find((item) => fold(etiqueta(item)) === fold(next.trim()));
+          if (exacto) onChange(exacto.id);
+          else if (value) onChange("");
         }}
         onFocus={(event) => {
           setAbierto(true);
           event.currentTarget.select();
         }}
-        onBlur={() => setAbierto(false)}
+        onBlur={() => {
+          setAbierto(false);
+          const exacto = products.find((item) => fold(etiqueta(item)) === fold(texto.trim()));
+          if (exacto) elegir(exacto);
+        }}
         onKeyDown={(event) => {
           if (event.key === "Escape") setAbierto(false);
         }}
