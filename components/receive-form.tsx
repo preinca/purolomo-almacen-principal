@@ -38,7 +38,7 @@ function freshDraft(products: Product[], today: string): ReceptionDraft {
     exceptions: [],
     nextKey: 1,
     lotId: "",
-    loteReal: "",
+    lotesReales: [""],
     receivedAt: today,
     expiresAt: "",
     sinVencimiento: false,
@@ -89,7 +89,7 @@ function draftFrom(raw: unknown, products: Product[], today: string): ReceptionD
     exceptions,
     nextKey: Math.max(storedKey, nextFromRows),
     lotId: clip(data.lotId, 40).toUpperCase(),
-    loteReal: clip(data.loteReal, 40).trim().toUpperCase(),
+    lotesReales: leerListaLotes(data.lotesReales, data.loteReal),
     receivedAt: receivedAt > today ? today : receivedAt,
     expiresAt,
     sinVencimiento,
@@ -98,6 +98,13 @@ function draftFrom(raw: unknown, products: Product[], today: string): ReceptionD
     materiales,
     arreglosEnPaleta,
   };
+}
+
+function leerListaLotes(raw: unknown, legacy: unknown) {
+  const lista = Array.isArray(raw) ? raw : typeof legacy === "string" ? [legacy] : [];
+  const filas = lista.flatMap((item) => (typeof item === "string" ? [clip(item, 40).trim().toUpperCase()] : []));
+  const cortas = filas.slice(0, 12);
+  return cortas.length ? cortas : [""];
 }
 
 function leerArreglos(raw: unknown): ArregloBorrador[] {
@@ -132,7 +139,7 @@ function leerMateriales(raw: unknown, products: Product[]): MaterialRecepcion[] 
       key,
       productId,
       lotId: clip(item.lotId, 40).toUpperCase(),
-      loteReal: clip(item.loteReal, 40).trim().toUpperCase(),
+      lotesReales: leerListaLotes(item.lotesReales, item.loteReal),
       expiresAt: /^\d{4}-\d{2}-\d{2}$/.test(expiresRaw) ? expiresRaw : "",
       sinVencimiento: item.sinVencimiento === true || expiresRaw.toUpperCase() === "N/A",
       donde: item.donde === "misma" ? "misma" : "propia",
@@ -229,7 +236,7 @@ export function ReceiveForm({
   const exceptions = draft?.exceptions ?? [];
   const nextKey = draft?.nextKey ?? 1;
   const lotId = draft?.lotId ?? "";
-  const loteReal = draft?.loteReal ?? "";
+  const lotesReales = draft?.lotesReales?.length ? draft.lotesReales : [""];
   const receivedAt = draft?.receivedAt ?? today;
   const expiresAt = draft?.expiresAt ?? "";
   const locations = draft?.locations ?? [];
@@ -372,7 +379,7 @@ export function ReceiveForm({
   return (
     <form action={action} className="panel grid gap-4" autoComplete="off">
       {edition ? <input type="hidden" name="reemplaza" value={edition.lotId} /> : null}
-      {usaGrupo ? <input type="hidden" name="recepcion" value={JSON.stringify(payloadRecepcion({ supplierId, receivedAt, productId, lotId, loteReal, expiresAt: sinVence ? "N/A" : expiresAt, totalKg: toNumber(totalKg), palletCount: toNumber(palletCount), unitsPerPallet: toNumber(unitsPerPallet), weightPerUnit: toNumber(kgEach), exceptions, locations: placed, riderLocation, arreglosEnPaleta, materiales, products }))} /> : null}
+      {usaGrupo ? <input type="hidden" name="recepcion" value={JSON.stringify(payloadRecepcion({ supplierId, receivedAt, productId, lotId, lotesReales, expiresAt: sinVence ? "N/A" : expiresAt, totalKg: toNumber(totalKg), palletCount: toNumber(palletCount), unitsPerPallet: toNumber(unitsPerPallet), weightPerUnit: toNumber(kgEach), exceptions, locations: placed, riderLocation, arreglosEnPaleta, materiales, products }))} /> : null}
       {state && "error" in state ? (
         <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
           {state.error}
@@ -417,19 +424,7 @@ export function ReceiveForm({
               onChange={(event) => update({ lotId: event.target.value.toUpperCase() })}
             />
           </label>
-          <label className="block text-sm font-medium">
-            Lote Real
-            <input
-              className="field font-mono uppercase"
-              name="loteReal"
-              maxLength={40}
-              autoComplete="off"
-              spellCheck={false}
-              placeholder="Opcional"
-              value={loteReal}
-              onChange={(event) => update({ loteReal: event.target.value.toUpperCase() })}
-            />
-          </label>
+          <LotesReales values={lotesReales} named onChange={(rows) => update({ lotesReales: rows })} />
         </div>
         {enLineas ? null : (
           <label className="block text-sm font-medium md:col-span-2">
@@ -612,10 +607,7 @@ export function ReceiveForm({
                       Lote Asignado
                       <input className="field font-mono uppercase" maxLength={40} value={material.lotId} onChange={(event) => cambiarMaterial(material.key, { lotId: event.target.value.toUpperCase() })} />
                     </label>
-                    <label className="block text-sm font-medium">
-                      Lote Real
-                      <input className="field font-mono uppercase" maxLength={40} placeholder="Opcional" value={material.loteReal ?? ""} onChange={(event) => cambiarMaterial(material.key, { loteReal: event.target.value.toUpperCase() })} />
-                    </label>
+                    <LotesReales values={material.lotesReales?.length ? material.lotesReales : [""]} onChange={(rows) => cambiarMaterial(material.key, { lotesReales: rows })} />
                   </div>
                   <div className="block text-sm font-medium">
                     <label>
@@ -1081,7 +1073,7 @@ function payloadRecepcion(args: {
   receivedAt: string;
   productId: string;
   lotId: string;
-  loteReal: string;
+  lotesReales: string[];
   expiresAt: string;
   totalKg: number | null;
   palletCount: number | null;
@@ -1102,7 +1094,7 @@ function payloadRecepcion(args: {
     host: {
       productId: args.productId,
       lotId: args.lotId.trim().toUpperCase(),
-      loteReal: args.loteReal.trim().toUpperCase(),
+      lotesReales: args.lotesReales.map((item) => item.trim().toUpperCase()).filter(Boolean),
       expiresAt: args.expiresAt,
       totalKg: args.totalKg,
       palletCount: enLineas ? null : args.palletCount,
@@ -1127,7 +1119,7 @@ function payloadRecepcion(args: {
       return {
         productId: material.productId,
         lotId: material.lotId.trim().toUpperCase(),
-        loteReal: (material.loteReal ?? "").trim().toUpperCase(),
+        lotesReales: (material.lotesReales ?? []).map((item) => item.trim().toUpperCase()).filter(Boolean),
         expiresAt: empaque && material.sinVencimiento ? "N/A" : material.expiresAt,
         donde: material.donde,
         palletCount: toNumber(material.palletCount),
@@ -1200,6 +1192,49 @@ function EditorArreglos({
       <p className="rounded-md bg-paper px-3 py-2 text-sm font-semibold">
         Total del material: {suma > 0 ? (medida === "u" ? formatInt(suma) : suma) : "—"} {suma > 0 ? unidad : ""}
       </p>
+    </div>
+  );
+}
+
+function LotesReales({
+  values,
+  onChange,
+  named,
+}: {
+  values: string[];
+  onChange: (rows: string[]) => void;
+  named?: boolean;
+}) {
+  const filas = values.length ? values.slice(0, 12) : [""];
+  return (
+    <div className="grid gap-2">
+      {filas.map((value, index) => (
+        <label key={index} className="block text-sm font-medium">
+          {index === 0 ? "Lote Real" : "Otro lote real"}
+          <span className="mt-1 flex items-center gap-2">
+            <input
+              className="field font-mono uppercase"
+              name={named ? "loteReal" : undefined}
+              maxLength={40}
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="Opcional"
+              value={value}
+              onChange={(event) => onChange(filas.map((item, itemIndex) => (itemIndex === index ? event.target.value.toUpperCase() : item)))}
+            />
+            {filas.length > 1 ? (
+              <button className="btn-quiet shrink-0" type="button" onClick={() => onChange(filas.filter((_, itemIndex) => itemIndex !== index))}>
+                Quitar
+              </button>
+            ) : null}
+          </span>
+        </label>
+      ))}
+      {filas.length < 12 ? (
+        <button className="btn-quiet justify-self-start" type="button" onClick={() => onChange([...filas, ""])}>
+          Otro lote real
+        </button>
+      ) : null}
     </div>
   );
 }

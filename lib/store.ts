@@ -18,6 +18,7 @@ import type {
   LabelRecord,
   ExitDestination,
   ExitRequest,
+  Lot,
   LotDetail,
   PartialLabel,
   LotRow,
@@ -79,7 +80,7 @@ export type ReceiveInput = {
   locations: string[] | null;
   riderLocation?: string | null;
   reemplaza?: string | null;
-  loteReal?: string | null;
+  lotesReales?: string[] | null;
 };
 
 const PALLET_NOTE = /(?:^|Corrección · )Paleta (\d+)\/(\d+)/;
@@ -200,6 +201,24 @@ function normalize(db: Database): Database {
     if (product?.allergen) lot.allergen = true;
     else if (lot.allergen !== true) lot.allergen = false;
     lot.measure = medidaDe(product ?? lot);
+    const guardados = lot as Lot & { loteReal?: unknown };
+    const entrada = [
+      ...(Array.isArray(lot.lotesReales) ? lot.lotesReales : []),
+      ...(typeof guardados.loteReal === "string" ? [guardados.loteReal] : []),
+    ];
+    const vistos = new Set<string>();
+    const reales: string[] = [];
+    for (const item of entrada) {
+      if (typeof item !== "string") continue;
+      const value = item.trim().toUpperCase().replace(/\s+/g, " ");
+      if (!value || value.length > 40 || value.includes("|") || value.includes("·") || vistos.has(value)) continue;
+      vistos.add(value);
+      reales.push(value);
+      if (reales.length >= 12) break;
+    }
+    if (reales.length) lot.lotesReales = reales;
+    else delete lot.lotesReales;
+    delete guardados.loteReal;
   }
   ensureLabels(db);
   return db;
@@ -1695,7 +1714,7 @@ export function receive(input: ReceiveInput) {
       expiresAt: sinVence ? "N/A" : input.expiresAt,
       documentRef: referencia,
       proveedor: proveedor || undefined,
-      loteReal: loteRealDe(input.loteReal),
+      lotesReales: lotesRealesDe(input.lotesReales),
       createdAt: previo?.createdAt ?? now,
       allergen,
       measure,
@@ -2270,12 +2289,24 @@ function loteEscrito(raw: string) {
   return id;
 }
 
-function loteRealDe(raw: string | null | undefined) {
-  const value = (raw ?? "").trim().toUpperCase().replace(/\s+/g, " ");
-  if (!value) return undefined;
-  if (value.length > 40) fail("El lote real es demasiado largo.");
-  if (value.includes("|") || value.includes("·")) fail("El lote real no puede llevar | ni ·.");
-  return value;
+function unirLotesReales(previos: string[] | undefined, nuevos: string[]) {
+  return lotesRealesDe([...(previos ?? []), ...nuevos]);
+}
+
+function lotesRealesDe(raw: string[] | null | undefined) {
+  const vistos = new Set<string>();
+  const reales: string[] = [];
+  for (const item of raw ?? []) {
+    const value = item.trim().toUpperCase().replace(/\s+/g, " ");
+    if (!value) continue;
+    if (value.length > 40) fail("El lote real es demasiado largo.");
+    if (value.includes("|") || value.includes("·")) fail("El lote real no puede llevar | ni ·.");
+    if (vistos.has(value)) continue;
+    vistos.add(value);
+    reales.push(value);
+  }
+  if (reales.length > 12) fail("Son demasiados lotes reales.");
+  return reales.length ? reales : undefined;
 }
 
 function piezasDe(arreglo: ArregloRecepcion, modo: "empaque" | "materias") {
@@ -2308,14 +2339,14 @@ function asegurarLote(
   db: Database,
   raw: string,
   product: Product,
-  datos: { receivedAt: string; expiresAt: string; proveedor: string; ahora: string; measure: Measure; loteReal?: string | null },
+  datos: { receivedAt: string; expiresAt: string; proveedor: string; ahora: string; measure: Measure; lotesReales?: string[] | null },
 ) {
   const clave = loteEscrito(raw);
-  const real = loteRealDe(datos.loteReal);
+  const reales = lotesRealesDe(datos.lotesReales);
   const mismo = db.lots.find((lot) => lot.productId === product.id && (lot.impreso ?? lot.id).toUpperCase() === clave);
   if (mismo) {
     if (mismo.expiresAt !== datos.expiresAt) fail(`El lote ${clave} de ${product.code} ya tiene otro vencimiento.`);
-    if (real) mismo.loteReal = real;
+    if (reales) mismo.lotesReales = unirLotesReales(mismo.lotesReales, reales);
     return mismo;
   }
   let id = clave;
@@ -2334,7 +2365,7 @@ function asegurarLote(
     documentRef: datos.proveedor,
     proveedor: datos.proveedor,
     impreso: id === clave ? undefined : clave,
-    loteReal: real,
+    lotesReales: reales,
     createdAt: datos.ahora,
     allergen,
     measure: datos.measure,
@@ -2358,7 +2389,7 @@ export function recibirConMateriales(input: {
     locations: string[];
     riderLocation: string | null;
     arreglos: ArregloRecepcion[];
-    loteReal?: string | null;
+    lotesReales?: string[] | null;
   };
   materiales: {
     productId: string;
@@ -2370,7 +2401,7 @@ export function recibirConMateriales(input: {
     weightPerUnit: number | null;
     locations: string[];
     arreglos: ArregloRecepcion[];
-    loteReal?: string | null;
+    lotesReales?: string[] | null;
   }[];
 }) {
   return update((db) => {
@@ -2405,7 +2436,7 @@ export function recibirConMateriales(input: {
       proveedor: supplier.name,
       ahora,
       measure: hostMeasure,
-      loteReal: input.host.loteReal,
+      lotesReales: input.host.lotesReales,
     });
     if (loteEsAlergeno(hostLot, hostProduct)) allergen = true;
 
@@ -2532,7 +2563,7 @@ export function recibirConMateriales(input: {
         proveedor: supplier.name,
         ahora,
         measure,
-        loteReal: material.loteReal,
+        lotesReales: material.lotesReales,
       });
       if (loteEsAlergeno(lot, product)) allergen = true;
       if (material.donde === "misma") {

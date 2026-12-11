@@ -69,10 +69,15 @@ export default async function LotPage({
           <p className="mt-1 text-sm text-stone-600">
             Lote asignado <span className="font-mono text-lg font-semibold text-stone-900">{detail.lot.impreso ?? detail.lot.id}</span>
           </p>
-          {detail.lot.loteReal ? (
-            <p className="mt-1 text-sm text-stone-600">
-              Lote real <span className="font-mono text-lg font-semibold text-stone-900">{detail.lot.loteReal}</span>
-            </p>
+          {detail.lot.lotesReales?.length ? (
+            <div className="mt-1 text-sm text-stone-600">
+              <p>{detail.lot.lotesReales.length === 1 ? "Lote real" : "Lotes reales"}</p>
+              <ul className="mt-1 grid gap-1">
+                {detail.lot.lotesReales.map((lote) => (
+                  <li key={lote} className="font-mono text-lg font-semibold text-stone-900">{lote}</li>
+                ))}
+              </ul>
+            </div>
           ) : null}
         </div>
         <StatusPill status={detail.status} />
