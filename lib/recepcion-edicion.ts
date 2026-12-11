@@ -1,6 +1,29 @@
 import { sinVencimiento } from "./dates";
 import { round3 } from "./warehouse";
 
+export type ArregloBorrador = {
+  key: number;
+  paquetes: string;
+  rollos: string;
+  cada: string;
+  total: string;
+  confirmar: boolean;
+};
+
+export type MaterialRecepcion = {
+  key: number;
+  productId: string;
+  lotId: string;
+  expiresAt: string;
+  sinVencimiento?: boolean;
+  donde: "propia" | "misma";
+  palletCount: string;
+  unitsPerPallet: string;
+  kgEach: string;
+  locations: string[];
+  arreglos: ArregloBorrador[];
+};
+
 export type BorradorRecepcion = {
   v: 1;
   productId: string;
@@ -17,6 +40,8 @@ export type BorradorRecepcion = {
   sinVencimiento?: boolean;
   locations: string[];
   riderLocation: string;
+  materiales?: MaterialRecepcion[];
+  arreglosEnPaleta?: ArregloBorrador[];
 };
 
 type Paleta = {

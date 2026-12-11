@@ -2195,7 +2195,7 @@ export function recibirGrupo(input: { modo: "empaque" | "materias"; supplierId: 
       for (const arreglo of arreglos) {
         indice += 1;
         if (indice > 40) fail("Son demasiados arreglos para una sola recepción.");
-        const piezas = piezasDe(arreglo);
+        const piezas = piezasDe(arreglo, modo);
         const texto = textoArreglo(modo, arreglo.paquetes, arreglo.rollos, arreglo.cada);
         const calculado = round3(piezas * arreglo.cada);
         const escrito = arreglo.total;
@@ -2268,16 +2268,20 @@ function loteEscrito(raw: string) {
   return id;
 }
 
-function piezasDe(arreglo: ArregloRecepcion) {
-  if (!Number.isInteger(arreglo.paquetes) || arreglo.paquetes <= 0 || arreglo.paquetes > 10000) fail("Indica los paquetes del arreglo.");
+function piezasDe(arreglo: ArregloRecepcion, modo: "empaque" | "materias") {
+  const suelto = modo === "empaque" && arreglo.paquetes === 0;
+  if (!suelto && (!Number.isInteger(arreglo.paquetes) || arreglo.paquetes <= 0 || arreglo.paquetes > 10000)) {
+    fail(modo === "materias" ? "Indica los sacos del arreglo." : "Indica los paquetes del arreglo.");
+  }
   if (!Number.isInteger(arreglo.rollos) || arreglo.rollos <= 0 || arreglo.rollos > 10000) fail("Indica los rollos del arreglo.");
-  if (!(arreglo.cada > 0) || arreglo.cada > 100000000) fail("Indica las unidades de cada rollo.");
-  return arreglo.paquetes * arreglo.rollos;
+  if (!(arreglo.cada > 0) || arreglo.cada > 100000000) fail(modo === "materias" ? "Indica los kilos de cada saco." : "Indica las unidades de cada rollo.");
+  return suelto ? arreglo.rollos : arreglo.paquetes * arreglo.rollos;
 }
 
 function textoArreglo(modo: "empaque" | "materias", paquetes: number, rollos: number, cada: number) {
   const cuenta = (cantidad: number, uno: string, varios: string) => `${cantidad} ${cantidad === 1 ? uno : varios}`;
   if (modo === "materias") return `${cuenta(paquetes, "saco", "sacos")} × ${cada} kg`;
+  if (paquetes <= 0) return rollos === 1 ? `1 rollo × ${cada}` : `${cuenta(rollos, "rollo", "rollos")} × ${cada}`;
   if (paquetes === 1 && rollos === 1) return `1 rollo × ${cada}`;
   return `${cuenta(paquetes, "paquete", "paquetes")} × ${cuenta(rollos, "rollo", "rollos")} × ${cada}`;
 }
@@ -2324,6 +2328,331 @@ function asegurarLote(
   };
   db.lots.push(lot);
   return lot;
+}
+
+export function recibirConMateriales(input: {
+  supplierId: string;
+  receivedAt: string;
+  host: {
+    productId: string;
+    lotId: string;
+    expiresAt: string;
+    totalKg: number | null;
+    palletCount: number | null;
+    unitsPerPallet: number | null;
+    weightPerUnit: number | null;
+    exceptions: { count: number; units: number; weightPerUnit: number }[];
+    locations: string[];
+    riderLocation: string | null;
+    arreglos: ArregloRecepcion[];
+  };
+  materiales: {
+    productId: string;
+    lotId: string;
+    expiresAt: string;
+    donde: "propia" | "misma";
+    palletCount: number | null;
+    unitsPerPallet: number | null;
+    weightPerUnit: number | null;
+    locations: string[];
+    arreglos: ArregloRecepcion[];
+  }[];
+}) {
+  return update((db) => {
+    if (!isISODate(input.receivedAt)) fail("Revisa la fecha de recepción.");
+    const today = todayISO();
+    if (input.receivedAt > today) fail("La fecha de recepción no puede ser futura.");
+    const supplier = db.suppliers.find((item) => item.id === input.supplierId);
+    if (!supplier) fail("Elige un proveedor del catálogo.");
+    if (supplier.name.length > 120) fail("El nombre del proveedor es demasiado largo.");
+    const materiales = input.materiales ?? [];
+    if (materiales.length > 11) fail("Son demasiadas líneas para una sola recepción.");
+    if (materiales.length === 0 && input.host.arreglos.length < 2) fail("Agrega otro material o otro arreglo de esta paleta.");
+    const algunaMisma = materiales.some((item) => item.donde === "misma");
+    const grupoId = algunaMisma || input.host.arreglos.length > 1 ? nextId(db, "GRP") : undefined;
+    const occupied = new Set(occupiedSet(db));
+    const blocked = blockedSet(db);
+    const ahora = new Date().toISOString();
+    const planillas: { lotId: string; locationId: string; pallet: number | null; loteVisible: string }[] = [];
+    let allergen = false;
+    let indice = 0;
+
+    const hostProduct = db.products.find((item) => item.id === input.host.productId);
+    if (!hostProduct) fail("Elige un producto del catálogo.");
+    const hostMeasure = medidaDe(hostProduct);
+    const hostVence = sinVencimiento(input.host.expiresAt);
+    if (hostVence && hostProduct.packaging !== true) fail("Solo el material de empaque puede registrarse sin fecha de vencimiento.");
+    if (!hostVence && !isISODate(input.host.expiresAt)) fail("Revisa la fecha de vencimiento.");
+    if (!hostVence && input.host.expiresAt < input.receivedAt) fail("El vencimiento es anterior a la recepción.");
+    const hostLot = asegurarLote(db, input.host.lotId, hostProduct, {
+      receivedAt: input.receivedAt,
+      expiresAt: hostVence ? "N/A" : input.host.expiresAt,
+      proveedor: supplier.name,
+      ahora,
+      measure: hostMeasure,
+    });
+    if (loteEsAlergeno(hostLot, hostProduct)) allergen = true;
+
+    let hostLocation = "";
+    if (input.host.arreglos.length > 0) {
+      const slots = assignChosen(occupied, blocked, input.host.locations.slice(0, 1));
+      if (slots.length !== 1 || slots[0].temporary) fail("Elige un casillero del rack para la paleta.");
+      hostLocation = slots[0].locationId;
+      for (const arreglo of input.host.arreglos) {
+        indice += 1;
+        if (indice > 40) fail("Son demasiados arreglos para una sola recepción.");
+        anotarArreglo(db, {
+          lot: hostLot,
+          product: hostProduct,
+          arreglo,
+          locationId: hostLocation,
+          grupoId,
+          ahora,
+          planillas,
+        });
+      }
+    } else {
+      const plan = planReception({
+        palletCount: input.host.palletCount,
+        unitsPerPallet: input.host.unitsPerPallet,
+        weightPerUnit: input.host.weightPerUnit,
+        packaging: hostProduct.packaging === true,
+        measure: hostMeasure,
+        exceptions: input.host.exceptions ?? [],
+      });
+      if (!plan.ok) fail(plan.error);
+      if (input.host.totalKg == null) {
+        fail(hostMeasure === "m" ? "Indica los metros totales del camión." : hostMeasure === "u" ? "Indica las unidades totales del camión." : "Indica los kilos totales del camión.");
+      }
+      if (!sameWeight(plan.totalKg, input.host.totalKg)) fail(weightGapMessage(plan.totalKg, input.host.totalKg, hostMeasure));
+      const slots = assignChosen(occupied, blocked, input.host.locations);
+      if (slots.length !== plan.pallets.length) fail("Elige un casillero para cada paleta.");
+      if (algunaMisma && slots[0].temporary) fail("Para compartir la paleta elige un casillero del rack.");
+      hostLocation = slots[0].locationId;
+      if (!hostLot.weightPerUnit) hostLot.weightPerUnit = input.host.weightPerUnit ?? plan.pallets[0].weightPerUnit;
+      hostLot.unitsReceived = round3(hostLot.unitsReceived + plan.totalUnits);
+      plan.pallets.forEach((pallet, index) => {
+        const slot = slots[index];
+        const number = siguientePaleta(db, hostLot.id);
+        hostLot.palletCount = Math.max(hostLot.palletCount ?? 0, number);
+        db.stocks.push({
+          id: nextId(db, "ST"),
+          lotId: hostLot.id,
+          locationId: slot.locationId,
+          units: pallet.units,
+          temporary: slot.temporary,
+          pallet: number,
+          weightPerUnit: pallet.weightPerUnit,
+          grupoId: index === 0 ? grupoId : undefined,
+        });
+        pushMovement(db, {
+          type: "entrada",
+          lotId: hostLot.id,
+          locationId: slot.locationId,
+          units: pallet.units,
+          weight: pallet.weight,
+          note: `Paleta ${number}/${hostLot.palletCount}`,
+          createdAt: ahora,
+        });
+        rememberLabel(db, {
+          lotId: hostLot.id,
+          locationId: slot.locationId,
+          createdAt: ahora,
+          pallet: number,
+          palletCount: hostLot.palletCount,
+          units: pallet.units,
+          weightPerUnit: pallet.weightPerUnit,
+        });
+        planillas.push({ lotId: hostLot.id, locationId: slot.locationId, pallet: number, loteVisible: hostLot.impreso ?? hostLot.id });
+      });
+      if (plan.rider) {
+        if (!hostProduct.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
+        const share = (input.host.riderLocation ?? "").trim().toUpperCase();
+        if (!parseLocation(share)) fail("Elige a mano el casillero que comparte el sobrante.");
+        if (blocked.has(share)) fail(`La ubicación ${share} está bloqueada.`);
+        const onReceipt = slots.some((slot) => slot.locationId === share && !slot.temporary);
+        if (!onReceipt && !occupiedSet(db).has(share)) fail("El sobrante solo puede compartir un casillero que ya tiene una paleta.");
+        db.stocks.push({
+          id: nextId(db, "ST"),
+          lotId: hostLot.id,
+          locationId: share,
+          units: plan.rider.units,
+          temporary: false,
+          shared: true,
+          weightPerUnit: plan.rider.weightPerUnit,
+        });
+        pushMovement(db, {
+          type: "entrada",
+          lotId: hostLot.id,
+          locationId: share,
+          units: plan.rider.units,
+          weight: plan.rider.weight,
+          note: "Sobrante de empaque · comparte casillero",
+          createdAt: ahora,
+        });
+        rememberLabel(db, {
+          lotId: hostLot.id,
+          locationId: share,
+          createdAt: ahora,
+          units: plan.rider.units,
+          weightPerUnit: plan.rider.weightPerUnit,
+          shared: true,
+        });
+        planillas.push({ lotId: hostLot.id, locationId: share, pallet: null, loteVisible: hostLot.impreso ?? hostLot.id });
+      }
+    }
+
+    for (const material of materiales) {
+      const product = db.products.find((item) => item.id === material.productId);
+      if (!product) fail("Elige un producto del catálogo.");
+      const measure = medidaDe(product);
+      const sinVence = sinVencimiento(material.expiresAt);
+      if (sinVence && product.packaging !== true) fail("Solo el material de empaque puede registrarse sin fecha de vencimiento.");
+      if (!sinVence && !isISODate(material.expiresAt)) fail(`Revisa el vencimiento de ${product.code}.`);
+      if (!sinVence && material.expiresAt < input.receivedAt) fail(`El vencimiento de ${product.code} es anterior a la recepción.`);
+      const lot = asegurarLote(db, material.lotId, product, {
+        receivedAt: input.receivedAt,
+        expiresAt: sinVence ? "N/A" : material.expiresAt,
+        proveedor: supplier.name,
+        ahora,
+        measure,
+      });
+      if (loteEsAlergeno(lot, product)) allergen = true;
+      if (material.donde === "misma") {
+        if (!hostLocation || esPasillo(hostLocation)) fail("Para compartir la paleta elige un casillero del rack.");
+        if (material.arreglos.length === 0) fail(`Agrega el arreglo de ${product.code}.`);
+        for (const arreglo of material.arreglos) {
+          indice += 1;
+          if (indice > 40) fail("Son demasiados arreglos para una sola recepción.");
+          anotarArreglo(db, { lot, product, arreglo, locationId: hostLocation, grupoId, ahora, planillas });
+        }
+        continue;
+      }
+      if (material.donde !== "propia") fail("Indica si el material va en su paleta o en la misma.");
+      const plan = planReception({
+        palletCount: material.palletCount,
+        unitsPerPallet: material.unitsPerPallet,
+        weightPerUnit: material.weightPerUnit,
+        packaging: product.packaging === true,
+        measure,
+        exceptions: [],
+      });
+      if (!plan.ok) fail(plan.error);
+      const slots = assignChosen(occupied, blocked, material.locations);
+      if (slots.length !== plan.pallets.length) fail(`Elige un casillero para cada paleta de ${product.code}.`);
+      if (!lot.weightPerUnit) lot.weightPerUnit = material.weightPerUnit ?? plan.pallets[0].weightPerUnit;
+      lot.unitsReceived = round3(lot.unitsReceived + plan.totalUnits);
+      for (let index = 0; index < plan.pallets.length; index += 1) {
+        const pallet = plan.pallets[index];
+        const slot = slots[index];
+        const number = siguientePaleta(db, lot.id);
+        lot.palletCount = Math.max(lot.palletCount ?? 0, number);
+        db.stocks.push({
+          id: nextId(db, "ST"),
+          lotId: lot.id,
+          locationId: slot.locationId,
+          units: pallet.units,
+          temporary: slot.temporary,
+          pallet: number,
+          weightPerUnit: pallet.weightPerUnit,
+        });
+        pushMovement(db, {
+          type: "entrada",
+          lotId: lot.id,
+          locationId: slot.locationId,
+          units: pallet.units,
+          weight: pallet.weight,
+          note: `Paleta ${number}/${lot.palletCount}`,
+          createdAt: ahora,
+        });
+        rememberLabel(db, {
+          lotId: lot.id,
+          locationId: slot.locationId,
+          createdAt: ahora,
+          pallet: number,
+          palletCount: lot.palletCount,
+          units: pallet.units,
+          weightPerUnit: pallet.weightPerUnit,
+        });
+        planillas.push({ lotId: lot.id, locationId: slot.locationId, pallet: number, loteVisible: lot.impreso ?? lot.id });
+      }
+    }
+
+    if (indice > 40) fail("Son demasiados arreglos para una sola recepción.");
+    return { lotIds: [...new Set(planillas.map((item) => item.lotId))], planillas, allergen };
+  });
+}
+
+function siguientePaleta(db: Database, lotId: string) {
+  return db.stocks.reduce((max, stock) => (stock.lotId === lotId && stock.pallet != null ? Math.max(max, stock.pallet) : max), 0) + 1;
+}
+
+function anotarArreglo(
+  db: Database,
+  args: {
+    lot: { id: string; impreso?: string; unitsReceived: number; weightPerUnit: number; palletCount?: number };
+    product: Product;
+    arreglo: ArregloRecepcion;
+    locationId: string;
+    grupoId?: string;
+    ahora: string;
+    planillas: { lotId: string; locationId: string; pallet: number | null; loteVisible: string }[];
+  },
+) {
+  const measure = medidaDe(args.product);
+  const modo = args.product.packaging === true || measure !== "kg" ? "empaque" : "materias";
+  const arreglo = modo === "materias" ? { ...args.arreglo, rollos: 1 } : args.arreglo;
+  const piezas = piezasDe(arreglo, modo);
+  const texto = textoArreglo(modo, arreglo.paquetes, arreglo.rollos, arreglo.cada);
+  const calculado = round3(piezas * arreglo.cada);
+  const escrito = arreglo.total;
+  let units = piezas;
+  let weightPerUnit = arreglo.cada;
+  if (escrito != null && !sameWeight(calculado, escrito)) {
+    if (!arreglo.confirmar) fail(`${texto} da ${formatMedida(calculado, measure)} y el total escrito es ${formatMedida(escrito, measure)}. Corrígelo o confirma el total.`);
+    if (!(escrito > 0)) fail("El total confirmado tiene que ser mayor que cero.");
+    if (measure === "u" && Number.isInteger(escrito) && escrito % piezas === 0) weightPerUnit = escrito / piezas;
+    else if (measure === "u") {
+      units = escrito;
+      weightPerUnit = 1;
+    } else weightPerUnit = round3(escrito / piezas);
+  }
+  const pallet = siguientePaleta(db, args.lot.id);
+  if (!args.lot.weightPerUnit) args.lot.weightPerUnit = round3(weightPerUnit);
+  args.lot.unitsReceived = round3(args.lot.unitsReceived + units);
+  args.lot.palletCount = Math.max(args.lot.palletCount ?? 0, pallet);
+  const weight = round3(units * weightPerUnit);
+  db.stocks.push({
+    id: nextId(db, "ST"),
+    lotId: args.lot.id,
+    locationId: args.locationId,
+    units,
+    temporary: false,
+    pallet,
+    weightPerUnit: round3(weightPerUnit),
+    grupoId: args.grupoId,
+    composicion: texto,
+  });
+  pushMovement(db, {
+    type: "entrada",
+    lotId: args.lot.id,
+    locationId: args.locationId,
+    units,
+    weight,
+    note: `Misma paleta · ${texto}`,
+    createdAt: args.ahora,
+  });
+  rememberLabel(db, {
+    lotId: args.lot.id,
+    locationId: args.locationId,
+    createdAt: args.ahora,
+    pallet,
+    palletCount: args.lot.palletCount,
+    units,
+    weightPerUnit: round3(weightPerUnit),
+    composicion: texto,
+  });
+  args.planillas.push({ lotId: args.lot.id, locationId: args.locationId, pallet, loteVisible: args.lot.impreso ?? args.lot.id });
 }
 
 export function sincronizarRacksDesdeMapeo(paletas: PaletaMapeo[], racks: number[], opciones?: { conservar?: boolean }) {

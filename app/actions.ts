@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { esDestino } from "@/lib/destinos";
-import { StoreError, blockSlots as blockSlotsInStore, buscarEtiquetas as buscarEtiquetasEnStore, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, recibirGrupo as recibirGrupoEnStore, registrarImpresion as registrarImpresionEnStore, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
+import { StoreError, blockSlots as blockSlotsInStore, buscarEtiquetas as buscarEtiquetasEnStore, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, recibirConMateriales as recibirConMaterialesEnStore, recibirGrupo as recibirGrupoEnStore, registrarImpresion as registrarImpresionEnStore, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
 import type { ExitDestination, Level, LocationMode } from "@/lib/types";
 import { exigirRango, exigirSesion } from "@/lib/usuarios";
 
@@ -172,6 +172,110 @@ export async function recibirGrupo(_: ActionState, formData: FormData): Promise<
     if (error instanceof StoreError) return { error: error.message };
     throw error;
   }
+}
+
+export async function recibirConMateriales(_: ActionState, formData: FormData): Promise<ActionState> {
+  await exigirRango(["administrador", "recepcionista"]);
+  let datos: unknown;
+  try {
+    datos = JSON.parse(str(formData, "recepcion"));
+  } catch {
+    return { error: "No se pudo leer la recepción." };
+  }
+  if (!datos || typeof datos !== "object") return { error: "No se pudo leer la recepción." };
+  const fila = datos as { supplierId?: unknown; receivedAt?: unknown; host?: unknown; materiales?: unknown };
+  if (typeof fila.supplierId !== "string" || typeof fila.receivedAt !== "string") return { error: "Completa el proveedor y la fecha." };
+  if (!fila.host || typeof fila.host !== "object") return { error: "Completa el primer material." };
+  const host = leerMaterial(fila.host, true);
+  if ("error" in host) return host;
+  if (!Array.isArray(fila.materiales)) return { error: "Revisa los materiales de la recepción." };
+  const materiales = [];
+  for (const item of fila.materiales) {
+    const material = leerMaterial(item, false);
+    if ("error" in material) return material;
+    materiales.push(material);
+  }
+  try {
+    const created = await recibirConMaterialesEnStore({
+      supplierId: fila.supplierId,
+      receivedAt: fila.receivedAt,
+      host,
+      materiales,
+    });
+    refresh();
+    return { saved: true, allergen: created.allergen, lotId: created.lotIds[0], planillas: created.planillas };
+  } catch (error) {
+    if (error instanceof StoreError) return { error: error.message };
+    throw error;
+  }
+}
+
+function leerArreglos(raw: unknown) {
+  if (!Array.isArray(raw)) return { error: "Revisa el arreglo." } as const;
+  const arreglos = [];
+  for (const item of raw) {
+    if (!item || typeof item !== "object") return { error: "Revisa el arreglo." } as const;
+    const arreglo = item as { paquetes?: unknown; rollos?: unknown; cada?: unknown; total?: unknown; confirmar?: unknown };
+    if (typeof arreglo.paquetes !== "number" || typeof arreglo.rollos !== "number" || typeof arreglo.cada !== "number") {
+      return { error: "Revisa las cantidades del arreglo." } as const;
+    }
+    const total = arreglo.total == null || arreglo.total === "" ? null : Number(arreglo.total);
+    if (total != null && !Number.isFinite(total)) return { error: "Revisa el total escrito del arreglo." } as const;
+    arreglos.push({ paquetes: arreglo.paquetes, rollos: arreglo.rollos, cada: arreglo.cada, total, confirmar: arreglo.confirmar === true });
+  }
+  return arreglos;
+}
+
+function leerMaterial(raw: unknown, host: true): { productId: string; lotId: string; expiresAt: string; totalKg: number | null; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; exceptions: { count: number; units: number; weightPerUnit: number }[]; locations: string[]; riderLocation: string | null; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
+function leerMaterial(raw: unknown, host: false): { productId: string; lotId: string; expiresAt: string; donde: "propia" | "misma"; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; locations: string[]; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
+function leerMaterial(raw: unknown, host: boolean) {
+  if (!raw || typeof raw !== "object") return { error: "Revisa las líneas de la recepción." };
+  const fila = raw as Record<string, unknown>;
+  if (typeof fila.productId !== "string" || typeof fila.lotId !== "string" || typeof fila.expiresAt !== "string") {
+    return { error: "Completa el material, el lote y el vencimiento." };
+  }
+  const arreglos = leerArreglos(fila.arreglos ?? []);
+  if ("error" in arreglos) return arreglos;
+  const locations = Array.isArray(fila.locations) ? fila.locations.filter((id): id is string => typeof id === "string") : [];
+  const numero = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+  if (host) {
+    const exceptions = [];
+    if (Array.isArray(fila.exceptions)) {
+      for (const item of fila.exceptions) {
+        if (!item || typeof item !== "object") return { error: "Revisa las paletas con otro arreglo." };
+        const row = item as { count?: unknown; units?: unknown; weightPerUnit?: unknown };
+        if (typeof row.count !== "number" || typeof row.units !== "number" || typeof row.weightPerUnit !== "number") {
+          return { error: "Revisa las paletas con otro arreglo." };
+        }
+        exceptions.push({ count: row.count, units: row.units, weightPerUnit: row.weightPerUnit });
+      }
+    }
+    return {
+      productId: fila.productId,
+      lotId: fila.lotId,
+      expiresAt: fila.expiresAt,
+      totalKg: numero(fila.totalKg),
+      palletCount: numero(fila.palletCount),
+      unitsPerPallet: numero(fila.unitsPerPallet),
+      weightPerUnit: numero(fila.weightPerUnit),
+      exceptions,
+      locations,
+      riderLocation: typeof fila.riderLocation === "string" && fila.riderLocation ? fila.riderLocation : null,
+      arreglos,
+    };
+  }
+  if (fila.donde !== "propia" && fila.donde !== "misma") return { error: "Indica si el material va en su paleta o en la misma." };
+  return {
+    productId: fila.productId,
+    lotId: fila.lotId,
+    expiresAt: fila.expiresAt,
+    donde: fila.donde,
+    palletCount: numero(fila.palletCount),
+    unitsPerPallet: numero(fila.unitsPerPallet),
+    weightPerUnit: numero(fila.weightPerUnit),
+    locations,
+    arreglos,
+  };
 }
 
 export async function createProduct(_state: ActionState, formData: FormData): Promise<ActionState> {
