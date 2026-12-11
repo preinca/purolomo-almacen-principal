@@ -14,6 +14,7 @@ export type MaterialRecepcion = {
   key: number;
   productId: string;
   lotId: string;
+  loteReal?: string;
   expiresAt: string;
   sinVencimiento?: boolean;
   donde: "propia" | "misma";
@@ -35,6 +36,7 @@ export type BorradorRecepcion = {
   exceptions: { key: number; count: string; units: string; kg: string }[];
   nextKey: number;
   lotId: string;
+  loteReal?: string;
   receivedAt: string;
   expiresAt: string;
   sinVencimiento?: boolean;
@@ -59,7 +61,7 @@ function cantidad(value: number) {
 
 export function borradorDeRecepcion(
   input: {
-    lot: { id: string; productId: string; receivedAt: string; expiresAt: string; proveedor?: string; documentRef: string };
+    lot: { id: string; productId: string; receivedAt: string; expiresAt: string; proveedor?: string; documentRef: string; loteReal?: string };
     stocks: Paleta[];
   },
   suppliers: { id: string; name: string }[],
@@ -113,6 +115,7 @@ export function borradorDeRecepcion(
     exceptions,
     nextKey: key,
     lotId: input.lot.id,
+    loteReal: input.lot.loteReal ?? "",
     receivedAt: input.lot.receivedAt,
     expiresAt: sinVencimiento(input.lot.expiresAt) ? "" : input.lot.expiresAt,
     sinVencimiento: sinVencimiento(input.lot.expiresAt),

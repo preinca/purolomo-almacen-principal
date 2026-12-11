@@ -26,6 +26,8 @@ export type Lot = {
   proveedor?: string;
   /** Lote tal como viene impreso, cuando el id interno tiene que distinguirlo de otro material. */
   impreso?: string;
+  /** Número con el que llegó el material. No sale en la planilla. */
+  loteReal?: string;
   createdAt: string;
   allergen?: boolean;
   measure?: Measure;

@@ -79,6 +79,7 @@ export type ReceiveInput = {
   locations: string[] | null;
   riderLocation?: string | null;
   reemplaza?: string | null;
+  loteReal?: string | null;
 };
 
 const PALLET_NOTE = /(?:^|Corrección · )Paleta (\d+)\/(\d+)/;
@@ -344,10 +345,10 @@ function nextLotId(db: Database, receivedAt: string) {
 
 function validarNuevoLot(db: Database, raw: string, excepto?: string) {
   const id = raw.trim();
-  if (id.length < 2) fail("Indica el número de lote.");
-  if (id.length > 40) fail("El número de lote es demasiado largo.");
-  if (id.includes("|")) fail("El número de lote no puede llevar el carácter |.");
-  if (!/^[A-Za-z0-9][A-Za-z0-9._\-/]*$/.test(id)) fail("El número de lote solo puede usar letras, números, guiones, puntos y barras.");
+  if (id.length < 2) fail("Indica el lote asignado.");
+  if (id.length > 40) fail("El lote asignado es demasiado largo.");
+  if (id.includes("|")) fail("El lote asignado no puede llevar el carácter |.");
+  if (!/^[A-Za-z0-9][A-Za-z0-9._\-/]*$/.test(id)) fail("El lote asignado solo puede usar letras, números, guiones, puntos y barras.");
   const key = id.toUpperCase();
   const propio = excepto?.trim().toUpperCase();
   if (db.lots.some((lot) => lot.id.toUpperCase() === key && lot.id.toUpperCase() !== propio)) fail("Ya existe un lote con ese número.");
@@ -1694,6 +1695,7 @@ export function receive(input: ReceiveInput) {
       expiresAt: sinVence ? "N/A" : input.expiresAt,
       documentRef: referencia,
       proveedor: proveedor || undefined,
+      loteReal: loteRealDe(input.loteReal),
       createdAt: previo?.createdAt ?? now,
       allergen,
       measure,
@@ -2261,11 +2263,19 @@ function formatMedida(value: number, measure: Measure) {
 
 function loteEscrito(raw: string) {
   const id = raw.trim().toUpperCase();
-  if (id.length < 2) fail("Indica el número de lote.");
-  if (id.length > 40) fail("El número de lote es demasiado largo.");
-  if (id.includes("|") || id.includes("·")) fail("El número de lote no puede llevar | ni ·.");
-  if (!/^[A-Z0-9][A-Z0-9._\-/]*$/.test(id)) fail("El número de lote solo puede usar letras, números, guiones, puntos y barras.");
+  if (id.length < 2) fail("Indica el lote asignado.");
+  if (id.length > 40) fail("El lote asignado es demasiado largo.");
+  if (id.includes("|") || id.includes("·")) fail("El lote asignado no puede llevar | ni ·.");
+  if (!/^[A-Z0-9][A-Z0-9._\-/]*$/.test(id)) fail("El lote asignado solo puede usar letras, números, guiones, puntos y barras.");
   return id;
+}
+
+function loteRealDe(raw: string | null | undefined) {
+  const value = (raw ?? "").trim().toUpperCase().replace(/\s+/g, " ");
+  if (!value) return undefined;
+  if (value.length > 40) fail("El lote real es demasiado largo.");
+  if (value.includes("|") || value.includes("·")) fail("El lote real no puede llevar | ni ·.");
+  return value;
 }
 
 function piezasDe(arreglo: ArregloRecepcion, modo: "empaque" | "materias") {
@@ -2298,12 +2308,14 @@ function asegurarLote(
   db: Database,
   raw: string,
   product: Product,
-  datos: { receivedAt: string; expiresAt: string; proveedor: string; ahora: string; measure: Measure },
+  datos: { receivedAt: string; expiresAt: string; proveedor: string; ahora: string; measure: Measure; loteReal?: string | null },
 ) {
   const clave = loteEscrito(raw);
+  const real = loteRealDe(datos.loteReal);
   const mismo = db.lots.find((lot) => lot.productId === product.id && (lot.impreso ?? lot.id).toUpperCase() === clave);
   if (mismo) {
     if (mismo.expiresAt !== datos.expiresAt) fail(`El lote ${clave} de ${product.code} ya tiene otro vencimiento.`);
+    if (real) mismo.loteReal = real;
     return mismo;
   }
   let id = clave;
@@ -2322,6 +2334,7 @@ function asegurarLote(
     documentRef: datos.proveedor,
     proveedor: datos.proveedor,
     impreso: id === clave ? undefined : clave,
+    loteReal: real,
     createdAt: datos.ahora,
     allergen,
     measure: datos.measure,
@@ -2345,6 +2358,7 @@ export function recibirConMateriales(input: {
     locations: string[];
     riderLocation: string | null;
     arreglos: ArregloRecepcion[];
+    loteReal?: string | null;
   };
   materiales: {
     productId: string;
@@ -2356,6 +2370,7 @@ export function recibirConMateriales(input: {
     weightPerUnit: number | null;
     locations: string[];
     arreglos: ArregloRecepcion[];
+    loteReal?: string | null;
   }[];
 }) {
   return update((db) => {
@@ -2390,6 +2405,7 @@ export function recibirConMateriales(input: {
       proveedor: supplier.name,
       ahora,
       measure: hostMeasure,
+      loteReal: input.host.loteReal,
     });
     if (loteEsAlergeno(hostLot, hostProduct)) allergen = true;
 
@@ -2516,6 +2532,7 @@ export function recibirConMateriales(input: {
         proveedor: supplier.name,
         ahora,
         measure,
+        loteReal: material.loteReal,
       });
       if (loteEsAlergeno(lot, product)) allergen = true;
       if (material.donde === "misma") {

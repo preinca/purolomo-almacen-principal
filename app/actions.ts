@@ -81,7 +81,7 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
   }
   if (!str(formData, "supplierId")) return { error: "Elige el proveedor." };
   const lotIdInput = str(formData, "lotId");
-  if (!lotIdInput) return { error: "Indica el número de lote." };
+  if (!lotIdInput) return { error: "Indica el lote asignado." };
   let lotId = "";
   try {
     const created = await receive({
@@ -103,6 +103,7 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
       locations,
       riderLocation: str(formData, "riderLocation") || null,
       reemplaza: str(formData, "reemplaza") || null,
+      loteReal: str(formData, "loteReal"),
     });
     lotId = created.lotId;
   } catch (error) {
@@ -226,8 +227,8 @@ function leerArreglos(raw: unknown) {
   return arreglos;
 }
 
-function leerMaterial(raw: unknown, host: true): { productId: string; lotId: string; expiresAt: string; totalKg: number | null; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; exceptions: { count: number; units: number; weightPerUnit: number }[]; locations: string[]; riderLocation: string | null; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
-function leerMaterial(raw: unknown, host: false): { productId: string; lotId: string; expiresAt: string; donde: "propia" | "misma"; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; locations: string[]; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
+function leerMaterial(raw: unknown, host: true): { productId: string; lotId: string; loteReal: string; expiresAt: string; totalKg: number | null; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; exceptions: { count: number; units: number; weightPerUnit: number }[]; locations: string[]; riderLocation: string | null; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
+function leerMaterial(raw: unknown, host: false): { productId: string; lotId: string; loteReal: string; expiresAt: string; donde: "propia" | "misma"; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; locations: string[]; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
 function leerMaterial(raw: unknown, host: boolean) {
   if (!raw || typeof raw !== "object") return { error: "Revisa las líneas de la recepción." };
   const fila = raw as Record<string, unknown>;
@@ -237,6 +238,7 @@ function leerMaterial(raw: unknown, host: boolean) {
   const arreglos = leerArreglos(fila.arreglos ?? []);
   if ("error" in arreglos) return arreglos;
   const locations = Array.isArray(fila.locations) ? fila.locations.filter((id): id is string => typeof id === "string") : [];
+  const loteReal = typeof fila.loteReal === "string" ? fila.loteReal : "";
   const numero = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
   if (host) {
     const exceptions = [];
@@ -253,6 +255,7 @@ function leerMaterial(raw: unknown, host: boolean) {
     return {
       productId: fila.productId,
       lotId: fila.lotId,
+      loteReal,
       expiresAt: fila.expiresAt,
       totalKg: numero(fila.totalKg),
       palletCount: numero(fila.palletCount),
@@ -268,6 +271,7 @@ function leerMaterial(raw: unknown, host: boolean) {
   return {
     productId: fila.productId,
     lotId: fila.lotId,
+    loteReal,
     expiresAt: fila.expiresAt,
     donde: fila.donde,
     palletCount: numero(fila.palletCount),

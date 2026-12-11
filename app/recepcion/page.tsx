@@ -13,7 +13,7 @@ export default async function RecepcionPage() {
     <div className="mx-auto grid w-full max-w-3xl gap-6">
       <PageHeader
         title="Recepción"
-        lede="Pulsa Iniciar Recepción para registrar la materia prima o el material de empaque. Indica el número de lote que estás recibiendo; ese mismo número quedará en el resumen, el inventario y la planilla."
+        lede="Pulsa Iniciar Recepción para registrar la materia prima o el material de empaque. El lote asignado queda en el inventario y en la planilla. El lote real es opcional y solo se ve en la ficha del lote."
       />
       <p className="text-sm text-stone-700">
         Libres {formatInt(data.capacity.free)} · Bloqueadas {formatInt(data.capacity.blocked)} · En pasillo {formatInt(data.pasillo)}
