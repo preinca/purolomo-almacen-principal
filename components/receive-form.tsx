@@ -74,7 +74,7 @@ function draftFrom(raw: unknown, products: Product[], today: string): ReceptionD
   const arreglosEnPaleta = leerArreglos(data.arreglosEnPaleta);
   const nextFromRows = Math.max(
     exceptions.reduce((max, row) => Math.max(max, row.key), 0),
-    materiales.reduce((max, row) => Math.max(max, row.key, ...row.arreglos.map((arreglo) => arreglo.key)), 0),
+    materiales.reduce((max, row) => Math.max(max, row.key, ...row.arreglos.map((arreglo) => arreglo.key), ...row.exceptions.map((excepcion) => excepcion.key)), 0),
     arreglosEnPaleta.reduce((max, row) => Math.max(max, row.key), 0),
   ) + 1;
   const storedKey = typeof data.nextKey === "number" && Number.isFinite(data.nextKey) ? data.nextKey : nextFromRows;
@@ -105,6 +105,16 @@ function leerListaLotes(raw: unknown, legacy: unknown) {
   const filas = lista.flatMap((item) => (typeof item === "string" ? [clip(item, 40).trim().toUpperCase()] : []));
   const cortas = filas.slice(0, 12);
   return cortas.length ? cortas : [""];
+}
+
+function leerExcepcionesBorrador(raw: unknown) {
+  if (!Array.isArray(raw)) return [];
+  return raw.flatMap((row, index) => {
+    if (!row || typeof row !== "object") return [];
+    const item = row as Record<string, unknown>;
+    const key = typeof item.key === "number" && Number.isFinite(item.key) ? item.key : index + 1;
+    return [{ key, count: clip(item.count, 12), units: clip(item.units, 12), kg: clip(item.kg, 16) }];
+  });
 }
 
 function leerArreglos(raw: unknown): ArregloBorrador[] {
@@ -143,9 +153,11 @@ function leerMateriales(raw: unknown, products: Product[]): MaterialRecepcion[] 
       expiresAt: /^\d{4}-\d{2}-\d{2}$/.test(expiresRaw) ? expiresRaw : "",
       sinVencimiento: item.sinVencimiento === true || expiresRaw.toUpperCase() === "N/A",
       donde: item.donde === "misma" ? "misma" : "propia",
+      totalKg: clip(item.totalKg, 16),
       palletCount: clip(item.palletCount, 8),
       unitsPerPallet: clip(item.unitsPerPallet, 12),
       kgEach: clip(item.kgEach, 16),
+      exceptions: leerExcepcionesBorrador(item.exceptions),
       locations,
       arreglos: leerArreglos(item.arreglos),
     }];
@@ -200,6 +212,7 @@ export function ReceiveForm({
   const [placementNote, setPlacementNote] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [objetivo, setObjetivo] = useState<"host" | number | null>(null);
+  const [selector, setSelector] = useState(false);
   const router = useRouter();
   const [lotState, lotAction, lotPending] = useActionState(receiveLot, null);
   const [grupoState, grupoAction, grupoPending] = useActionState(recibirConMateriales, null);
@@ -245,6 +258,7 @@ export function ReceiveForm({
   const arreglosEnPaleta = draft?.arreglosEnPaleta ?? [];
   const algunaMisma = !edition && materiales.some((item) => item.donde === "misma");
   const enLineas = algunaMisma;
+  const ubicarPorMaterial = !edition && !enLineas && materiales.length > 0 && materiales.every((item) => item.donde === "propia");
   useEffect(() => {
     if (!enLineas || arreglosEnPaleta.length > 0) return;
     setDraft((current) => {
@@ -325,6 +339,26 @@ export function ReceiveForm({
     : [];
   const riderReady = !rider || shareOptions.some((option) => option.id === riderLocation);
   const locationsReady = enLineas ? placed.length === 1 : palletTotal > 0 && classicPlaced.length === palletTotal && riderReady;
+  const destinosUbicacion = ubicarPorMaterial
+    ? [
+        {
+          id: "host" as const,
+          nombre: product ? `${product.code} · ${product.name}` : "Primer material",
+          paletas: palletTotal,
+          listas: palletTotal > 0 && placed.length === palletTotal,
+        },
+        ...materiales.map((material) => {
+          const itemProduct = products.find((item) => item.id === material.productId);
+          const paletas = paletasDe(material, itemProduct);
+          return {
+            id: material.key,
+            nombre: itemProduct ? `${itemProduct.code} · ${itemProduct.name}` : "Material",
+            paletas,
+            listas: paletas > 0 && material.locations.length === paletas,
+          };
+        }),
+      ]
+    : [];
   const labelCount = enLineas ? arreglosEnPaleta.length : palletTotal + (rider ? 1 : 0);
   const cierre = usaGrupo ? cierreRecepcion({ productos: products, measure, product, plan, summaryError, locationsReady, placed, arreglosEnPaleta, materiales, receivedAt }) : null;
   const expiredAlready = !sinVence && expiresAt !== "" && expiresAt < today;
@@ -587,16 +621,10 @@ export function ReceiveForm({
             const materialMeasure = materialProduct?.measure ?? "kg";
             const materialUnit = materialProduct?.unit || "unidad";
             const materialEmpaque = materialProduct?.packaging === true;
-            const materialPlan = material.donde === "propia"
-              ? planReception({
-                  palletCount: toNumber(material.palletCount),
-                  unitsPerPallet: toNumber(material.unitsPerPallet),
-                  weightPerUnit: toNumber(material.kgEach),
-                  packaging: materialEmpaque,
-                  measure: materialMeasure,
-                  exceptions: [],
-                })
-              : null;
+            const materialPlan = material.donde === "propia" ? planDeMaterial(material, materialProduct) : null;
+            const materialEntered = toNumber(material.totalKg);
+            const materialAligned = materialPlan?.ok === true && materialEntered != null && materialEntered > 0 && sameWeight(materialPlan.totalKg, materialEntered);
+            const materialTotalLabel = materialMeasure === "m" ? "Metros totales" : materialMeasure === "u" ? "Unidades totales" : "Kilos totales";
             return (
               <fieldset key={material.key} className="rounded-lg border border-line p-4">
                 <legend className="px-1 text-sm font-semibold">Material {index + 2}</legend>
@@ -650,6 +678,10 @@ export function ReceiveForm({
                   </div>
                 ) : (
                   <div className="mt-3 grid gap-3">
+                    <label className="block text-sm font-medium">
+                      {materialTotalLabel}
+                      <input className="field" type="number" min="0.001" step="0.001" value={material.totalKg} onChange={(event) => cambiarMaterial(material.key, { totalKg: event.target.value })} />
+                    </label>
                     <div className="grid gap-3 sm:grid-cols-3">
                       <label className="block text-sm font-medium">
                         Paletas
@@ -664,25 +696,59 @@ export function ReceiveForm({
                         <input className="field" type="number" min="0.001" step="0.001" value={material.kgEach} onChange={(event) => cambiarMaterial(material.key, { kgEach: event.target.value })} />
                       </label>
                     </div>
-                    <div>
-                      <button className="btn-quiet" type="button" disabled={!materialPlan?.ok} onClick={() => setObjetivo(material.key)}>
-                        {material.locations.length > 0 ? "Cambiar ubicación" : "Elegir ubicación"}
+                    <div className="rounded-lg border border-line p-3">
+                      <p className="text-sm font-semibold">Paletas con otro arreglo</p>
+                      <p className="mt-1 text-sm leading-6 text-stone-700">Estas paletas se descuentan del total de este material.</p>
+                      {(material.exceptions ?? []).length === 0 ? null : (
+                        <div className="mt-3 grid gap-3">
+                          {material.exceptions.map((row) => (
+                            <div key={row.key} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+                              <label className="block text-sm font-medium">
+                                Paletas
+                                <input className="field" type="number" min={1} step={1} value={row.count} onChange={(event) => cambiarMaterial(material.key, { exceptions: material.exceptions.map((item) => (item.key === row.key ? { ...item, count: event.target.value } : item)) })} />
+                              </label>
+                              <label className="block text-sm font-medium">
+                                {materialUnit} por paleta
+                                <input className="field" type="number" min={1} step={1} value={row.units} onChange={(event) => cambiarMaterial(material.key, { exceptions: material.exceptions.map((item) => (item.key === row.key ? { ...item, units: event.target.value } : item)) })} />
+                              </label>
+                              <label className="block text-sm font-medium">
+                                {materialMeasure === "m" ? `Mts por ${materialUnit}` : materialMeasure === "u" ? `Und por ${materialUnit}` : `Kg por ${materialUnit}`}
+                                <input className="field" type="number" min="0.001" step="0.001" value={row.kg} onChange={(event) => cambiarMaterial(material.key, { exceptions: material.exceptions.map((item) => (item.key === row.key ? { ...item, kg: event.target.value } : item)) })} />
+                              </label>
+                              <button className="btn-quiet" type="button" onClick={() => cambiarMaterial(material.key, { exceptions: material.exceptions.filter((item) => item.key !== row.key) })}>
+                                Quitar
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                      <button className="btn-quiet mt-3" type="button" onClick={() => cambiarMaterial(material.key, { exceptions: [...(material.exceptions ?? []), { key: nextKey, count: "", units: "", kg: material.kgEach }] }, nextKey + 1)}>
+                        {(material.exceptions ?? []).length === 0 ? "Cambiar el arreglo de algunas paletas" : "Agregar otra variación"}
                       </button>
-                      {material.locations.length > 0 ? (
-                        <ul className="mt-3 flex flex-wrap gap-2">
-                          {material.locations.map((id, locationIndex) => (
-                            <li key={`${id}-${locationIndex}`} className="rounded-md bg-paper px-2 py-1 font-mono text-xs">
-                              P{locationIndex + 1} · {esPasillo(id) ? formatLocation(id) : id}
+                    </div>
+                    <div aria-live="polite" className="rounded-lg bg-paper px-4 py-3 text-sm leading-6">
+                      {materialPlan?.ok ? (
+                        <ul className="grid gap-1">
+                          {materialPlan.lines.map((line, lineIndex) => (
+                            <li key={lineIndex}>
+                              {formatInt(line.count)} paletas de {formatInt(line.units)} {materialUnit} × {formatQty(line.weightPerUnit, materialMeasure)}. Subtotal {formatQty(line.totalKg, materialMeasure)}.
                             </li>
                           ))}
                         </ul>
+                      ) : (
+                        <p>{materialPlan?.error ?? "Completa el arreglo."}</p>
+                      )}
+                      <p className="mt-2 font-semibold tabular-nums">Total del arreglo: {materialPlan?.ok ? formatQty(materialPlan.totalKg, materialMeasure) : "—"}</p>
+                      {materialPlan?.ok && materialAligned ? <p className="mt-1">Los totales coinciden con el arreglo.</p> : null}
+                      {materialPlan?.ok && materialEntered != null && !materialAligned ? (
+                        <p className="mt-1 text-red-900">{weightGapMessage(materialPlan.totalKg, materialEntered, materialMeasure)}</p>
                       ) : null}
-                      {materialPlan?.ok && material.locations.length !== materialPlan.pallets.length ? (
-                        <p className="mt-2 text-sm text-red-900">
-                          {materialPlan.pallets.length === 1 ? "Falta elegir 1 casillero." : `Faltan ${formatInt(materialPlan.pallets.length - material.locations.length)} casilleros por elegir.`}
-                        </p>
+                      {materialPlan?.ok && materialEntered == null ? <p className="mt-1 text-red-900">Indica {materialTotalLabel.toLowerCase()} de este material.</p> : null}
+                      {materialPlan?.ok && !materialAligned ? (
+                        <button className="btn-quiet mt-3" type="button" onClick={() => cambiarMaterial(material.key, { totalKg: String(materialPlan.totalKg) })}>
+                          Usar {formatQty(materialPlan.totalKg, materialMeasure)} como {materialTotalLabel.toLowerCase()}
+                        </button>
                       ) : null}
-                      {materialPlan && !materialPlan.ok ? <p className="mt-2 text-sm text-red-900">{materialPlan.error}</p> : null}
                     </div>
                   </div>
                 )}
@@ -704,7 +770,7 @@ export function ReceiveForm({
               Agregar otro material
             </button>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-700">
-              Si en el mismo camión llega otro material, agrégalo aquí. Puede ir en su propia paleta o en la paleta de este lote.
+              Si en el mismo camión llega otro material, agrégalo aquí. En su propia paleta lleva sus kilos y su arreglo. La ubicación de todas se elige al final.
             </p>
           </div>
           {cierre ? (
@@ -734,6 +800,10 @@ export function ReceiveForm({
           <p className="text-sm leading-6">Elige el casillero de la paleta. Cada arreglo imprime su planilla en ese lugar.</p>
         ) : algunaMisma ? (
           <p className="text-sm leading-6">Elige un casillero por paleta. Los materiales en esta misma paleta quedan en el casillero de la paleta 1.</p>
+        ) : ubicarPorMaterial ? (
+          <p className="text-sm leading-6">
+            Cada materia prima se ubica por separado. Al elegir la ubicación, primero seleccionas cuál vas a ordenar. Los casilleros de una que ya ordenaste no aparecen para las demás.
+          </p>
         ) : full ? (
           <p className="text-sm leading-6">Los racks llegaron a su capacidad máxima. Elige un pasillo para guardar las paletas de forma temporal.</p>
         ) : (
@@ -741,15 +811,24 @@ export function ReceiveForm({
             Elige un rack y después cada casillero libre, uno por paleta. Si prefieres dejarlas temporalmente, abre la elección y usa Pasillo.
           </p>
         )}
-        <button className="btn-quiet mt-3" type="button" disabled={palletTotal === 0} onClick={() => setObjetivo("host")}>
-          {(enLineas ? placed.length : chosen.length) > 0 ? "Cambiar ubicación" : "Elegir ubicación"}
+        <button className="btn-quiet mt-3" type="button" disabled={ubicarPorMaterial ? destinosUbicacion.every((item) => item.paletas === 0) : palletTotal === 0} onClick={() => (ubicarPorMaterial ? setSelector(true) : setObjetivo("host"))}>
+          {ubicarPorMaterial ? "Elegir ubicación" : (enLineas ? placed.length : chosen.length) > 0 ? "Cambiar ubicación" : "Elegir ubicación"}
         </button>
+        {ubicarPorMaterial ? (
+          <ul className="mt-3 grid gap-1 text-sm">
+            {destinosUbicacion.map((item) => (
+              <li key={String(item.id)}>
+                {item.nombre} · {formatInt(item.paletas)} {item.paletas === 1 ? "paleta" : "paletas"} · {item.listas ? "ubicada" : "falta ubicar"}
+              </li>
+            ))}
+          </ul>
+        ) : null}
         {placementNote ? (
           <p role="status" className="mt-3 rounded-md border border-[#1f6b4a] bg-[#eef6f1] px-3 py-2 text-sm leading-6 text-[#143d2c]">
             {placementNote}
           </p>
         ) : null}
-        {chosen.length > 0 ? (
+        {!ubicarPorMaterial && chosen.length > 0 ? (
           <ul className="mt-3 flex flex-wrap gap-2">
             {placed.map((id, index) => (
               <li key={`${id}-${index}`} className="rounded-md bg-paper px-2 py-1 font-mono text-xs">
@@ -758,7 +837,7 @@ export function ReceiveForm({
             ))}
           </ul>
         ) : null}
-        {!enPasillo && palletTotal > 0 && placed.length !== palletTotal ? (
+        {!ubicarPorMaterial && !enPasillo && palletTotal > 0 && placed.length !== palletTotal ? (
           <p className="mt-2 text-sm text-red-900">
             {full || freeSlots <= placed.length
               ? "Ya no quedan casilleros libres. Elige un pasillo para toda la recepción."
@@ -799,10 +878,36 @@ export function ReceiveForm({
           </div>
         ) : null}
       </fieldset>
+      {selector ? (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#071422]/60 p-4" onClick={() => objetivo == null && setSelector(false)}>
+          <div role="dialog" aria-modal="true" aria-labelledby="elegir-material-titulo" className="grid w-full max-w-lg gap-3 rounded-xl bg-white p-5 shadow-xl" onClick={(event) => event.stopPropagation()}>
+            <h2 id="elegir-material-titulo" className="text-lg font-semibold">Elegir materia prima</h2>
+            <p className="text-sm leading-6 text-stone-700">Selecciona cuál vas a ubicar. Cuando termines, Volver te regresa aquí. La que ya tiene sus casilleros queda en gris y puedes entrar de nuevo para cambiarla.</p>
+            <div className="grid gap-2">
+              {destinosUbicacion.map((item) => (
+                <button
+                  key={String(item.id)}
+                  className={item.listas ? "inline-flex w-full items-center justify-between gap-3 rounded-lg bg-stone-300 px-4 py-3 text-left text-sm font-semibold text-stone-700 hover:bg-stone-400" : "btn w-full justify-between"}
+                  type="button"
+                  disabled={item.paletas === 0}
+                  onClick={() => setObjetivo(item.id)}
+                >
+                  <span>{item.nombre}</span>
+                  <span className="shrink-0 font-normal">{formatInt(item.paletas)} {item.paletas === 1 ? "paleta" : "paletas"}</span>
+                </button>
+              ))}
+            </div>
+            <button className="btn-quiet justify-self-start" type="button" onClick={() => setSelector(false)}>
+              Cerrar
+            </button>
+          </div>
+        </div>
+      ) : null}
       <LocationPicker
         open={objetivo != null}
-        palletTotal={objetivo === "host" ? palletTotal : paletasDe(materiales.find((item) => item.key === objetivo))}
-        unavailable={[...unavailable, ...(objetivo === "host" ? materiales.flatMap((item) => item.locations) : [...placed, ...materiales.filter((item) => item.key !== objetivo).flatMap((item) => item.locations)])]}
+        listoLabel={selector ? "Volver" : "Listo"}
+        palletTotal={objetivo === "host" ? palletTotal : paletasDe(materiales.find((item) => item.key === objetivo), products.find((item) => item.id === materiales.find((material) => material.key === objetivo)?.productId))}
+        unavailable={[...unavailable, ...(objetivo === "host" ? materiales.flatMap((item) => item.locations) : [...locations, ...materiales.filter((item) => item.key !== objetivo).flatMap((item) => item.locations)])]}
         value={objetivo === "host" ? (enLineas ? placed : chosen) : (materiales.find((item) => item.key === objetivo)?.locations ?? [])}
         notice={objetivo === "host" ? placementNote : null}
         single={objetivo === "host" && enLineas}
@@ -875,6 +980,7 @@ export function ReceiveForm({
                 type="button"
                 onClick={() => {
                   setObjetivo(null);
+                  setSelector(false);
                   setConfirmCancel(false);
                   setPlacementNote(null);
                   setDraft(null);
@@ -902,9 +1008,11 @@ function materialVacio(key: number, productId: string): MaterialRecepcion {
     expiresAt: "",
     sinVencimiento: false,
     donde: "propia",
-    palletCount: "1",
-    unitsPerPallet: "",
-    kgEach: "",
+    totalKg: "",
+    palletCount: "30",
+    unitsPerPallet: "20",
+    kgEach: "25",
+    exceptions: [],
     locations: [],
     arreglos: [arregloVacio(1)],
   };
@@ -922,15 +1030,25 @@ function decimal(raw: string) {
   return Number.isFinite(parsed) ? parsed : null;
 }
 
-function paletasDe(material: MaterialRecepcion | undefined) {
-  if (!material) return 0;
-  const plan = planReception({
+function paletasDe(material: MaterialRecepcion | undefined, product: Product | undefined) {
+  const plan = planDeMaterial(material, product);
+  return plan.ok ? plan.pallets.length : 0;
+}
+
+function planDeMaterial(material: MaterialRecepcion | undefined, product: Product | undefined) {
+  if (!material) return planReception({ palletCount: null, unitsPerPallet: null, weightPerUnit: null, exceptions: [] });
+  return planReception({
     palletCount: toNumber(material.palletCount),
     unitsPerPallet: toNumber(material.unitsPerPallet),
     weightPerUnit: toNumber(material.kgEach),
-    exceptions: [],
+    packaging: product?.packaging === true,
+    measure: product?.measure ?? "kg",
+    exceptions: (material.exceptions ?? []).map((row) => ({
+      count: toNumber(row.count),
+      units: toNumber(row.units),
+      weightPerUnit: toNumber(row.kg),
+    })),
   });
-  return plan.ok ? plan.pallets.length : 0;
 }
 
 function describirArreglo(arreglo: ArregloBorrador, medida: Measure, empaque: boolean) {
@@ -1002,7 +1120,7 @@ function cierreRecepcion(args: {
     aviso = args.summaryError ?? (!args.plan.ok ? args.plan.error : "Completa el arreglo del primer material.");
   } else {
     planillas += args.plan.pallets.length + (args.plan.rider ? 1 : 0);
-    casilleros += args.placed.filter((id) => !esPasillo(id)).length || args.placed.length;
+    casilleros += args.plan.pallets.length;
     for (const id of args.placed) ocupar(id);
     totales.set(args.measure, (totales.get(args.measure) ?? 0) + args.plan.totalKg);
     if (!args.locationsReady) aviso = aviso ?? "Falta un casillero para cada paleta.";
@@ -1034,18 +1152,15 @@ function cierreRecepcion(args: {
       }
       continue;
     }
-    const plan = planReception({
-      palletCount: toNumber(material.palletCount),
-      unitsPerPallet: toNumber(material.unitsPerPallet),
-      weightPerUnit: toNumber(material.kgEach),
-      packaging: empaque,
-      measure: medida,
-      exceptions: [],
-    });
+    const plan = planDeMaterial(material, product);
+    const escrito = toNumber(material.totalKg);
     if (!plan.ok) {
       aviso = aviso ?? plan.error;
       continue;
     }
+    if (plan.rider) aviso = aviso ?? "El sobrante sin paleta se indica en el primer material.";
+    if (escrito == null) aviso = aviso ?? (medida === "m" ? `Indica los metros totales de ${nombre}.` : medida === "u" ? `Indica las unidades totales de ${nombre}.` : `Indica los kilos totales de ${nombre}.`);
+    else if (!sameWeight(plan.totalKg, escrito)) aviso = aviso ?? weightGapMessage(plan.totalKg, escrito, medida);
     planillas += plan.pallets.length;
     casilleros += plan.pallets.length;
     totales.set(medida, (totales.get(medida) ?? 0) + plan.totalKg);
@@ -1122,9 +1237,17 @@ function payloadRecepcion(args: {
         lotesReales: (material.lotesReales ?? []).map((item) => item.trim().toUpperCase()).filter(Boolean),
         expiresAt: empaque && material.sinVencimiento ? "N/A" : material.expiresAt,
         donde: material.donde,
+        totalKg: toNumber(material.totalKg),
         palletCount: toNumber(material.palletCount),
         unitsPerPallet: toNumber(material.unitsPerPallet),
         weightPerUnit: toNumber(material.kgEach),
+        exceptions: (material.exceptions ?? []).flatMap((row) => {
+          const count = toNumber(row.count);
+          const units = toNumber(row.units);
+          const weightPerUnit = toNumber(row.kg);
+          if (count == null || units == null || weightPerUnit == null) return [];
+          return [{ count, units, weightPerUnit }];
+        }),
         locations: material.donde === "propia" ? material.locations : [],
         arreglos: material.donde === "misma" ? material.arreglos.map((arreglo) => arregloNumero(arreglo, product)) : [],
       };

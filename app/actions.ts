@@ -227,8 +227,22 @@ function leerArreglos(raw: unknown) {
   return arreglos;
 }
 
+function leerExcepciones(raw: unknown) {
+  const exceptions: { count: number; units: number; weightPerUnit: number }[] = [];
+  if (!Array.isArray(raw)) return exceptions;
+  for (const item of raw) {
+    if (!item || typeof item !== "object") return { error: "Revisa las paletas con otro arreglo." } as const;
+    const row = item as { count?: unknown; units?: unknown; weightPerUnit?: unknown };
+    if (typeof row.count !== "number" || typeof row.units !== "number" || typeof row.weightPerUnit !== "number") {
+      return { error: "Revisa las paletas con otro arreglo." } as const;
+    }
+    exceptions.push({ count: row.count, units: row.units, weightPerUnit: row.weightPerUnit });
+  }
+  return exceptions;
+}
+
 function leerMaterial(raw: unknown, host: true): { productId: string; lotId: string; lotesReales: string[]; expiresAt: string; totalKg: number | null; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; exceptions: { count: number; units: number; weightPerUnit: number }[]; locations: string[]; riderLocation: string | null; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
-function leerMaterial(raw: unknown, host: false): { productId: string; lotId: string; lotesReales: string[]; expiresAt: string; donde: "propia" | "misma"; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; locations: string[]; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
+function leerMaterial(raw: unknown, host: false): { productId: string; lotId: string; lotesReales: string[]; expiresAt: string; donde: "propia" | "misma"; totalKg: number | null; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; exceptions: { count: number; units: number; weightPerUnit: number }[]; locations: string[]; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
 function leerMaterial(raw: unknown, host: boolean) {
   if (!raw || typeof raw !== "object") return { error: "Revisa las líneas de la recepción." };
   const fila = raw as Record<string, unknown>;
@@ -244,18 +258,9 @@ function leerMaterial(raw: unknown, host: boolean) {
       ? [fila.loteReal]
       : [];
   const numero = (value: unknown) => (typeof value === "number" && Number.isFinite(value) ? value : null);
+  const exceptions = leerExcepciones(fila.exceptions);
+  if ("error" in exceptions) return exceptions;
   if (host) {
-    const exceptions = [];
-    if (Array.isArray(fila.exceptions)) {
-      for (const item of fila.exceptions) {
-        if (!item || typeof item !== "object") return { error: "Revisa las paletas con otro arreglo." };
-        const row = item as { count?: unknown; units?: unknown; weightPerUnit?: unknown };
-        if (typeof row.count !== "number" || typeof row.units !== "number" || typeof row.weightPerUnit !== "number") {
-          return { error: "Revisa las paletas con otro arreglo." };
-        }
-        exceptions.push({ count: row.count, units: row.units, weightPerUnit: row.weightPerUnit });
-      }
-    }
     return {
       productId: fila.productId,
       lotId: fila.lotId,
@@ -278,7 +283,9 @@ function leerMaterial(raw: unknown, host: boolean) {
     lotesReales,
     expiresAt: fila.expiresAt,
     donde: fila.donde,
+    totalKg: numero(fila.totalKg),
     palletCount: numero(fila.palletCount),
+    exceptions,
     unitsPerPallet: numero(fila.unitsPerPallet),
     weightPerUnit: numero(fila.weightPerUnit),
     locations,

@@ -18,9 +18,11 @@ export type MaterialRecepcion = {
   expiresAt: string;
   sinVencimiento?: boolean;
   donde: "propia" | "misma";
+  totalKg: string;
   palletCount: string;
   unitsPerPallet: string;
   kgEach: string;
+  exceptions: { key: number; count: string; units: string; kg: string }[];
   locations: string[];
   arreglos: ArregloBorrador[];
 };

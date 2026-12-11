@@ -2396,9 +2396,11 @@ export function recibirConMateriales(input: {
     lotId: string;
     expiresAt: string;
     donde: "propia" | "misma";
+    totalKg: number | null;
     palletCount: number | null;
     unitsPerPallet: number | null;
     weightPerUnit: number | null;
+    exceptions: { count: number; units: number; weightPerUnit: number }[];
     locations: string[];
     arreglos: ArregloRecepcion[];
     lotesReales?: string[] | null;
@@ -2583,9 +2585,14 @@ export function recibirConMateriales(input: {
         weightPerUnit: material.weightPerUnit,
         packaging: product.packaging === true,
         measure,
-        exceptions: [],
+        exceptions: material.exceptions ?? [],
       });
       if (!plan.ok) fail(plan.error);
+      if (plan.rider) fail("El sobrante sin paleta se indica en el primer material.");
+      if (material.totalKg == null) {
+        fail(measure === "m" ? `Indica los metros totales de ${product.code}.` : measure === "u" ? `Indica las unidades totales de ${product.code}.` : `Indica los kilos totales de ${product.code}.`);
+      }
+      if (!sameWeight(plan.totalKg, material.totalKg)) fail(weightGapMessage(plan.totalKg, material.totalKg, measure));
       const slots = assignChosen(occupied, blocked, material.locations);
       if (slots.length !== plan.pallets.length) fail(`Elige un casillero para cada paleta de ${product.code}.`);
       if (!lot.weightPerUnit) lot.weightPerUnit = material.weightPerUnit ?? plan.pallets[0].weightPerUnit;

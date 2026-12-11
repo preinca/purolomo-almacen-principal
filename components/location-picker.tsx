@@ -23,6 +23,7 @@ export function LocationPicker({
   notice,
   single = false,
   sinPasillo = false,
+  listoLabel = "Listo",
 }: {
   open: boolean;
   palletTotal: number;
@@ -34,6 +35,7 @@ export function LocationPicker({
   notice?: string | null;
   single?: boolean;
   sinPasillo?: boolean;
+  listoLabel?: string;
 }) {
   const [rack, setRack] = useState<number | null>(null);
   const [pasillos, setPasillos] = useState(false);
@@ -272,7 +274,7 @@ export function LocationPicker({
             ) : null}
           </div>
           <button className="btn" type="button" onClick={onClose} disabled={pending > 0 && freeLeft > 0}>
-            Listo
+            {listoLabel}
           </button>
         </footer>
       </div>
