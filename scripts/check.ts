@@ -236,7 +236,7 @@ async function main() {
   const batch = await store.receive(
     reception(20, 25, {
       totalKg: 1750,
-      palletCount: 3,
+      palletCount: 2,
       unitsPerPallet: 20,
       exceptions: [{ count: 1, units: 30, weightPerUnit: 25 }],
       documentRef: "T-PAL",

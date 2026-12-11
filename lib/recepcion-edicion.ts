@@ -111,7 +111,7 @@ export function borradorDeRecepcion(
     productId: input.lot.productId,
     supplierId: supplier?.id ?? "",
     totalKg: cantidad(total),
-    palletCount: String(pallets.length),
+    palletCount: String(standard.length),
     unitsPerPallet: String(standard[0]?.units ?? pallets[0].units),
     kgEach: cantidad(standard[0]?.weightPerUnit ?? pallets[0].weightPerUnit),
     exceptions,

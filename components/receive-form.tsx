@@ -527,9 +527,9 @@ export function ReceiveForm({
         </div>
       </fieldset>
       <fieldset className="rounded-lg border border-line p-4">
-        <legend className="px-1 text-sm font-semibold">Paletas con otro arreglo</legend>
+        <legend className="px-1 text-sm font-semibold">Añadir arreglo</legend>
         <p className="text-sm leading-6 text-stone-700">
-          Estas paletas se descuentan del total. Por ejemplo, 2 paletas de 30 {unitName} × {measure === "m" ? "50 mts" : measure === "u" ? "50 und" : "25 kg"} cuando el resto va en 20 × {measure === "m" ? "50" : measure === "u" ? "50" : "25"}.
+          Estas paletas se suman al primer arreglo. Si el primero son 2 paletas de 40 {unitName} × {measure === "m" ? "15 mts" : measure === "u" ? "15 und" : "15 kg"} y aquí pones 1 paleta de 37 × {measure === "m" ? "15" : measure === "u" ? "15" : "15"}, el lote queda en 3 paletas.
           {product?.packaging ? " En material de empaque puedes poner 0 paletas: ese sobrante no ocupa un casillero propio." : ""}
         </p>
         {exceptions.length === 0 ? null : (
@@ -556,7 +556,7 @@ export function ReceiveForm({
           </div>
         )}
         <button className="btn-quiet mt-3" type="button" onClick={addException}>
-          {exceptions.length === 0 ? "Cambiar el arreglo de algunas paletas" : "Agregar otra variación"}
+          {exceptions.length === 0 ? "Añadir arreglo" : "Añadir otro arreglo"}
         </button>
       </fieldset>
       <div aria-live="polite" className="rounded-lg bg-paper px-4 py-3 text-sm leading-6">
@@ -571,10 +571,10 @@ export function ReceiveForm({
                       ? `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Suma ${qty(line.totalKg)} unidades y comparte el casillero de una paleta.`
                       : `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Pesa ${qty(line.totalKg)} y comparte el casillero de una paleta.`
                   : measure === "m"
-                    ? `${formatInt(line.count)} paletas de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una mide ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`
+                    ? `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una mide ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`
                     : measure === "u"
-                      ? `${formatInt(line.count)} paletas de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una suma ${qty(line.palletKg)} unidades. Subtotal ${qty(line.totalKg)}.`
-                      : `${formatInt(line.count)} paletas de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una pesa ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`}
+                      ? `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una suma ${qty(line.palletKg)} unidades. Subtotal ${qty(line.totalKg)}.`
+                      : `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una pesa ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`}
               </li>
             ))}
           </ul>
@@ -664,7 +664,7 @@ export function ReceiveForm({
                       });
                     }}
                   >
-                    En su propia paleta
+                    Paleta Aparte
                   </button>
                   <button
                     className={material.donde === "misma" ? "btn" : "btn-quiet"}
@@ -677,7 +677,7 @@ export function ReceiveForm({
                       });
                     }}
                   >
-                    En esta misma paleta
+                    Misma Paleta
                   </button>
                 </div>
                 {material.donde === "misma" ? (
@@ -709,8 +709,8 @@ export function ReceiveForm({
                       </label>
                     </div>
                     <div className="rounded-lg border border-line p-3">
-                      <p className="text-sm font-semibold">Paletas con otro arreglo</p>
-                      <p className="mt-1 text-sm leading-6 text-stone-700">Estas paletas se descuentan del total de este material.</p>
+                      <p className="text-sm font-semibold">Añadir arreglo</p>
+                      <p className="mt-1 text-sm leading-6 text-stone-700">Estas paletas se suman al arreglo de este material.</p>
                       {(material.exceptions ?? []).length === 0 ? null : (
                         <div className="mt-3 grid gap-3">
                           {material.exceptions.map((row) => (
@@ -735,7 +735,7 @@ export function ReceiveForm({
                         </div>
                       )}
                       <button className="btn-quiet mt-3" type="button" onClick={() => cambiarMaterial(material.key, { exceptions: [...(material.exceptions ?? []), { key: nextKey, count: "", units: "", kg: material.kgEach }] }, nextKey + 1)}>
-                        {(material.exceptions ?? []).length === 0 ? "Cambiar el arreglo de algunas paletas" : "Agregar otra variación"}
+                        {(material.exceptions ?? []).length === 0 ? "Añadir arreglo" : "Añadir otro arreglo"}
                       </button>
                     </div>
                     <div aria-live="polite" className="rounded-lg bg-paper px-4 py-3 text-sm leading-6">
@@ -743,7 +743,7 @@ export function ReceiveForm({
                         <ul className="grid gap-1">
                           {materialPlan.lines.map((line, lineIndex) => (
                             <li key={lineIndex}>
-                              {formatInt(line.count)} paletas de {formatInt(line.units)} {materialUnit} × {formatQty(line.weightPerUnit, materialMeasure)}. Subtotal {formatQty(line.totalKg, materialMeasure)}.
+                              {formatInt(line.count)} {line.count === 1 ? "paleta" : "paletas"} de {formatInt(line.units)} {materialUnit} × {formatQty(line.weightPerUnit, materialMeasure)}. Subtotal {formatQty(line.totalKg, materialMeasure)}.
                             </li>
                           ))}
                         </ul>
