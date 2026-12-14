@@ -6,7 +6,7 @@ import { Banner } from "@/components/banner";
 import { LabelCard } from "@/components/label-card";
 import { PlacementList } from "@/components/placement-list";
 import { PrintButton } from "@/components/print-button";
-import { StatusPill } from "@/components/status-pill";
+import { ImpresoPill, StatusPill } from "@/components/status-pill";
 import { StockPlaces } from "@/components/stock-places";
 import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation, formatWhen, medidaDe, movementLabel } from "@/lib/format";
 import { BotonPlanilla } from "@/components/boton-planilla";
@@ -65,7 +65,10 @@ export default async function LotPage({
         <div className="min-w-0">
           <div className="flex items-start justify-between gap-3 sm:block">
             <p className="font-mono text-sm text-stone-600">{detail.product.code}</p>
-            <span className="sm:hidden"><StatusPill status={detail.status} /></span>
+            <span className="flex flex-col items-end gap-1.5 sm:hidden">
+              <StatusPill status={detail.status} />
+              <ImpresoPill veces={detail.impresiones} />
+            </span>
           </div>
           <h1 className="break-words text-2xl font-semibold">{detail.product.name}</h1>
           {detail.product.allergen || detail.lot.allergen ? <p className="mt-2"><AllergenMark /></p> : null}
@@ -83,7 +86,10 @@ export default async function LotPage({
             </div>
           ) : null}
         </div>
-        <span className="hidden sm:inline-flex"><StatusPill status={detail.status} /></span>
+        <span className="hidden flex-col items-end gap-1.5 sm:flex">
+          <StatusPill status={detail.status} />
+          <ImpresoPill veces={detail.impresiones} />
+        </span>
       </header>
       <section className="no-print grid gap-3 sm:grid-cols-3">
         <article className="panel">

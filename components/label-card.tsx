@@ -29,10 +29,11 @@ export type EtiquetaVista = {
 };
 
 export function LabelCard({ label }: { label: EtiquetaVista }) {
+  const total = label.palletCount ?? 1;
   const paleta = label.shared
     ? "Sobrante"
-    : label.pallet != null && (label.palletCount ?? 1) > 1
-      ? `${label.pallet} de ${label.palletCount}`
+    : label.pallet != null && total > 1 && label.pallet <= total
+      ? `${label.pallet} de ${total}`
       : label.pallet != null
         ? String(label.pallet)
         : "—";

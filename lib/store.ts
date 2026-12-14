@@ -100,7 +100,7 @@ function dataFile() {
 }
 
 function emptyDb(): Database {
-  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], partialLabels: [], exitRequests: [], suppliers: [], impresiones: [], retirados: [], seq: 1 };
+  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], partialLabels: [], exitRequests: [], suppliers: [], impresiones: [], retirados: [], seq: 1, ultimaPaleta: 0 };
 }
 
 function nombreProveedor(lot: { proveedor?: string; documentRef?: string } | undefined) {
@@ -175,6 +175,7 @@ function normalize(db: Database): Database {
   });
   db.retirados = db.retirados.filter((code): code is string => typeof code === "string" && code.length > 0);
   if (!Number.isInteger(db.seq)) db.seq = 1;
+  if (!Number.isInteger(db.ultimaPaleta) || db.ultimaPaleta < 0) db.ultimaPaleta = 0;
   for (const product of db.products) {
     product.allergen = productoEsAlergeno(product);
     product.packaging = product.packaging === true;
@@ -627,6 +628,7 @@ export async function getReceptionContext() {
     suggestion: firstFree(occupied, blocked),
     capacity: capacityFromSets(occupied, blocked),
     pasillo: db.stocks.filter((stock) => esPasillo(stock.locationId) && stock.units > 0).length,
+    siguientePaleta: db.ultimaPaleta + 1,
     today: todayISO(),
     unavailable: [...occupied, ...blocked],
     occupied: [...occupied].sort(),
@@ -634,15 +636,72 @@ export async function getReceptionContext() {
   };
 }
 
-export async function getLots(query: string) {
+function filtrarLotes(rows: LotRow[], query: string) {
   const q = query.trim().toLowerCase();
-  return lotRows(await readDb()).filter((row) => {
-    if (!q) return true;
+  if (!q) return rows;
+  return rows.filter((row) => {
     const blob = [row.id, row.productCode, row.productName, ...row.locations.map((location) => location.locationId)]
       .join(" ")
       .toLowerCase();
     return blob.includes(q);
   });
+}
+
+export type BalanceProducto = {
+  productId: string;
+  productCode: string;
+  productName: string;
+  measure: Measure;
+  entrado: number;
+  despachado: number;
+  real: number;
+};
+
+function balanceDeBusqueda(db: Database, query: string, rows: LotRow[]): BalanceProducto | null {
+  const q = foldName(query.trim());
+  if (!q) return null;
+  const exactCode = db.products.filter((product) => foldName(product.code) === q);
+  const exactName = db.products.filter((product) => foldName(product.name) === q);
+  const parcial = db.products.filter((product) => foldName(product.code).includes(q) || foldName(product.name).includes(q));
+  const coinciden = exactCode.length === 1 ? exactCode : exactName.length === 1 ? exactName : parcial;
+  if (coinciden.length !== 1) return null;
+  const product = coinciden[0];
+  if (rows.length === 0 || rows.some((row) => row.productId !== product.id)) return null;
+  const lotIds = new Set(db.lots.filter((lot) => lot.productId === product.id).map((lot) => lot.id));
+  const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
+  let entrado = 0;
+  let despachado = 0;
+  for (const movement of db.movements) {
+    if (!movement.lotId || !lotIds.has(movement.lotId)) continue;
+    if (movement.type === "entrada") entrado += movement.weight;
+    else if (movement.type === "salida") despachado += movement.weight;
+  }
+  let real = 0;
+  for (const stock of db.stocks) {
+    if (stock.units <= 0 || !lotIds.has(stock.lotId)) continue;
+    const lot = lots.get(stock.lotId);
+    if (!lot) continue;
+    real += stock.units * kgPerUnit(stock, lot);
+  }
+  return {
+    productId: product.id,
+    productCode: product.code,
+    productName: product.name,
+    measure: medidaDe(product),
+    entrado: round3(entrado),
+    despachado: round3(despachado),
+    real: round3(real),
+  };
+}
+
+export async function getLots(query: string) {
+  return filtrarLotes(lotRows(await readDb()), query);
+}
+
+export async function getInventario(query: string) {
+  const db = await readDb();
+  const rows = filtrarLotes(lotRows(db), query);
+  return { rows, balance: balanceDeBusqueda(db, query, rows) };
 }
 
 export async function getLotDetail(id: string): Promise<LotDetail | null> {
@@ -678,6 +737,7 @@ export async function getLotDetail(id: string): Promise<LotDetail | null> {
     movements: db.movements.filter((movement) => movement.lotId === lot.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
     fefoPriority: ranked.find((row) => row.lotId === lot.id)?.priority ?? null,
     suggestion: firstFree(occupiedSet(db), blockedSet(db)),
+    impresiones: db.impresiones.filter((item) => item.lotId === lot.id).length,
   };
 }
 
@@ -1053,7 +1113,10 @@ function relocationEnds(note: string) {
 function palletLabel(note: string) {
   const match = /^Paleta (\d+)\/(\d+)/.exec(note.trim());
   if (!match) return null;
-  return `${Number(match[1])} de ${Number(match[2])}`;
+  const numero = Number(match[1]);
+  const total = Number(match[2]);
+  if (numero > total) return String(numero);
+  return `${numero} de ${total}`;
 }
 
 function slotRelation(movement: Movement, id: string) {
@@ -1693,6 +1756,12 @@ export function receive(input: ReceiveInput) {
     }
     const lotId = validarNuevoLot(db, input.lotId, previo?.id);
     const now = new Date().toISOString();
+    const paletasPrevias = previo
+      ? db.stocks
+          .filter((stock) => stock.lotId === previo.id && stock.pallet != null && stock.shared !== true)
+          .map((stock) => stock.pallet as number)
+          .sort((a, b) => a - b)
+      : [];
     if (previo) {
       const stockIds = new Set(db.stocks.filter((stock) => stock.lotId === previo.id).map((stock) => stock.id));
       db.stocks = db.stocks.filter((stock) => stock.lotId !== previo.id);
@@ -1719,9 +1788,11 @@ export function receive(input: ReceiveInput) {
       allergen,
       measure,
     });
+    const reservadas = new Set(paletasPrevias);
     plan.pallets.forEach((pallet, index) => {
       const slot = slots[index];
-      const number = index + 1;
+      const number = index < paletasPrevias.length ? paletasPrevias[index] : tomarNumeroPaleta(db, reservadas);
+      reservadas.add(number);
       db.stocks.push({
         id: nextId(db, "ST"),
         lotId,
@@ -2231,10 +2302,10 @@ export function recibirGrupo(input: { modo: "empaque" | "materias"; supplierId: 
             weightPerUnit = 1;
           } else weightPerUnit = round3(escrito / piezas);
         }
-        const pallet = db.stocks.reduce((max, stock) => (stock.lotId === lot.id && stock.pallet != null ? Math.max(max, stock.pallet) : max), 0) + 1;
+        const pallet = siguientePaleta(db, lot.id);
         if (!lot.weightPerUnit) lot.weightPerUnit = round3(weightPerUnit);
         lot.unitsReceived = round3(lot.unitsReceived + units);
-        lot.palletCount = Math.max(lot.palletCount ?? 0, pallet);
+        lot.palletCount = contarPaletas(db, lot.id) + 1;
         const weight = round3(units * weightPerUnit);
         db.stocks.push({
           id: nextId(db, "ST"),
@@ -2480,10 +2551,10 @@ export function recibirConMateriales(input: {
       hostLocation = slots[0].locationId;
       if (!hostLot.weightPerUnit) hostLot.weightPerUnit = input.host.weightPerUnit ?? plan.pallets[0].weightPerUnit;
       hostLot.unitsReceived = round3(hostLot.unitsReceived + plan.totalUnits);
+      hostLot.palletCount = contarPaletas(db, hostLot.id) + plan.pallets.length;
       plan.pallets.forEach((pallet, index) => {
         const slot = slots[index];
         const number = siguientePaleta(db, hostLot.id);
-        hostLot.palletCount = Math.max(hostLot.palletCount ?? 0, number);
         db.stocks.push({
           id: nextId(db, "ST"),
           lotId: hostLot.id,
@@ -2597,11 +2668,11 @@ export function recibirConMateriales(input: {
       if (slots.length !== plan.pallets.length) fail(`Elige un casillero para cada paleta de ${product.code}.`);
       if (!lot.weightPerUnit) lot.weightPerUnit = material.weightPerUnit ?? plan.pallets[0].weightPerUnit;
       lot.unitsReceived = round3(lot.unitsReceived + plan.totalUnits);
+      lot.palletCount = contarPaletas(db, lot.id) + plan.pallets.length;
       for (let index = 0; index < plan.pallets.length; index += 1) {
         const pallet = plan.pallets[index];
         const slot = slots[index];
         const number = siguientePaleta(db, lot.id);
-        lot.palletCount = Math.max(lot.palletCount ?? 0, number);
         db.stocks.push({
           id: nextId(db, "ST"),
           lotId: lot.id,
@@ -2638,8 +2709,31 @@ export function recibirConMateriales(input: {
   });
 }
 
+function contarPaletas(db: Database, lotId: string) {
+  return db.stocks.filter((stock) => stock.lotId === lotId && stock.pallet != null && stock.shared !== true).length;
+}
+
+function tomarNumeroPaleta(db: Database, ocupados?: ReadonlySet<number>) {
+  let numero = db.ultimaPaleta + 1;
+  while (ocupados?.has(numero)) numero += 1;
+  db.ultimaPaleta = numero;
+  return numero;
+}
+
 function siguientePaleta(db: Database, lotId: string) {
-  return db.stocks.reduce((max, stock) => (stock.lotId === lotId && stock.pallet != null ? Math.max(max, stock.pallet) : max), 0) + 1;
+  const ocupados = new Set<number>();
+  let maxEnLote = 0;
+  for (const stock of db.stocks) {
+    if (stock.lotId !== lotId || stock.pallet == null) continue;
+    ocupados.add(stock.pallet);
+    if (stock.pallet > maxEnLote) maxEnLote = stock.pallet;
+  }
+  if (maxEnLote >= db.ultimaPaleta + 1) {
+    let numero = maxEnLote + 1;
+    while (ocupados.has(numero)) numero += 1;
+    return numero;
+  }
+  return tomarNumeroPaleta(db, ocupados);
 }
 
 function anotarArreglo(
@@ -2675,7 +2769,7 @@ function anotarArreglo(
   const pallet = siguientePaleta(db, args.lot.id);
   if (!args.lot.weightPerUnit) args.lot.weightPerUnit = round3(weightPerUnit);
   args.lot.unitsReceived = round3(args.lot.unitsReceived + units);
-  args.lot.palletCount = Math.max(args.lot.palletCount ?? 0, pallet);
+  args.lot.palletCount = contarPaletas(db, args.lot.id) + 1;
   const weight = round3(units * weightPerUnit);
   db.stocks.push({
     id: nextId(db, "ST"),

@@ -158,6 +158,7 @@ async function main() {
   const parked = await store.receive(reception(3, 10, { documentRef: "T-2" }));
   assert.equal(parked.locationId, "PASILLO");
   assert.equal(parked.temporary, true);
+  assert.equal((await store.getLotDetail(parked.lotId))?.stocks[0]?.pallet, 2);
 
   await store.unblockSlots(["08A01"]);
   const parkedStock = (await store.getLotDetail(parked.lotId))?.stocks[0]?.stockId ?? "";
@@ -254,17 +255,21 @@ async function main() {
     batchLabels.map((label) => label.locationId),
     ["08A01", "08A03", "08A04"],
   );
+  assert.deepEqual(
+    batchLabels.map((label) => label.pallet),
+    [4, 5, 6],
+  );
   assert.equal((await store.getLotDetail(batch.lotId))?.weightAvailable, 1750);
   await assert.rejects(
     () => store.dispatchByQr({ qr: batch.lotId, units: 1 }),
     (error: unknown) => error instanceof store.StoreError && /paletas/i.test(error.message),
   );
-  await store.dispatchByQr({ qr: `${batch.lotId}|08A04|03`, units: 30 });
+  await store.dispatchByQr({ qr: `${batch.lotId}|08A04|06`, units: 30 });
   assert.equal((await store.getLotDetail(batch.lotId))?.stocks.some((stock) => stock.locationId === "08A04"), false);
   assert.equal((await store.getHistory("salida")).find((row) => row.lotId === batch.lotId && row.locationId === "08A04")?.weight, 750);
   const slotHistory = (await store.getSlotHistory("08A04"));
   assert.equal(slotHistory?.stays[0]?.status, "salida");
-  assert.equal(slotHistory?.stays[0]?.palletLabel, "3 de 3");
+  assert.equal(slotHistory?.stays[0]?.palletLabel, "6");
   assert.equal(slotHistory?.stays[0]?.productName, "Prueba");
   assert.equal((await store.getLotDetail(batch.lotId))?.weightAvailable, 1000);
 
@@ -281,6 +286,10 @@ async function main() {
   assert.deepEqual(
     (await store.getLotDetail(placed.lotId))?.stocks.map((stock) => stock.locationId),
     ["08A07", "08A06"],
+  );
+  assert.deepEqual(
+    (await store.getLotDetail(placed.lotId))?.stocks.map((stock) => stock.pallet),
+    [7, 8],
   );
   await assert.rejects(
     () =>
@@ -350,9 +359,21 @@ async function main() {
     locations: null,
   });
   const soyaDetail = await store.getLotDetail(soyaIn.lotId);
+  assert.equal(soyaDetail?.stocks[0]?.pallet, 9);
   assert.equal(soyaDetail?.lot.allergen, true);
   assert.equal(soyaDetail?.product.allergen, true);
   assert.equal((await store.getLots("soja")).find((row) => row.id === soyaIn.lotId)?.allergen, true);
+  const soja = await store.getInventario("soja");
+  assert.equal(soja.balance?.entrado, 20);
+  assert.equal(soja.balance?.despachado, 0);
+  assert.equal(soja.balance?.real, 20);
+  assert.equal(soja.balance?.measure, "kg");
+  await store.dispatchByQr({ qr: soyaIn.lotId, units: 1, destination: "produccion" });
+  const sojaParcial = await store.getInventario("Aislado de soja");
+  assert.equal(sojaParcial.balance?.entrado, 20);
+  assert.equal(sojaParcial.balance?.despachado, 10);
+  assert.equal(sojaParcial.balance?.real, 10);
+  assert.equal((await store.getInventario("soya")).balance, null);
   assert.match(soyaDetail?.movements[0]?.note ?? "", /al[eé]rgeno/i);
   const plain = await store.createProduct({ code: "MP-SAL", name: "Sal", unit: "saco", allergen: false });
   assert.equal(plain.allergen, false);
@@ -360,10 +381,10 @@ async function main() {
     () => store.setProductAllergen({ productId: soya.id, allergen: false }),
     (error: unknown) => error instanceof store.StoreError && /crear/i.test(error.message),
   );
-  const followed = await store.previewQrDispatch(`${placed.lotId}|08A07|01`);
+  const followed = await store.previewQrDispatch(`${placed.lotId}|08A07|07`);
   assert.equal(followed.locationId, "08A09");
   assert.equal(followed.printedLocationId, "08A07");
-  const stayed = await store.previewQrDispatch(`${placed.lotId}|08A06|02`);
+  const stayed = await store.previewQrDispatch(`${placed.lotId}|08A06|08`);
   assert.equal(stayed.locationId, "08A06");
   assert.equal(stayed.printedLocationId, null);
   await assert.rejects(
@@ -461,7 +482,7 @@ async function main() {
   const riderQr = await store.previewQrDispatch(`${packed.lotId}|12A01|00`);
   assert.equal(riderQr.locationId, "12A02");
   assert.equal(riderQr.shared, true);
-  const fromOldQr = await store.dispatchByQr({ qr: `${placed.lotId}|08A07|01`, units: 1, destination: "produccion" });
+  const fromOldQr = await store.dispatchByQr({ qr: `${placed.lotId}|08A07|07`, units: 1, destination: "produccion" });
   assert.equal(fromOldQr.locationId, "08A09");
   assert.equal(fromOldQr.freed, true);
 
@@ -529,7 +550,9 @@ async function main() {
   assert.equal((await store.listSuppliers()).some((item) => item.id === proveedor.id), false);
   assert.equal((await store.getLotDetail(recibido.lotId))?.lot.proveedor, "Molinos del Centro C.A.");
   assert.equal((await store.listarImpresiones()).length, 0);
+  assert.equal((await store.getLotDetail(recibido.lotId))?.impresiones, 0);
   await store.registrarImpresion({ lotIds: [recibido.lotId, recibido.lotId.toLowerCase()] });
+  assert.equal((await store.getLotDetail(recibido.lotId))?.impresiones, 1);
   const impresiones = await store.listarImpresiones();
   assert.equal(impresiones.length, 1);
   assert.equal(impresiones[0]?.lotId, recibido.lotId);

@@ -517,6 +517,7 @@ export async function registrarImpresion(input: { lotIds?: string[]; parcialId?:
   try {
     const count = await registrarImpresionEnStore(input);
     revalidatePath("/historial/impresiones");
+    revalidatePath("/inventario/[id]", "page");
     return { ok: true, message: count === 1 ? "Se anotó 1 impresión." : `Se anotaron ${count} impresiones.` };
   } catch (error) {
     if (error instanceof StoreError) return { ok: false, error: error.message };

@@ -24,6 +24,7 @@ export function LocationPicker({
   single = false,
   sinPasillo = false,
   listoLabel = "Listo",
+  numeroDe,
 }: {
   open: boolean;
   palletTotal: number;
@@ -36,6 +37,7 @@ export function LocationPicker({
   single?: boolean;
   sinPasillo?: boolean;
   listoLabel?: string;
+  numeroDe?: (index: number) => number;
 }) {
   const [rack, setRack] = useState<number | null>(null);
   const [pasillos, setPasillos] = useState(false);
@@ -234,7 +236,7 @@ export function LocationPicker({
                             onClick={() => toggle(slot.id)}
                           >
                             <span className="block font-mono">{slot.level}{String(slot.depth).padStart(2, "0")}</span>
-                            {selected ? <span className="block">Paleta {index + 1}</span> : null}
+                            {selected ? <span className="block">Paleta {String((numeroDe ?? ((posicion) => posicion + 1))(index)).padStart(2, "0")}</span> : null}
                           </button>
                         );
                       })}

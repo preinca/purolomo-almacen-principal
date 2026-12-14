@@ -138,6 +138,7 @@ export type Database = {
   impresiones: Impresion[];
   retirados: string[];
   seq: number;
+  ultimaPaleta: number;
 };
 
 export type Capacity = {
@@ -299,6 +300,7 @@ export type LotDetail = {
   movements: Movement[];
   fefoPriority: number | null;
   suggestion: string | null;
+  impresiones: number;
 };
 
 export type LocationMode = "auto" | "manual" | "pasillo" | "slots";

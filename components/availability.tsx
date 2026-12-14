@@ -1,4 +1,5 @@
 import { formatInt, formatKg, formatPct, formatQty } from "@/lib/format";
+import type { BalanceProducto } from "@/lib/store";
 import type { LotRow, LotStatus, Measure } from "@/lib/types";
 
 const ORDER: LotStatus[] = ["vencido", "por-vencer", "vigente"];
@@ -79,7 +80,23 @@ function amountText(measure: Availability, value: number) {
   return formatKg(value);
 }
 
-export function AvailabilitySummary({ rows, title, showReceivedPct = true }: { rows: LotRow[]; title: string; showReceivedPct?: boolean }) {
+const BALANCE: Record<Measure, { formula: string; totales: string; despachados: string; reales: string }> = {
+  kg: { formula: "kgT − kgD = KgR", totales: "kg totales", despachados: "kg despachados", reales: "kg reales" },
+  m: { formula: "mT − mD = mR", totales: "metros totales", despachados: "metros despachados", reales: "metros reales" },
+  u: { formula: "uT − uD = uR", totales: "unidades totales", despachados: "unidades despachadas", reales: "unidades reales" },
+};
+
+export function AvailabilitySummary({
+  rows,
+  title,
+  showReceivedPct = true,
+  balance = null,
+}: {
+  rows: LotRow[];
+  title: string;
+  showReceivedPct?: boolean;
+  balance?: BalanceProducto | null;
+}) {
   const medida = (row: LotRow): Measure => row.measure ?? "kg";
   const grupos: { rows: LotRow[]; title: string }[] = [
     { rows: rows.filter((row) => medida(row) === "kg"), title },
@@ -90,7 +107,13 @@ export function AvailabilitySummary({ rows, title, showReceivedPct = true }: { r
     return (
       <>
         {grupos.map((grupo) => (
-          <AvailabilitySummary key={grupo.title} rows={grupo.rows} title={grupo.title} showReceivedPct={showReceivedPct} />
+          <AvailabilitySummary
+            key={grupo.title}
+            rows={grupo.rows}
+            title={grupo.title}
+            showReceivedPct={showReceivedPct}
+            balance={balance && (grupo.rows[0]?.measure ?? "kg") === balance.measure ? balance : null}
+          />
         ))}
       </>
     );
@@ -131,7 +154,30 @@ export function AvailabilitySummary({ rows, title, showReceivedPct = true }: { r
           </figure>
         ))}
       </div>
+      {balance ? <BalanceLinea balance={balance} /> : null}
     </section>
+  );
+}
+
+function BalanceLinea({ balance }: { balance: BalanceProducto }) {
+  const texto = BALANCE[balance.measure];
+  const cifras = [
+    { titulo: texto.totales, valor: balance.entrado },
+    { titulo: texto.despachados, valor: balance.despachado },
+    { titulo: texto.reales, valor: balance.real },
+  ];
+  return (
+    <div className="mt-4 border-t border-line pt-3">
+      <p className="text-sm font-semibold text-ink">{texto.formula}</p>
+      <div className="mt-2 grid grid-cols-3 gap-2 sm:gap-3">
+        {cifras.map((cifra) => (
+          <figure key={cifra.titulo} className="min-w-0">
+            <figcaption className="text-xs font-semibold text-stone-700">{cifra.titulo}</figcaption>
+            <p className="mt-1 text-base font-semibold tabular-nums text-ink sm:text-xl">{formatQty(cifra.valor, balance.measure)}</p>
+          </figure>
+        ))}
+      </div>
+    </div>
   );
 }
 

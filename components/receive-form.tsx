@@ -198,6 +198,9 @@ export function ReceiveForm({
   unavailable,
   occupied,
   edition,
+  numeroInicial = 1,
+  paletasReservadas = 0,
+  siguienteLibre = numeroInicial,
 }: {
   products: Product[];
   suppliers: { id: string; name: string }[];
@@ -206,6 +209,9 @@ export function ReceiveForm({
   unavailable: string[];
   occupied: string[];
   edition?: { lotId: string; draft: ReceptionDraft };
+  numeroInicial?: number;
+  paletasReservadas?: number;
+  siguienteLibre?: number;
 }) {
   const [hydrated, setHydrated] = useState(Boolean(edition));
   const [draft, setDraft] = useState<ReceptionDraft | null>(edition?.draft ?? null);
@@ -844,7 +850,7 @@ export function ReceiveForm({
           <ul className="mt-3 flex flex-wrap gap-2">
             {placed.map((id, index) => (
               <li key={`${id}-${index}`} className="rounded-md bg-paper px-2 py-1 font-mono text-xs">
-                P{index + 1} · {esPasillo(id) ? formatLocation(id) : id}
+                P{String(numeroPaleta(index, 0, numeroInicial, paletasReservadas, siguienteLibre)).padStart(2, "0")} · {esPasillo(id) ? formatLocation(id) : id}
               </li>
             ))}
           </ul>
@@ -927,6 +933,7 @@ export function ReceiveForm({
         notice={objetivo === "host" ? placementNote : null}
         single={objetivo === "host" && enLineas}
         sinPasillo={objetivo === "host" && (enLineas || algunaMisma)}
+        numeroDe={(index) => numeroPaleta(index, previasDe(objetivo, palletTotal, materiales, products), numeroInicial, paletasReservadas, siguienteLibre)}
         onChange={(next) => {
           if (objetivo === "host") {
             setPlacementNote(null);
@@ -1043,6 +1050,22 @@ function decimal(raw: string) {
   if (!value) return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? parsed : null;
+}
+
+function numeroPaleta(index: number, previas: number, numeroInicial: number, paletasReservadas: number, siguienteLibre: number) {
+  const absoluto = previas + index;
+  if (absoluto < paletasReservadas) return numeroInicial + absoluto;
+  return siguienteLibre + (absoluto - paletasReservadas);
+}
+
+function previasDe(objetivo: "host" | number | null, palletTotal: number, materiales: MaterialRecepcion[], products: Product[]) {
+  if (objetivo == null || objetivo === "host") return 0;
+  let total = palletTotal;
+  for (const material of materiales) {
+    if (material.key === objetivo) break;
+    total += paletasDe(material, products.find((item) => item.id === material.productId));
+  }
+  return total;
 }
 
 function paletasDe(material: MaterialRecepcion | undefined, product: Product | undefined) {

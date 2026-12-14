@@ -14,6 +14,7 @@ export default async function EditarRecepcionPage({ params }: { params: Promise<
   if (!detail) notFound();
   const data = await getReceptionContext();
   const draft = borradorDeRecepcion(detail, data.suppliers);
+  const numeros = numerosEdicion(detail.stocks);
   const propias = new Set(
     detail.stocks.filter((stock) => stock.shared !== true && !esPasillo(stock.locationId)).map((stock) => stock.locationId),
   );
@@ -53,8 +54,21 @@ export default async function EditarRecepcionPage({ params }: { params: Promise<
           unavailable={data.unavailable.filter((slot) => !propias.has(slot))}
           occupied={data.occupied.filter((slot) => !propias.has(slot))}
           edition={{ lotId: detail.lot.id, draft }}
+          numeroInicial={numeros.inicial}
+          paletasReservadas={numeros.reservadas}
+          siguienteLibre={data.siguientePaleta}
         />
       )}
     </div>
   );
+}
+
+function numerosEdicion(stocks: { pallet: number | null; shared?: boolean }[]) {
+  const paletas = stocks
+    .filter((stock) => stock.pallet != null && stock.shared !== true)
+    .map((stock) => stock.pallet as number)
+    .sort((a, b) => a - b);
+  const contiguas = paletas.length > 0 && paletas.every((numero, index) => numero === paletas[0] + index);
+  if (!contiguas) return { inicial: 1, reservadas: 0 };
+  return { inicial: paletas[0], reservadas: paletas.length };
 }

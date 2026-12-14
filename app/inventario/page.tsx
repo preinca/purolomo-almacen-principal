@@ -4,12 +4,12 @@ import { AllergenMark } from "@/components/allergen-mark";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status-pill";
 import { describeLocations, expiryPhrase, formatDate, formatInt, formatQty } from "@/lib/format";
-import { getLots } from "@/lib/store";
+import { getInventario } from "@/lib/store";
 
 export default async function InventarioPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const params = await searchParams;
   const query = params.q ?? "";
-  const rows = await getLots(query);
+  const { rows, balance } = await getInventario(query);
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-6xl gap-6">
       <PageHeader title="Inventario" lede="Cada lote conserva su identidad. El porcentaje es el saldo que sigue disponible sobre lo recibido." />
@@ -22,7 +22,7 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
           Buscar
         </button>
       </form>
-      {rows.length > 0 ? <AvailabilitySummary rows={rows} title={query ? "Disponible en esta búsqueda" : "Disponible"} /> : null}
+      {rows.length > 0 ? <AvailabilitySummary rows={rows} title={query ? "Disponible en esta búsqueda" : "Disponible"} balance={balance} /> : null}
       {rows.length === 0 ? (
         <p className="rounded-xl border border-line bg-card px-4 py-6 text-sm md:hidden">No hay lotes con ese criterio.</p>
       ) : (

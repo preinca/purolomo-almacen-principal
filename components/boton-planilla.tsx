@@ -103,6 +103,7 @@ function mostrarVistaPrevia(ventana: Window, referencia: { lotIds?: string[]; pa
       ventana.removeEventListener("afterprint", anotar);
       void registrarImpresion(referencia).then((resultado) => {
         if (!resultado.ok) ventana.alert(resultado.error);
+        else ventana.opener?.location.reload();
         ventana.close();
       });
     };

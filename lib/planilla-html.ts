@@ -287,8 +287,9 @@ export function htmlDePlanilla(archivo: Uint8Array) {
       `<section class="pagina"><div class="hoja" style="width:${pagina.ancho}px;height:${pagina.alto}px;left:${x}px;top:${y}px">${pagina.cuerpo}</div></section>`,
     );
   }
-  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title>22-LIF-018</title><style>
+  return `<!DOCTYPE html><html lang="es"><head><meta charset="utf-8"><title></title><style>
 @page{size:letter portrait;margin:0.35in}
+@page{@top-left{content:""}@top-center{content:""}@top-right{content:""}@bottom-left{content:""}@bottom-center{content:""}@bottom-right{content:""}}
 html,body{margin:0;padding:0;background:#fff}
 .pagina{position:relative;width:7.8in;height:10.2in;overflow:hidden;break-after:page;page-break-after:always;break-inside:avoid;page-break-inside:avoid}
 .pagina,.pagina *{print-color-adjust:exact;-webkit-print-color-adjust:exact}
