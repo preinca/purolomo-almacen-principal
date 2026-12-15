@@ -51,7 +51,7 @@ export async function leerFirma(token: string | undefined | null): Promise<Sesio
   const esperada = await firmar(cuerpo);
   if (!igual(firma, esperada)) return null;
   try {
-    const datos = JSON.parse(new TextDecoder().decode(base64urlToBytes(cuerpo))) as Sesion & { rango: string };
+    const datos = JSON.parse(new TextDecoder().decode(base64urlToBytes(cuerpo))) as Omit<Sesion, "rango"> & { rango: string };
     if (!Number.isFinite(datos.exp) || datos.exp < Date.now()) return null;
     const rango = datos.rango === "recepcionista" ? "pesador" : datos.rango;
     if (rango !== "administrador" && rango !== "consulta" && rango !== "pesador" && rango !== "calidad") return null;
