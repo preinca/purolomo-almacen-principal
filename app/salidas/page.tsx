@@ -33,11 +33,11 @@ export default async function SalidasPage({ searchParams }: { searchParams: Prom
       <Banner code={params.ok} error={params.error} />
       {parcial && parcialQr ? <PartialLabelCard label={{ ...parcial, qr: parcialQr }} /> : null}
       {destino === "descarte" ? (
-        opera ? <ExitScanner destination="descarte" /> : <p className="panel text-sm text-stone-700">Puedes ver el descarte. Marcar la salida corresponde al pesador.</p>
+        opera ? <ExitScanner destination="descarte" /> : <p className="panel text-sm text-stone-700">Puedes ver el descarte. Marcar la salida corresponde al almacenista.</p>
       ) : destino ? (
         <>
           <DispatchPicker products={data.products} selected={data.product?.id ?? ""} destino={destino} />
-          {opera ? <ExitScanner destination={destino} /> : <p className="text-sm text-stone-700">Puedes consultar las salidas. Marcarlas corresponde al pesador, y Calidad las aprueba en la bandeja.</p>}
+          {opera ? <ExitScanner destination={destino} /> : <p className="text-sm text-stone-700">Puedes consultar las salidas. Marcarlas corresponde al almacenista, y Calidad las aprueba en la bandeja.</p>}
           <SalidaFefo
             destino={destino}
             opera={opera}

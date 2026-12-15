@@ -7,7 +7,7 @@ import { PartialLabelCard } from "@/components/partial-label-card";
 import { TrayActions } from "@/components/tray-actions";
 import { puedeAprobarSalida } from "@/lib/acceso";
 import { destinoLabel } from "@/lib/destinos";
-import { formatInt, formatLocation, formatQty, formatWhen } from "@/lib/format";
+import { cifrasPaleta, formatInt, formatLocation, formatQty, formatWhen } from "@/lib/format";
 import { partialQrPayload } from "@/lib/qr";
 import { getExitTray, getPartialLabel } from "@/lib/store";
 import { exigirSesion } from "@/lib/usuarios";
@@ -52,7 +52,7 @@ export default async function BandejaPage({
                     {item.lotId}
                   </Link>
                   <p className="mt-1 text-sm text-stone-600">
-                    {item.shared ? "Sobrante · comparte casillero" : item.pallet != null ? `Paleta ${String(item.pallet).padStart(2, "0")}` : "Paleta"}
+                    {item.shared ? "Sobrante · comparte casillero" : item.pallet != null ? `Paleta ${cifrasPaleta(item.pallet)}` : "Paleta"}
                     {" · "}
                     {destinoLabel(item.destination)}
                   </p>

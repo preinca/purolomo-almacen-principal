@@ -80,10 +80,10 @@ function amountText(measure: Availability, value: number) {
   return formatKg(value);
 }
 
-const BALANCE: Record<Measure, { formula: string; totales: string; despachados: string; reales: string }> = {
-  kg: { formula: "kgT − kgD = KgR", totales: "kg totales", despachados: "kg despachados", reales: "kg reales" },
-  m: { formula: "mT − mD = mR", totales: "metros totales", despachados: "metros despachados", reales: "metros reales" },
-  u: { formula: "uT − uD = uR", totales: "unidades totales", despachados: "unidades despachadas", reales: "unidades reales" },
+const BALANCE: Record<Measure, { totales: string; despachados: string; reales: string }> = {
+  kg: { totales: "kg totales", despachados: "kg despachados", reales: "kg reales" },
+  m: { totales: "metros totales", despachados: "metros despachados", reales: "metros reales" },
+  u: { totales: "unidades totales", despachados: "unidades despachadas", reales: "unidades reales" },
 };
 
 export function AvailabilitySummary({
@@ -168,8 +168,7 @@ function BalanceLinea({ balance }: { balance: BalanceProducto }) {
   ];
   return (
     <div className="mt-4 border-t border-line pt-3">
-      <p className="text-sm font-semibold text-ink">{texto.formula}</p>
-      <div className="mt-2 grid grid-cols-3 gap-2 sm:gap-3">
+      <div className="grid grid-cols-3 gap-2 sm:gap-3">
         {cifras.map((cifra) => (
           <figure key={cifra.titulo} className="min-w-0">
             <figcaption className="text-xs font-semibold text-stone-700">{cifra.titulo}</figcaption>

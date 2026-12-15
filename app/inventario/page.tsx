@@ -1,27 +1,20 @@
 import Link from "next/link";
 import { AvailabilitySummary, RemainingMeter } from "@/components/availability";
+import { BusquedaInventario } from "@/components/busqueda-inventario";
 import { AllergenMark } from "@/components/allergen-mark";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status-pill";
-import { describeLocations, expiryPhrase, formatDate, formatInt, formatQty } from "@/lib/format";
+import { cifrasPaleta, describeLocations, expiryPhrase, formatDate, formatInt, formatQty } from "@/lib/format";
 import { getInventario } from "@/lib/store";
 
 export default async function InventarioPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
   const params = await searchParams;
   const query = params.q ?? "";
-  const { rows, balance } = await getInventario(query);
+  const { rows, balance, opciones } = await getInventario(query);
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-6xl gap-6">
       <PageHeader title="Inventario" lede="Cada lote conserva su identidad. El porcentaje es el saldo que sigue disponible sobre lo recibido." />
-      <form className="flex flex-col gap-2 sm:flex-row sm:flex-wrap" action="/inventario">
-        <label className="sr-only" htmlFor="q">
-          Buscar
-        </label>
-        <input id="q" className="field mt-0 w-full text-base sm:max-w-md sm:text-sm" name="q" defaultValue={query} placeholder="Lote, producto o ubicación" enterKeyHint="search" />
-        <button className="btn w-full sm:w-auto" type="submit">
-          Buscar
-        </button>
-      </form>
+      <BusquedaInventario query={query} opciones={opciones} />
       {rows.length > 0 ? <AvailabilitySummary rows={rows} title={query ? "Disponible en esta búsqueda" : "Disponible"} balance={balance} /> : null}
       {rows.length === 0 ? (
         <p className="rounded-xl border border-line bg-card px-4 py-6 text-sm md:hidden">No hay lotes con ese criterio.</p>
@@ -123,7 +116,7 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
 function LocationCell({ locations }: { locations: { locationId: string; pallet: number | null }[] }) {
   const summary = describeLocations(locations);
   const single = locations.length === 1 ? locations[0] : null;
-  const title = single?.pallet != null ? `P${String(single.pallet).padStart(2, "0")} ${summary.title}` : summary.title;
+  const title = single?.pallet != null ? `P${cifrasPaleta(single.pallet)} ${summary.title}` : summary.title;
   return (
     <div>
       <p className="font-mono text-sm font-semibold">{title}</p>

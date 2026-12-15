@@ -1,4 +1,4 @@
-import { formatDate, formatInt, formatLocation } from "@/lib/format";
+import { cifrasPaleta, formatDate, formatInt, formatLocation } from "@/lib/format";
 import { parsePasillo } from "@/lib/warehouse";
 
 type Fila = {
@@ -60,7 +60,7 @@ export function PlacementList({
             <div className="min-w-0">
               <p className="font-mono text-base font-semibold">{fila.locationId}</p>
               <p className="text-xs text-[#3a3a3a]">{formatLocation(fila.locationId)}</p>
-              <p className="mt-1 font-mono text-sm font-semibold tabular-nums">{fila.shared ? "Sobrante" : fila.pallet == null ? "Paleta —" : `Paleta ${String(fila.pallet).padStart(2, "0")}`}</p>
+              <p className="mt-1 font-mono text-sm font-semibold tabular-nums">{fila.shared ? "Sobrante" : fila.pallet == null ? "Paleta —" : `Paleta ${cifrasPaleta(fila.pallet)}`}</p>
               <p className="break-words text-sm">{materia}</p>
             </div>
           </li>
@@ -83,7 +83,7 @@ export function PlacementList({
                   <span className="inline-block h-4 w-4 rounded-sm border-2 border-[#071422]" aria-hidden="true" />
                   <span className="sr-only">Casilla para marcar</span>
                 </td>
-                <td className="font-mono text-base font-semibold tabular-nums">{fila.shared ? "Sobrante" : fila.pallet == null ? "—" : String(fila.pallet).padStart(2, "0")}</td>
+                <td className="font-mono text-base font-semibold tabular-nums">{fila.shared ? "Sobrante" : fila.pallet == null ? "—" : cifrasPaleta(fila.pallet)}</td>
                 <td>{materia}</td>
                 <td>
                   <p className="font-mono text-base font-semibold">{fila.locationId}</p>

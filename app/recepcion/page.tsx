@@ -25,7 +25,7 @@ export default async function RecepcionPage() {
       ) : puedeRecepcion(sesion.rango) ? (
         <ReceiveForm products={data.products} suppliers={data.suppliers} today={data.today} freeSlots={data.capacity.free} unavailable={data.unavailable} occupied={data.occupied} numeroInicial={data.siguientePaleta} siguienteLibre={data.siguientePaleta} />
       ) : (
-        <p className="panel text-sm text-stone-700">Puedes consultar la recepción. Registrar entradas corresponde a Recepción.</p>
+        <p className="panel text-sm text-stone-700">Puedes consultar la recepción. Registrar entradas corresponde al administrador.</p>
       )}
     </div>
   );

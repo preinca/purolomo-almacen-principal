@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { formatInt } from "@/lib/format";
+import { cifrasPaleta, formatInt } from "@/lib/format";
 import type { Level } from "@/lib/types";
-import { DEPTH_COUNT, LEVELS, PASILLO_COUNT, RACK_COUNT, esPasillo, fillFromOrigin, locationId, pasilloId } from "@/lib/warehouse";
+import { DEPTH_COUNT, LEVELS, PASILLO_COUNT, RACK_COUNT, avisoUbicacionParcial, cabeEnParcial, esPasillo, fillReception, locationId, pasilloId } from "@/lib/warehouse";
 
 const LEVEL_NAME: Record<Level, string> = {
   A: "Nivel A · piso",
@@ -25,6 +25,7 @@ export function LocationPicker({
   sinPasillo = false,
   listoLabel = "Listo",
   numeroDe,
+  parcialDesde = null,
 }: {
   open: boolean;
   palletTotal: number;
@@ -38,9 +39,11 @@ export function LocationPicker({
   sinPasillo?: boolean;
   listoLabel?: string;
   numeroDe?: (index: number) => number;
+  parcialDesde?: number | null;
 }) {
   const [rack, setRack] = useState<number | null>(null);
   const [pasillos, setPasillos] = useState(false);
+  const [rechazo, setRechazo] = useState<string | null>(null);
   const taken = useMemo(() => new Set(unavailable), [unavailable]);
   const chosen = useMemo(() => new Set(value), [value]);
   const racks = useMemo(() => {
@@ -71,11 +74,13 @@ export function LocationPicker({
   }, [rack, taken]);
   const pending = Math.max(0, palletTotal - value.length);
   const freeLeft = racks.reduce((sum, item) => sum + item.free, 0);
+  const siguienteEsParcial = parcialDesde != null && value.length >= parcialDesde && pending > 0;
 
   useEffect(() => {
     if (open) {
       setRack(null);
       setPasillos(false);
+      setRechazo(null);
     }
   }, [open]);
 
@@ -95,14 +100,33 @@ export function LocationPicker({
 
   if (!open) return null;
 
+  function aplicar(ids: string[]) {
+    if (parcialDesde == null) {
+      setRechazo(null);
+      onChange(ids);
+      return;
+    }
+    const limpias: string[] = [];
+    let aviso: string | null = null;
+    for (const id of ids) {
+      if (limpias.length >= parcialDesde && !cabeEnParcial(id)) {
+        aviso = avisoUbicacionParcial(id);
+        continue;
+      }
+      limpias.push(id);
+    }
+    setRechazo(aviso);
+    onChange(limpias);
+  }
+
   function toggle(id: string) {
     const base = value.length > 0 && value.every((item) => esPasillo(item)) ? [] : value;
     if (base.includes(id)) {
-      onChange(base.filter((item) => item !== id));
+      aplicar(base.filter((item) => item !== id));
       return;
     }
     if (base.length >= palletTotal) return;
-    onChange([...base, id]);
+    aplicar([...base, id]);
   }
 
   function elegirPasillo(numero: number) {
@@ -143,6 +167,14 @@ export function LocationPicker({
           {notice ? (
             <p role="status" className="mb-4 rounded-md border border-[#1f6b4a] bg-[#eef6f1] px-3 py-2 text-sm leading-6 text-[#143d2c]">
               {notice}
+            </p>
+          ) : null}
+          {parcialDesde != null ? (
+            <p className="mb-4 text-sm leading-6 text-stone-700">Las paletas del arreglo parcial solo se guardan en los niveles A y B, o en el pasillo.</p>
+          ) : null}
+          {rechazo ? (
+            <p role="status" className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-950">
+              {rechazo}
             </p>
           ) : null}
           {pasillos ? (
@@ -206,6 +238,11 @@ export function LocationPicker({
           ) : (
             <div className="grid gap-4">
               <p className="text-sm text-stone-700">Los casilleros libres van del piso hacia arriba, y en cada nivel de la profundidad 01 a la 42.</p>
+              {siguienteEsParcial && slots.every((slot) => slot.level !== "A" && slot.level !== "B") ? (
+                <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-950">
+                  En este rack no quedan casilleros en A o B para la paleta del arreglo parcial. Elige otro rack o el pasillo.
+                </p>
+              ) : null}
               {pending > 0 && rackFree === 0 ? (
                 <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-950">
                   {single
@@ -227,16 +264,18 @@ export function LocationPicker({
                       {levelSlots.map((slot) => {
                         const index = value.indexOf(slot.id);
                         const selected = index >= 0;
+                        const cerrado = !selected && siguienteEsParcial && (slot.level === "C" || slot.level === "D");
                         return (
                           <button
                             key={slot.id}
                             type="button"
                             aria-pressed={selected}
-                            className={selected ? "rounded-md bg-copper px-2 py-2 text-xs font-semibold text-white" : "rounded-md bg-[#e7eef4] px-2 py-2 text-xs font-semibold text-ink hover:bg-[#d5e3ef]"}
+                            disabled={cerrado}
+                            className={selected ? "rounded-md bg-copper px-2 py-2 text-xs font-semibold text-white" : cerrado ? "cursor-not-allowed rounded-md bg-[#e7eef4] px-2 py-2 text-xs font-semibold text-stone-400" : "rounded-md bg-[#e7eef4] px-2 py-2 text-xs font-semibold text-ink hover:bg-[#d5e3ef]"}
                             onClick={() => toggle(slot.id)}
                           >
                             <span className="block font-mono">{slot.level}{String(slot.depth).padStart(2, "0")}</span>
-                            {selected ? <span className="block">Paleta {String((numeroDe ?? ((posicion) => posicion + 1))(index)).padStart(2, "0")}</span> : null}
+                            {selected ? <span className="block">Paleta {cifrasPaleta((numeroDe ?? ((posicion) => posicion + 1))(index))}</span> : null}
                           </button>
                         );
                       })}
@@ -269,7 +308,7 @@ export function LocationPicker({
                 className="btn"
                 type="button"
                 disabled={palletTotal === 0 || freeLeft === 0}
-                onClick={() => onFill?.(fillFromOrigin(palletTotal, unavailable))}
+                onClick={() => onFill?.(fillReception(palletTotal, unavailable, parcialDesde ?? palletTotal))}
               >
                 Ordenar automáticamente
               </button>

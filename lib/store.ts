@@ -2,12 +2,12 @@ import fs from "node:fs";
 import path from "node:path";
 import { daysAgoISO, isISODate, sinVencimiento, todayISO } from "./dates";
 import { destinoLabel } from "./destinos";
-import { medidaDe } from "./format";
+import { cifrasPaleta, medidaDe } from "./format";
 import { loteEsAlergeno, nombreEsAisladoDeSoya, productoEsAlergeno } from "./alergenos";
 import type { FilaCodigoGp } from "./codigos-gp-excel";
 import { leerFilasCodigosGp, medidaEmpaquePorNombre, unidadPorDefecto } from "./codigos-gp-excel";
 import type { PaletaMapeo } from "./mapeo-excel";
-import { planReception, sameWeight, weightGapMessage } from "./pallets";
+import { inicioArregloParcial, planReception, sameWeight, weightGapMessage } from "./pallets";
 import { parseLotQr } from "./qr";
 import type {
   Database,
@@ -42,6 +42,9 @@ import {
   capacityForRack,
   capacityFromSets,
   firstFree,
+  firstFreeOn,
+  avisoUbicacionParcial,
+  ubicacionParcialInvalida,
   locationId,
   lotStatus,
   esPasillo,
@@ -657,16 +660,53 @@ export type BalanceProducto = {
   real: number;
 };
 
-function balanceDeBusqueda(db: Database, query: string, rows: LotRow[]): BalanceProducto | null {
+function productoDeConsulta(db: Database, query: string) {
   const q = foldName(query.trim());
   if (!q) return null;
   const exactCode = db.products.filter((product) => foldName(product.code) === q);
+  if (exactCode.length === 1) return exactCode[0];
   const exactName = db.products.filter((product) => foldName(product.name) === q);
+  if (exactName.length === 1) return exactName[0];
   const parcial = db.products.filter((product) => foldName(product.code).includes(q) || foldName(product.name).includes(q));
-  const coinciden = exactCode.length === 1 ? exactCode : exactName.length === 1 ? exactName : parcial;
-  if (coinciden.length !== 1) return null;
-  const product = coinciden[0];
-  if (rows.length === 0 || rows.some((row) => row.productId !== product.id)) return null;
+  return parcial.length === 1 ? parcial[0] : null;
+}
+
+export type OpcionInventario = {
+  tipo: "producto" | "lote";
+  consulta: string;
+  titulo: string;
+  detalle: string;
+};
+
+function opcionesInventario(db: Database, rows: LotRow[]): OpcionInventario[] {
+  const products = productMap(db);
+  const vistos = new Set<string>();
+  const opciones: OpcionInventario[] = [];
+  const ordenadas = [...rows].sort((a, b) => a.productCode.localeCompare(b.productCode) || a.id.localeCompare(b.id));
+  for (const row of ordenadas) {
+    if (vistos.has(row.productId)) continue;
+    vistos.add(row.productId);
+    const product = products.get(row.productId);
+    const marcas = [product?.packaging ? "Empaque" : "Materia prima", row.allergen ? "Alérgeno" : ""].filter(Boolean);
+    opciones.push({
+      tipo: "producto",
+      consulta: row.productCode,
+      titulo: `${row.productCode} · ${row.productName}`,
+      detalle: marcas.join(" · "),
+    });
+  }
+  for (const row of [...rows].sort((a, b) => a.id.localeCompare(b.id))) {
+    opciones.push({
+      tipo: "lote",
+      consulta: row.id,
+      titulo: row.id,
+      detalle: `${row.productCode} · ${row.productName}`,
+    });
+  }
+  return opciones;
+}
+
+function balanceDeBusqueda(db: Database, product: Product): BalanceProducto {
   const lotIds = new Set(db.lots.filter((lot) => lot.productId === product.id).map((lot) => lot.id));
   const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
   let entrado = 0;
@@ -700,8 +740,20 @@ export async function getLots(query: string) {
 
 export async function getInventario(query: string) {
   const db = await readDb();
-  const rows = filtrarLotes(lotRows(db), query);
-  return { rows, balance: balanceDeBusqueda(db, query, rows) };
+  const todos = lotRows(db);
+  const q = foldName(query.trim());
+  const loteExacto = q ? todos.filter((row) => foldName(row.id) === q) : [];
+  const producto = loteExacto.length === 1 ? null : productoDeConsulta(db, query);
+  const rows = producto
+    ? todos.filter((row) => row.productId === producto.id)
+    : loteExacto.length === 1
+      ? loteExacto
+      : filtrarLotes(todos, query);
+  return {
+    rows,
+    balance: producto && rows.length > 0 ? balanceDeBusqueda(db, producto) : null,
+    opciones: opcionesInventario(db, todos),
+  };
 }
 
 export async function getLotDetail(id: string): Promise<LotDetail | null> {
@@ -1115,8 +1167,8 @@ function palletLabel(note: string) {
   if (!match) return null;
   const numero = Number(match[1]);
   const total = Number(match[2]);
-  if (numero > total) return String(numero);
-  return `${numero} de ${total}`;
+  if (numero > total) return cifrasPaleta(numero);
+  return `${cifrasPaleta(numero)} de ${total}`;
 }
 
 function slotRelation(movement: Movement, id: string) {
@@ -1645,7 +1697,13 @@ function assignChosen(occupied: Set<string>, blocked: Set<string>, locations: st
   return slots;
 }
 
-function assignPallets(occupied: Set<string>, blocked: Set<string>, count: number, requestedId: string | null) {
+function exigirParciales(locations: string[], desde: number | null) {
+  if (desde == null) return;
+  const mala = ubicacionParcialInvalida(locations, desde);
+  if (mala) fail(avisoUbicacionParcial(mala));
+}
+
+function assignPallets(occupied: Set<string>, blocked: Set<string>, count: number, requestedId: string | null, parcialDesde: number | null = null) {
   const slots: { locationId: string; temporary: boolean }[] = [];
   if (requestedId === PASILLO) {
     if (firstFree(occupied, blocked)) fail("Todavía hay ubicaciones libres. El pasillo se usa cuando los racks llegan al máximo.");
@@ -1660,7 +1718,8 @@ function assignPallets(occupied: Set<string>, blocked: Set<string>, count: numbe
     occupied.add(requestedId);
   }
   while (slots.length < count) {
-    const next = firstFree(occupied, blocked);
+    const parcial = parcialDesde != null && slots.length >= parcialDesde;
+    const next = parcial ? firstFreeOn(occupied, blocked, ["A", "B"]) : firstFree(occupied, blocked);
     if (!next) {
       slots.push({ locationId: PASILLO, temporary: true });
       continue;
@@ -1752,8 +1811,9 @@ export function receive(input: ReceiveInput) {
         if (!input.level || input.rack == null || input.depth == null) fail("Completa rack, nivel y profundidad.");
         requestedId = locationId(input.rack, input.level, input.depth);
       }
-      slots = assignPallets(occupied, blocked, plan.pallets.length, requestedId);
+      slots = assignPallets(occupied, blocked, plan.pallets.length, requestedId, inicioArregloParcial(plan));
     }
+    exigirParciales(slots.map((slot) => slot.locationId), inicioArregloParcial(plan));
     const lotId = validarNuevoLot(db, input.lotId, previo?.id);
     const now = new Date().toISOString();
     const paletasPrevias = previo
@@ -1948,7 +2008,7 @@ function applyDispatch(db: Database, stock: Stock, units: number, destination: E
       : freed
         ? `${label}. Ubicación liberada.`
         : partialLabelId
-          ? `${label}. Etiqueta ${partialLabelId} de salida parcial de la paleta ${pallet ? String(pallet).padStart(2, "0") + " · " : ""}${location}.`
+          ? `${label}. Etiqueta ${partialLabelId} de salida parcial de la paleta ${pallet ? cifrasPaleta(pallet) + " · " : ""}${location}.`
           : label;
   const nota = motivo ? `${note} Observación: ${motivo}` : note;
   const movementId = pushMovement(db, {
@@ -2547,6 +2607,7 @@ export function recibirConMateriales(input: {
       if (!sameWeight(plan.totalKg, input.host.totalKg)) fail(weightGapMessage(plan.totalKg, input.host.totalKg, hostMeasure));
       const slots = assignChosen(occupied, blocked, input.host.locations);
       if (slots.length !== plan.pallets.length) fail("Elige un casillero para cada paleta.");
+      exigirParciales(slots.map((slot) => slot.locationId), inicioArregloParcial(plan));
       if (algunaMisma && slots[0].temporary) fail("Para compartir la paleta elige un casillero del rack.");
       hostLocation = slots[0].locationId;
       if (!hostLot.weightPerUnit) hostLot.weightPerUnit = input.host.weightPerUnit ?? plan.pallets[0].weightPerUnit;
@@ -2666,6 +2727,7 @@ export function recibirConMateriales(input: {
       if (!sameWeight(plan.totalKg, material.totalKg)) fail(weightGapMessage(plan.totalKg, material.totalKg, measure));
       const slots = assignChosen(occupied, blocked, material.locations);
       if (slots.length !== plan.pallets.length) fail(`Elige un casillero para cada paleta de ${product.code}.`);
+      exigirParciales(slots.map((slot) => slot.locationId), inicioArregloParcial(plan));
       if (!lot.weightPerUnit) lot.weightPerUnit = material.weightPerUnit ?? plan.pallets[0].weightPerUnit;
       lot.unitsReceived = round3(lot.unitsReceived + plan.totalUnits);
       lot.palletCount = contarPaletas(db, lot.id) + plan.pallets.length;

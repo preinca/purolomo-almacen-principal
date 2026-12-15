@@ -30,6 +30,13 @@ export type ReceptionPlan =
       lines: PlanLine[];
     };
 
+export function inicioArregloParcial(plan: ReceptionPlan) {
+  if (!plan.ok) return null;
+  const primero = plan.lines.find((line) => line.shared !== true);
+  if (!primero || plan.pallets.length <= primero.count) return null;
+  return primero.count;
+}
+
 export function sameWeight(left: number, right: number) {
   return Math.abs(round3(left) - round3(right)) < 0.0005;
 }

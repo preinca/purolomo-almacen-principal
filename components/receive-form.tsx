@@ -8,9 +8,9 @@ import { AllergenMark } from "@/components/allergen-mark";
 import { LocationPicker } from "@/components/location-picker";
 import { ProductoCampo } from "@/components/producto-campo";
 import { ProveedorCampo } from "@/components/proveedor-campo";
-import { formatInt, formatLocation, formatQty, placementNotice } from "@/lib/format";
-import { esPasillo, parsePasillo } from "@/lib/warehouse";
-import { planReception, sameWeight, weightGapMessage } from "@/lib/pallets";
+import { cifrasPaleta, formatInt, formatLocation, formatQty, placementNotice } from "@/lib/format";
+import { avisoUbicacionParcial, esPasillo, parsePasillo, ubicacionParcialInvalida } from "@/lib/warehouse";
+import { inicioArregloParcial, planReception, sameWeight, weightGapMessage } from "@/lib/pallets";
 import type { ArregloBorrador, BorradorRecepcion, MaterialRecepcion } from "@/lib/recepcion-edicion";
 import type { Measure, Product } from "@/lib/types";
 
@@ -344,7 +344,9 @@ export function ReceiveForm({
       ]
     : [];
   const riderReady = !rider || shareOptions.some((option) => option.id === riderLocation);
-  const locationsReady = enLineas ? placed.length === 1 : palletTotal > 0 && classicPlaced.length === palletTotal && riderReady;
+  const parcialDesde = enLineas ? null : inicioArregloParcial(plan);
+  const malaParcial = parcialDesde == null ? null : ubicacionParcialInvalida(placed, parcialDesde);
+  const locationsReady = enLineas ? placed.length === 1 : palletTotal > 0 && classicPlaced.length === palletTotal && riderReady && malaParcial == null;
   const destinosUbicacion = ubicarPorMaterial
     ? [
         {
@@ -829,6 +831,9 @@ export function ReceiveForm({
             Elige un rack y después cada casillero libre, uno por paleta. Si prefieres dejarlas temporalmente, abre la elección y usa Pasillo.
           </p>
         )}
+        {parcialDesde != null ? (
+          <p className="mt-2 text-sm leading-6 text-stone-700">Las paletas del arreglo parcial solo se guardan en los niveles A y B, o en el pasillo.</p>
+        ) : null}
         <button className="btn-quiet mt-3" type="button" disabled={ubicarPorMaterial ? destinosUbicacion.every((item) => item.paletas === 0) : palletTotal === 0} onClick={() => (ubicarPorMaterial ? setSelector(true) : setObjetivo("host"))}>
           {ubicarPorMaterial ? "Elegir ubicación" : (enLineas ? placed.length : chosen.length) > 0 ? "Cambiar ubicación" : "Elegir ubicación"}
         </button>
@@ -850,7 +855,7 @@ export function ReceiveForm({
           <ul className="mt-3 flex flex-wrap gap-2">
             {placed.map((id, index) => (
               <li key={`${id}-${index}`} className="rounded-md bg-paper px-2 py-1 font-mono text-xs">
-                P{String(numeroPaleta(index, 0, numeroInicial, paletasReservadas, siguienteLibre)).padStart(2, "0")} · {esPasillo(id) ? formatLocation(id) : id}
+                P{cifrasPaleta(numeroPaleta(index, 0, numeroInicial, paletasReservadas, siguienteLibre))} · {esPasillo(id) ? formatLocation(id) : id}
               </li>
             ))}
           </ul>
@@ -870,6 +875,7 @@ export function ReceiveForm({
         {enPasillo && placed.length === palletTotal ? (
           <p className="mt-2 text-sm leading-6">Las ubicaciones en Pasillo son temporales, recuerde reacomodarlas en un casillero.</p>
         ) : null}
+        {malaParcial ? <p className="mt-2 text-sm text-red-900">{avisoUbicacionParcial(malaParcial)}</p> : null}
         {rider ? (
           <div className="mt-4 grid gap-2 border-t border-line pt-4">
             <label className="block text-sm font-medium">
@@ -934,6 +940,7 @@ export function ReceiveForm({
         single={objetivo === "host" && enLineas}
         sinPasillo={objetivo === "host" && (enLineas || algunaMisma)}
         numeroDe={(index) => numeroPaleta(index, previasDe(objetivo, palletTotal, materiales, products), numeroInicial, paletasReservadas, siguienteLibre)}
+        parcialDesde={objetivo === "host" ? parcialDesde : inicioArregloParcial(planDeMaterial(materiales.find((item) => item.key === objetivo), products.find((item) => item.id === materiales.find((material) => material.key === objetivo)?.productId)))}
         onChange={(next) => {
           if (objetivo === "host") {
             setPlacementNote(null);
@@ -1164,6 +1171,8 @@ function cierreRecepcion(args: {
     for (const id of args.placed) ocupar(id);
     totales.set(args.measure, (totales.get(args.measure) ?? 0) + args.plan.totalKg);
     if (!args.locationsReady) aviso = aviso ?? "Falta un casillero para cada paleta.";
+    const mala = ubicacionParcialInvalida(args.placed, inicioArregloParcial(args.plan) ?? args.placed.length);
+    if (mala) aviso = aviso ?? avisoUbicacionParcial(mala);
   }
   if (args.materiales.some((item) => item.donde === "misma") && args.placed.some((id) => esPasillo(id))) {
     aviso = aviso ?? "Para compartir la paleta elige un casillero del rack.";
@@ -1205,6 +1214,8 @@ function cierreRecepcion(args: {
     casilleros += plan.pallets.length;
     totales.set(medida, (totales.get(medida) ?? 0) + plan.totalKg);
     if (material.locations.length !== plan.pallets.length) aviso = aviso ?? `Falta un casillero para cada paleta de ${nombre}.`;
+    const mala = ubicacionParcialInvalida(material.locations, inicioArregloParcial(plan) ?? material.locations.length);
+    if (mala) aviso = aviso ?? avisoUbicacionParcial(mala);
     for (const id of material.locations) ocupar(id);
     lineas.push({
       key: `propia-${material.key}`,

@@ -4,8 +4,8 @@ import os from "node:os";
 import path from "node:path";
 import { addDays, todayISO } from "../lib/dates";
 import { lotQrPayload, parseLotQr, partialQrPayload } from "../lib/qr";
-import { MAX_CAPACITY, allLocationIds, fillFromOrigin, rankFefo, resolveAssignment, round3 } from "../lib/warehouse";
-import { menuDe, puedeEntrar } from "../lib/acceso";
+import { MAX_CAPACITY, allLocationIds, fillFromOrigin, fillReception, rankFefo, resolveAssignment, round3, ubicacionParcialInvalida } from "../lib/warehouse";
+import { menuDe, nombreRango, puedeAprobarSalida, puedeEntrar, puedeRecepcion, puedeReubicar, puedeSalida } from "../lib/acceso";
 import { placementNotice } from "../lib/format";
 import { planReception } from "../lib/pallets";
 
@@ -28,6 +28,14 @@ assert.deepEqual(resolveAssignment({ requestedId: null, suggestedId: null }), { 
 assert.equal(MAX_CAPACITY, 2688);
 assert.deepEqual(fillFromOrigin(2, ["01A01"]), ["01A02", "01A03"]);
 assert.equal(fillFromOrigin(1, allLocationIds()).length, 0);
+assert.deepEqual(fillReception(2, ["01A01", "01A02", "01B01"], 1), ["01A03", "01A04"]);
+const abRack1 = Array.from({ length: 42 }, (_, index) => {
+  const depth = String(index + 1).padStart(2, "0");
+  return [`01A${depth}`, `01B${depth}`];
+}).flat();
+assert.deepEqual(fillReception(2, abRack1, 1), ["01C01", "02A01"]);
+assert.equal(ubicacionParcialInvalida(["01C01", "PASILLO-1"], 1), null);
+assert.equal(ubicacionParcialInvalida(["01A01", "01D02"], 1), "01D02");
 assert.equal(fillFromOrigin(169, [])[168], "02A01");
 assert.match(placementNotice(["01A01", "01A02", "02A01"]), /rack 01 se llenó/i);
 assert.match(placementNotice(["01A01"]), /01A01|piso A/i);
@@ -48,7 +56,8 @@ const rawRider = planReception({
   exceptions: [{ count: 0, units: 1, weightPerUnit: 1 }],
 });
 assert.equal(rawRider.ok, false);
-assert.equal(lotQrPayload("lt-1", "01a01", 3), "LT-1|01A01|03");
+assert.equal(lotQrPayload("lt-1", "01a01", 3), "LT-1|01A01|000003");
+assert.deepEqual(parseLotQr("LT-1|01A01|000003"), { lotId: "LT-1", locationId: "01A01", pallet: 3 });
 assert.deepEqual(parseLotQr("LT-1|01A01|03"), { lotId: "LT-1", locationId: "01A01", pallet: 3 });
 assert.equal(parseLotQr("LT-1|01A01").pallet, null);
 assert.throws(() => parseLotQr("PARCIAL|SP-1|LT-1|01A01|01|2|25.000|50.000"), /parcial/i);
@@ -59,6 +68,20 @@ assert.equal(puedeEntrar("calidad", "/salidas"), true);
 assert.equal(puedeEntrar("consulta", "/bandeja"), true);
 assert.equal(puedeEntrar("consulta", "/salidas"), false);
 assert.equal(puedeEntrar("pesador", "/bandeja"), true);
+assert.equal(puedeEntrar("pesador", "/salidas"), true);
+assert.equal(puedeEntrar("pesador", "/recepcion"), true);
+assert.equal(puedeEntrar("pesador", "/usuarios"), true);
+assert.equal(puedeEntrar("consulta", "/recepcion"), false);
+assert.equal(puedeEntrar("consulta", "/usuarios"), false);
+assert.equal(nombreRango("pesador"), "Almacenista");
+assert.equal(puedeSalida("pesador"), true);
+assert.equal(puedeAprobarSalida("pesador"), false);
+assert.equal(puedeReubicar("pesador"), true);
+assert.equal(puedeRecepcion("pesador"), false);
+const enlacesAlmacen = menuDe("pesador").flatMap((grupo) => grupo.links.map((enlace) => enlace.href));
+assert.ok(enlacesAlmacen.includes("/salidas"));
+assert.ok(enlacesAlmacen.includes("/recepcion"));
+assert.ok(enlacesAlmacen.includes("/usuarios"));
 const enlacesCalidad = menuDe("calidad").flatMap((grupo) => grupo.links.map((enlace) => enlace.href));
 assert.ok(enlacesCalidad.includes("/bandeja"));
 assert.ok(enlacesCalidad.includes("/mapa"));
@@ -269,7 +292,7 @@ async function main() {
   assert.equal((await store.getHistory("salida")).find((row) => row.lotId === batch.lotId && row.locationId === "08A04")?.weight, 750);
   const slotHistory = (await store.getSlotHistory("08A04"));
   assert.equal(slotHistory?.stays[0]?.status, "salida");
-  assert.equal(slotHistory?.stays[0]?.palletLabel, "6");
+  assert.equal(slotHistory?.stays[0]?.palletLabel, "000006");
   assert.equal(slotHistory?.stays[0]?.productName, "Prueba");
   assert.equal((await store.getLotDetail(batch.lotId))?.weightAvailable, 1000);
 
@@ -374,6 +397,43 @@ async function main() {
   assert.equal(sojaParcial.balance?.despachado, 10);
   assert.equal(sojaParcial.balance?.real, 10);
   assert.equal((await store.getInventario("soya")).balance, null);
+  const soloLote = await store.getInventario(soyaIn.lotId);
+  assert.equal(soloLote.rows.length, 1);
+  assert.equal(soloLote.rows[0]?.id, soyaIn.lotId);
+  assert.equal(soloLote.balance, null);
+  assert.equal(soja.opciones.some((item) => item.tipo === "producto" && item.consulta === "MP-SOYA"), true);
+  assert.equal(soja.opciones.some((item) => item.tipo === "lote" && item.consulta === soyaIn.lotId), true);
+  await store.unblockSlots(["16A01", "16B01", "16C01"]);
+  await assert.rejects(
+    () =>
+      store.receive(
+        reception(1, 10, {
+          totalKg: 20,
+          palletCount: 1,
+          unitsPerPallet: 1,
+          exceptions: [{ count: 1, units: 1, weightPerUnit: 10 }],
+          mode: "slots",
+          locations: ["16A01", "16C01"],
+        }),
+      ),
+    (error: unknown) => error instanceof store.StoreError && /nivel A/i.test(error.message),
+  );
+  const parcialEnPasillo = await store.receive(
+    reception(1, 10, {
+      totalKg: 20,
+      palletCount: 1,
+      unitsPerPallet: 1,
+      exceptions: [{ count: 1, units: 1, weightPerUnit: 10 }],
+      mode: "slots",
+      locations: ["16A01", "PASILLO-4"],
+    }),
+  );
+  assert.deepEqual(
+    (await store.getLotDetail(parcialEnPasillo.lotId))?.stocks.map((stock) => stock.locationId),
+    ["16A01", "PASILLO-4"],
+  );
+  const normalEnC = await store.receive(reception(1, 10, { mode: "slots", locations: ["16C01"] }));
+  assert.equal((await store.getLotDetail(normalEnC.lotId))?.stocks[0]?.locationId, "16C01");
   assert.match(soyaDetail?.movements[0]?.note ?? "", /al[eé]rgeno/i);
   const plain = await store.createProduct({ code: "MP-SAL", name: "Sal", unit: "saco", allergen: false });
   assert.equal(plain.allergen, false);

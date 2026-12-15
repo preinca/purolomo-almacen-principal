@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
+import { cifrasPaleta, formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
 import { esPasillo } from "@/lib/warehouse";
 import { BotonPlanilla } from "@/components/boton-planilla";
 import { enlacePlanilla } from "@/lib/planilla-enlace";
@@ -33,12 +33,12 @@ export function LabelCard({ label }: { label: EtiquetaVista }) {
   const paleta = label.shared
     ? "Sobrante"
     : label.pallet != null && total > 1 && label.pallet <= total
-      ? `${label.pallet} de ${total}`
+      ? `${cifrasPaleta(label.pallet)} de ${total}`
       : label.pallet != null
-        ? String(label.pallet)
+        ? cifrasPaleta(label.pallet)
         : "—";
   const measure = label.measure ?? "kg";
-  const archivo = `qr-${label.lotId}${label.pallet != null ? `-p${String(label.pallet).padStart(2, "0")}` : ""}.png`;
+  const archivo = `qr-${label.lotId}${label.pallet != null ? `-p${cifrasPaleta(label.pallet)}` : ""}.png`;
   return (
     <article className="solo-pantalla break-inside-avoid rounded-xl border border-line bg-white p-4 text-[#071422]">
       <div className="flex items-start justify-between gap-3 border-b border-line pb-2">

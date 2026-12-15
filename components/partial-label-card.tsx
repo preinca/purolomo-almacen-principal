@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { BotonPlanilla } from "@/components/boton-planilla";
 import { destinoLabel } from "@/lib/destinos";
-import { formatDate, formatInt, formatQty, formatLocation, formatWhen } from "@/lib/format";
+import { cifrasPaleta, formatDate, formatInt, formatQty, formatLocation, formatWhen } from "@/lib/format";
 import type { ExitDestination, Measure } from "@/lib/types";
 
 export type EtiquetaParcial = {
@@ -28,7 +28,7 @@ export type EtiquetaParcial = {
 export function PartialLabelCard({ label }: { label: EtiquetaParcial }) {
   const measure = label.measure ?? "kg";
   const pieza = measure === "m" || measure === "u" ? label.unit : "sacos";
-  const paleta = label.pallet != null && label.pallet > 0 ? String(label.pallet).padStart(2, "0") : "";
+  const paleta = label.pallet != null && label.pallet > 0 ? cifrasPaleta(label.pallet) : "";
   return (
     <>
       <article className="solo-impresion print-label print-parcial" data-etiqueta={label.id}>

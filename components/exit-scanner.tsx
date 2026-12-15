@@ -5,7 +5,7 @@ import type { Html5Qrcode } from "html5-qrcode";
 import Link from "next/link";
 import { dispatchScanned, previewQrDispatch, type TrayState } from "@/app/actions";
 import { AllergenMark } from "@/components/allergen-mark";
-import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
+import { cifrasPaleta, expiryPhrase, formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
 import type { Measure } from "@/lib/types";
 import type { ExitDestination } from "@/lib/types";
 
@@ -155,7 +155,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
           <p className="font-mono text-lg font-semibold">{preview.lotId}</p>
           <p>
             {preview.productCode} · {preview.productName}
-            {preview.shared ? " · Sobrante, comparte casillero" : preview.pallet != null ? ` · Paleta ${String(preview.pallet).padStart(2, "0")}` : ""}
+            {preview.shared ? " · Sobrante, comparte casillero" : preview.pallet != null ? ` · Paleta ${cifrasPaleta(preview.pallet)}` : ""}
           </p>
           {preview.allergen ? <p><AllergenMark /></p> : null}
           <p>

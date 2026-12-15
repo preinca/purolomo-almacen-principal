@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { unzipSync, zipSync, strFromU8, strToU8 } from "fflate";
 import QRCode from "qrcode";
+import { cifrasPaleta } from "./format";
 import { lotQrPayload } from "./qr";
 import { sinVencimiento } from "./dates";
 import { esPasillo, etiquetaPasillo } from "./warehouse";
@@ -74,7 +75,7 @@ function lugar(id: string) {
 }
 
 function referencia(paleta: PlanillaPaleta) {
-  const cual = paleta.shared || paleta.pallet === 0 ? "Sobrante" : paleta.pallet != null ? `Paleta ${String(paleta.pallet).padStart(2, "0")}` : "";
+  const cual = paleta.shared || paleta.pallet === 0 ? "Sobrante" : paleta.pallet != null ? `Paleta ${cifrasPaleta(paleta.pallet)}` : "";
   return [lugar(paleta.locationId), cual, paleta.composicion?.trim() ?? "", paleta.documentRef.trim()].filter(Boolean).join(" · ");
 }
 
@@ -82,7 +83,7 @@ function marcaDe(paleta: PlanillaPaleta) {
   const sitio = lugar(paleta.locationId);
   if (paleta.shared || paleta.pallet === 0) return [sitio, "Sobrante"].filter(Boolean);
   if (paleta.pallet == null) return [sitio].filter(Boolean);
-  const numero = String(paleta.pallet).padStart(2, "0");
+  const numero = cifrasPaleta(paleta.pallet);
   if (numero.length >= 5) return [sitio, "Paleta", numero].filter(Boolean);
   return [sitio, `Paleta ${numero}`].filter(Boolean);
 }
@@ -241,7 +242,7 @@ function dibujoConQr(dibujo: string, qr: ReturnType<typeof qrEnCantidades>, line
 }
 
 function nombreHoja(paleta: PlanillaPaleta, usados: Set<string>) {
-  const cual = paleta.shared || paleta.pallet === 0 ? "SOB" : paleta.pallet != null ? `P${String(paleta.pallet).padStart(2, "0")}` : "P";
+  const cual = paleta.shared || paleta.pallet === 0 ? "SOB" : paleta.pallet != null ? `P${cifrasPaleta(paleta.pallet)}` : "P";
   const base = `${cual} ${paleta.locationId}`.replace(/[\\/?*[\]:]/g, " ").trim().slice(0, 31) || "Paleta";
   let nombre = base;
   let extra = 2;

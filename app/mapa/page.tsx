@@ -4,10 +4,12 @@ import { PageHeader } from "@/components/page-header";
 import { RackOverview } from "@/components/rack-overview";
 import { formatLocation, rackCode } from "@/lib/format";
 import { getMap, listUnavailable } from "@/lib/store";
+import { puedeReubicar } from "@/lib/acceso";
 import { exigirSesion } from "@/lib/usuarios";
 
 export default async function MapaPage({ searchParams }: { searchParams: Promise<{ rack?: string }> }) {
   const sesion = await exigirSesion();
+  const mueve = puedeReubicar(sesion.rango);
   const params = await searchParams;
   const requested = Number(params.rack ?? "1");
   const data = await getMap(Number.isInteger(requested) ? requested : 1);
@@ -28,8 +30,8 @@ export default async function MapaPage({ searchParams }: { searchParams: Promise
       <MapBoard
         levels={data.levels}
         canBlock={sesion.rango === "administrador"}
-        canMove={sesion.rango === "administrador"}
-        unavailable={sesion.rango === "administrador" ? await listUnavailable() : []}
+        canMove={mueve}
+        unavailable={mueve ? await listUnavailable() : []}
       />
     </div>
   );

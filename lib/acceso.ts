@@ -1,6 +1,6 @@
-export type Rango = "administrador" | "consulta" | "recepcionista" | "pesador" | "calidad";
+export type Rango = "administrador" | "consulta" | "pesador" | "calidad";
 
-const TODOS: Rango[] = ["administrador", "consulta", "recepcionista", "pesador", "calidad"];
+const TODOS: Rango[] = ["administrador", "consulta", "pesador", "calidad"];
 
 const RUTAS_CONSULTA = ["/", "/inventario", "/mapa", "/vencimientos", "/productos", "/etiquetas", "/historial", "/bandeja"];
 const RUTAS_RECEPCION = ["/recepcion"];
@@ -10,14 +10,13 @@ export type Enlace = { href: string; label: string };
 
 export function nombreRango(rango: Rango) {
   if (rango === "administrador") return "Administrador";
-  if (rango === "recepcionista") return "Recepcionista";
-  if (rango === "pesador") return "Pesador";
+  if (rango === "pesador") return "Almacenista";
   if (rango === "calidad") return "Calidad";
   return "Consulta";
 }
 
 export function puedeRecepcion(rango: Rango) {
-  return rango === "administrador" || rango === "recepcionista";
+  return rango === "administrador";
 }
 
 export function puedeSalida(rango: Rango) {
@@ -25,11 +24,10 @@ export function puedeSalida(rango: Rango) {
 }
 
 export function puedeReubicar(rango: Rango) {
-  return rango === "administrador" || rango === "recepcionista";
+  return rango === "administrador" || rango === "pesador";
 }
 
 export function puedeAprobarSalida(rango: Rango) {
-  // Temporal, para pruebas: el administrador también aprueba la bandeja.
   return rango === "calidad" || rango === "administrador";
 }
 
@@ -41,7 +39,7 @@ export function puedeEntrar(rango: Rango, pathname: string) {
   if (rango === "administrador") return true;
   if (rango === "calidad") return pathname !== "/usuarios" && !pathname.startsWith("/usuarios/");
   if (coincide(RUTAS_CONSULTA, pathname)) return true;
-  if (rango === "recepcionista" && coincide(RUTAS_RECEPCION, pathname)) return true;
+  if (rango === "pesador" && (coincide(RUTAS_RECEPCION, pathname) || pathname === "/usuarios" || pathname.startsWith("/usuarios/"))) return true;
   if (rango === "pesador" && coincide(RUTAS_PESAJE, pathname)) return true;
   return false;
 }
@@ -52,7 +50,7 @@ export function menuDe(rango: Rango): { title: string; links: Enlace[] }[] {
     {
       title: "Operación",
       links: [
-        { href: "/recepcion", label: "Recepción", roles: ["administrador", "recepcionista", "calidad"] },
+        { href: "/recepcion", label: "Recepción", roles: ["administrador", "pesador", "calidad"] },
         { href: "/salidas", label: "Salidas", roles: ["administrador", "pesador", "calidad"] },
         { href: "/bandeja", label: "Bandeja de salida", roles: TODOS },
         { href: "/inventario", label: "Inventario", roles: TODOS },
@@ -70,7 +68,7 @@ export function menuDe(rango: Rango): { title: string; links: Enlace[] }[] {
         { href: "/historial/impresiones", label: "Historial de impresiones", roles: TODOS },
       ],
     },
-    { title: "Administración", links: [{ href: "/usuarios", label: "Usuarios", roles: ["administrador"] }] },
+    { title: "Administración", links: [{ href: "/usuarios", label: "Usuarios", roles: ["administrador", "pesador"] }] },
   ];
   return grupos
     .map((grupo) => ({

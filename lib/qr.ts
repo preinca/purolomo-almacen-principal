@@ -1,9 +1,10 @@
+import { cifrasPaleta } from "./format";
 import { esPasillo, parseLocation } from "./warehouse";
 
 export function lotQrPayload(lotId: string, locationId: string, pallet?: number | null) {
   const base = `${lotId.trim().toUpperCase()}|${locationId.trim().toUpperCase()}`;
   if (pallet == null || pallet < 0) return base;
-  return `${base}|${String(pallet).padStart(2, "0")}`;
+  return `${base}|${cifrasPaleta(pallet)}`;
 }
 
 export function partialQrPayload(label: {
@@ -15,7 +16,7 @@ export function partialQrPayload(label: {
   weightPerUnit: number;
   weight: number;
 }) {
-  const pallet = label.pallet != null && label.pallet > 0 ? String(label.pallet).padStart(2, "0") : "00";
+  const pallet = label.pallet != null && label.pallet > 0 ? cifrasPaleta(label.pallet) : cifrasPaleta(0);
   return [
     "PARCIAL",
     label.id.trim().toUpperCase(),
@@ -38,7 +39,7 @@ export function parseLotQr(raw: string) {
     if (!esPasillo(parts[1]) && !parseLocation(parts[1])) throw new Error("La ubicación del QR no existe en el mapa.");
     let pallet: number | null = null;
     if (parts.length === 3) {
-      if (!/^\d{1,4}$/.test(parts[2]) || Number(parts[2]) < 0) throw new Error("El QR no indica una paleta válida.");
+      if (!/^\d{1,6}$/.test(parts[2]) || Number(parts[2]) < 0) throw new Error("El QR no indica una paleta válida.");
       pallet = Number(parts[2]);
     }
     return { lotId: parts[0], locationId: parts[1], pallet };

@@ -24,8 +24,7 @@ export function UserForm() {
         Rango
         <select name="rango" defaultValue="consulta" className="field">
           <option value="consulta">Consulta</option>
-          <option value="recepcionista">Recepcionista</option>
-          <option value="pesador">Pesador</option>
+          <option value="pesador">Almacenista</option>
           <option value="calidad">Calidad</option>
           <option value="administrador">Administrador</option>
         </select>

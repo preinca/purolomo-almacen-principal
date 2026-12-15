@@ -51,13 +51,12 @@ export async function leerFirma(token: string | undefined | null): Promise<Sesio
   const esperada = await firmar(cuerpo);
   if (!igual(firma, esperada)) return null;
   try {
-    const datos = JSON.parse(new TextDecoder().decode(base64urlToBytes(cuerpo))) as Sesion;
+    const datos = JSON.parse(new TextDecoder().decode(base64urlToBytes(cuerpo))) as Sesion & { rango: string };
     if (!Number.isFinite(datos.exp) || datos.exp < Date.now()) return null;
-    if (datos.rango !== "administrador" && datos.rango !== "consulta" && datos.rango !== "recepcionista" && datos.rango !== "pesador" && datos.rango !== "calidad") {
-      return null;
-    }
+    const rango = datos.rango === "recepcionista" ? "pesador" : datos.rango;
+    if (rango !== "administrador" && rango !== "consulta" && rango !== "pesador" && rango !== "calidad") return null;
     if (!Number.isInteger(datos.id) || !datos.usuario || !datos.nombre) return null;
-    return datos;
+    return { ...datos, rango };
   } catch {
     return null;
   }

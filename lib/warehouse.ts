@@ -60,9 +60,9 @@ export function allLocationIds() {
   return ids;
 }
 
-export function firstFree(occupied: Set<string>, blocked: Set<string>) {
+export function firstFreeOn(occupied: Set<string>, blocked: Set<string>, levels: readonly Level[]) {
   for (let rack = 1; rack <= RACK_COUNT; rack += 1) {
-    for (const level of LEVELS) {
+    for (const level of levels) {
       for (let depth = 1; depth <= DEPTH_COUNT; depth += 1) {
         const id = locationId(rack, level, depth);
         if (!occupied.has(id) && !blocked.has(id)) return id;
@@ -70,6 +70,51 @@ export function firstFree(occupied: Set<string>, blocked: Set<string>) {
     }
   }
   return null;
+}
+
+export function firstFree(occupied: Set<string>, blocked: Set<string>) {
+  return firstFreeOn(occupied, blocked, LEVELS);
+}
+
+export function cabeEnParcial(id: string) {
+  if (esPasillo(id)) return true;
+  const level = parseLocation(id)?.level;
+  return level === "A" || level === "B";
+}
+
+export function avisoUbicacionParcial(id: string) {
+  return `La paleta del arreglo parcial no puede ir en ${id}. Elige el nivel A, el nivel B o el pasillo.`;
+}
+
+export function ubicacionParcialInvalida(locations: string[], desde: number) {
+  if (!(desde >= 0)) return null;
+  for (let index = desde; index < locations.length; index += 1) {
+    const id = locations[index];
+    if (id && !cabeEnParcial(id)) return id;
+  }
+  return null;
+}
+
+export function fillReception(count: number, unavailable: Iterable<string>, parcialDesde = count) {
+  const taken = new Set(unavailable);
+  const ids: string[] = [];
+  if (!(count > 0)) return ids;
+  const take = (levels: readonly Level[], limit: number) => {
+    for (let rack = 1; rack <= RACK_COUNT && ids.length < limit; rack += 1) {
+      for (const level of levels) {
+        for (let depth = 1; depth <= DEPTH_COUNT && ids.length < limit; depth += 1) {
+          const id = locationId(rack, level, depth);
+          if (taken.has(id)) continue;
+          taken.add(id);
+          ids.push(id);
+        }
+      }
+    }
+  };
+  const corte = Math.min(count, Math.max(0, parcialDesde));
+  take(LEVELS, corte);
+  take(["A", "B"], count);
+  return ids;
 }
 
 export function fillFromOrigin(count: number, unavailable: Iterable<string>) {

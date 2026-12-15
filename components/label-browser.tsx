@@ -6,7 +6,7 @@ import { ImprimirPlanillas } from "@/components/imprimir-planillas";
 import { LabelCard, type EtiquetaVista } from "@/components/label-card";
 import { PartialLabelCard, type EtiquetaParcial } from "@/components/partial-label-card";
 import { AllergenMark } from "@/components/allergen-mark";
-import { formatInt, formatLocation, formatQty } from "@/lib/format";
+import { cifrasPaleta, formatInt, formatLocation, formatQty } from "@/lib/format";
 import { lotQrPayload, partialQrPayload } from "@/lib/qr";
 import { esPasillo } from "@/lib/warehouse";
 
@@ -158,7 +158,7 @@ export function LabelBrowser() {
                       return (
                         <Fragment key={label.id}>
                           <tr className={abiertaEsta ? "bg-[#f4f6f8]" : undefined}>
-                            <td className="font-mono font-semibold">{label.shared ? "Sobrante" : label.pallet != null ? `P${String(label.pallet).padStart(2, "0")}` : "—"}</td>
+                            <td className="font-mono font-semibold">{label.shared ? "Sobrante" : label.pallet != null ? `P${cifrasPaleta(label.pallet)}` : "—"}</td>
                             <td className="font-mono" title={formatLocation(label.locationId)}>
                               {esPasillo(label.locationId) ? formatLocation(label.locationId) : label.locationId}
                             </td>

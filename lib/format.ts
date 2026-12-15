@@ -2,6 +2,10 @@ import { daysUntil, sinVencimiento, todayISO } from "./dates";
 import type { Measure, MovementType } from "./types";
 import { esPasillo, etiquetaPasillo } from "./warehouse";
 
+export function cifrasPaleta(pallet: number) {
+  return String(Math.trunc(pallet)).padStart(6, "0");
+}
+
 export function formatInt(value: number) {
   return new Intl.NumberFormat("es-VE", { maximumFractionDigits: 0 }).format(value);
 }

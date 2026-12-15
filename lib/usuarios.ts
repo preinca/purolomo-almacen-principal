@@ -64,7 +64,8 @@ function cambiar<T>(fn: (data: Archivo) => T): Promise<T> {
 }
 
 function rangoDe(valor: unknown): Rango {
-  if (valor === "administrador" || valor === "recepcionista" || valor === "pesador" || valor === "consulta" || valor === "calidad") return valor;
+  if (valor === "recepcionista" || valor === "pesador") return "pesador";
+  if (valor === "administrador" || valor === "consulta" || valor === "calidad") return valor;
   return "consulta";
 }
 
@@ -123,7 +124,7 @@ export function validarCuenta(input: { nombre: string; usuario: string; clave: s
     return { ok: false as const, error: "El usuario lleva de 3 a 20 letras o números, sin espacios." };
   }
   if (clave.length < 4) return { ok: false as const, error: "La clave tiene que tener al menos 4 caracteres." };
-  if (input.rango !== "administrador" && input.rango !== "consulta" && input.rango !== "recepcionista" && input.rango !== "pesador" && input.rango !== "calidad") {
+  if (input.rango !== "administrador" && input.rango !== "consulta" && input.rango !== "pesador" && input.rango !== "calidad") {
     return { ok: false as const, error: "Elige el rango del usuario." };
   }
   const rango: Rango = input.rango;

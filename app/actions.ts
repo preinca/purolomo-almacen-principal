@@ -43,7 +43,7 @@ function fieldList(formData: FormData, key: string) {
 
 export async function receiveLot(_: ActionState, formData: FormData): Promise<ActionState> {
   if (str(formData, "reemplaza")) await exigirRango(["administrador"]);
-  else await exigirRango(["administrador", "recepcionista"]);
+  else await exigirRango(["administrador"]);
   const totalKg = num(formData, "totalKg");
   const palletCount = int(formData, "palletCount");
   const unitsPerPallet = int(formData, "unitsPerPallet");
@@ -114,7 +114,7 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
 }
 
 export async function recibirGrupo(_: ActionState, formData: FormData): Promise<ActionState> {
-  await exigirRango(["administrador", "recepcionista"]);
+  await exigirRango(["administrador"]);
   let datos: unknown;
   try {
     datos = JSON.parse(str(formData, "grupo"));
@@ -176,7 +176,7 @@ export async function recibirGrupo(_: ActionState, formData: FormData): Promise<
 }
 
 export async function recibirConMateriales(_: ActionState, formData: FormData): Promise<ActionState> {
-  await exigirRango(["administrador", "recepcionista"]);
+  await exigirRango(["administrador"]);
   let datos: unknown;
   try {
     datos = JSON.parse(str(formData, "recepcion"));
@@ -444,7 +444,7 @@ export async function resolverSalida(_state: TrayState, formData: FormData): Pro
 }
 
 export async function relocateStock(formData: FormData) {
-  await exigirRango(["administrador", "recepcionista"]);
+  await exigirRango(["administrador", "pesador"]);
   const lotId = str(formData, "lotId");
   const back = `/inventario/${encodeURIComponent(lotId)}`;
   const mode = str(formData, "mode") === "manual" ? "manual" : "auto";
@@ -472,7 +472,7 @@ export async function relocateStock(formData: FormData) {
 }
 
 export async function movePallet(formData: FormData) {
-  await exigirRango(["administrador"]);
+  await exigirRango(["administrador", "pesador"]);
   const lotId = str(formData, "lotId");
   const back = `/inventario/${encodeURIComponent(lotId)}`;
   let message = "";
