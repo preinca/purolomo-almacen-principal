@@ -2224,6 +2224,92 @@ export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack
   });
 }
 
+function paletasEnPasillo(db: Database, lotId: string) {
+  const key = lotId.trim().toUpperCase();
+  return db.stocks
+    .filter((stock) => stock.units > 0 && stock.shared !== true && stock.lotId.toUpperCase() === key && esPasillo(stock.locationId))
+    .sort((a, b) => (a.pallet ?? Number.MAX_SAFE_INTEGER) - (b.pallet ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id));
+}
+
+export async function contextoOrdenPasillo(lotId: string) {
+  const db = await readDb();
+  const paletas = paletasEnPasillo(db, lotId).length;
+  if (paletas === 0) fail("Ese lote ya no está en el pasillo.");
+  return { paletas, unavailable: [...occupiedSet(db), ...blockedSet(db)] };
+}
+
+export function ordenarDesdePasillo(input: { lotId: string; locations: string[] }) {
+  return update((db) => {
+    const hosts = paletasEnPasillo(db, input.lotId);
+    if (hosts.length === 0) fail("Ese lote ya no está en el pasillo.");
+    const locations = (input.locations ?? []).map((id) => id.trim().toUpperCase()).filter((id) => id.length > 0);
+    if (locations.length === 0) fail("Elige al menos un casillero.");
+    if (locations.length > hosts.length) fail("Hay más casilleros que paletas en el pasillo.");
+    const occupied = occupiedSet(db);
+    const blocked = blockedSet(db);
+    const seen = new Set<string>();
+    for (const id of locations) {
+      if (seen.has(id)) fail(`La ubicación ${id} está repetida.`);
+      seen.add(id);
+      if (!parseLocation(id)) fail("Elige un casillero del rack.");
+      if (occupied.has(id)) fail(`La ubicación ${id} ya tiene un lote.`);
+      if (blocked.has(id)) fail(`La ubicación ${id} está bloqueada.`);
+    }
+    const now = new Date().toISOString();
+    const llevados = new Set<string>();
+    for (let index = 0; index < locations.length; index += 1) {
+      const stock = hosts[index];
+      const target = locations[index];
+      const from = stock.locationId;
+      const lot = db.lots.find((item) => item.id === stock.lotId);
+      if (!lot) fail("No se encontró el lote.");
+      const riders = db.stocks.filter((item) => item.shared === true && item.units > 0 && item.locationId === from && !llevados.has(item.id));
+      stock.locationId = target;
+      stock.temporary = false;
+      occupied.add(target);
+      llevados.add(stock.id);
+      for (const label of db.labels) {
+        if (label.lotId === stock.lotId && label.pallet != null && label.pallet === stock.pallet) label.locationId = target;
+      }
+      for (const request of db.exitRequests) {
+        if (request.stockId === stock.id && request.status === "pendiente") request.locationId = target;
+      }
+      pushMovement(db, {
+        type: "reubicacion",
+        lotId: lot.id,
+        locationId: target,
+        units: stock.units,
+        weight: round3(stock.units * kgPerUnit(stock, lot)),
+        note: `${from} → ${target}`,
+        createdAt: now,
+      });
+      for (const rider of riders) {
+        const riderLot = db.lots.find((item) => item.id === rider.lotId);
+        rider.locationId = target;
+        rider.temporary = false;
+        llevados.add(rider.id);
+        for (const label of db.labels) {
+          if (label.lotId === rider.lotId && label.shared === true && label.locationId === from) label.locationId = target;
+        }
+        for (const request of db.exitRequests) {
+          if (request.stockId === rider.id && request.status === "pendiente") request.locationId = target;
+        }
+        if (!riderLot) continue;
+        pushMovement(db, {
+          type: "reubicacion",
+          lotId: rider.lotId,
+          locationId: target,
+          units: rider.units,
+          weight: round3(rider.units * kgPerUnit(rider, riderLot)),
+          note: `${from} → ${target} · acompaña a la paleta`,
+          createdAt: now,
+        });
+      }
+    }
+    return { lotId: hosts[0].lotId, moved: locations.length, left: hosts.length - locations.length };
+  });
+}
+
 export function movePallet(input: { stockId: string; locationId: string; observation?: string }) {
   return update((db) => {
     const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);

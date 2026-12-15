@@ -949,14 +949,21 @@ export function ReceiveForm({
           }
           if (typeof objetivo === "number") cambiarMaterial(objetivo, { locations: next });
         }}
-        onFill={(next) => {
+        onFill={(next, modo) => {
           if (objetivo !== "host") {
             if (typeof objetivo === "number") cambiarMaterial(objetivo, { locations: next });
-            return;
+          } else {
+            update({ locations: next });
+            const faltan = Math.max(0, palletTotal - next.length);
+            const rack = next[0]?.slice(0, 2) ?? "";
+            const note = modo === "aqui"
+              ? next.length === 0
+                ? "En este rack no quedan casilleros libres desde el nivel A, profundidad 01."
+                : `${next.length === 1 ? "Se ordenó 1 paleta" : `Se ordenaron ${formatInt(next.length)} paletas`} desde el rack ${rack}, nivel A, profundidad 01.${faltan > 0 ? ` En este rack no cupieron ${formatInt(faltan)} más.` : ""}`
+              : placementNotice(next, faltan);
+            setPlacementNote(rider ? `${note} El sobrante queda fuera de este orden: elige su casillero a mano.` : note);
           }
-          update({ locations: next });
-          const note = placementNotice(next, Math.max(0, palletTotal - next.length));
-          setPlacementNote(rider ? `${note} El sobrante queda fuera de este orden: elige su casillero a mano.` : note);
+          if (modo === "aqui" && next.length > 0) setObjetivo(null);
         }}
         onClose={() => setObjetivo(null)}
       />

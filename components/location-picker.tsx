@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { cifrasPaleta, formatInt } from "@/lib/format";
 import type { Level } from "@/lib/types";
-import { DEPTH_COUNT, LEVELS, PASILLO_COUNT, RACK_COUNT, avisoUbicacionParcial, cabeEnParcial, esPasillo, fillReception, locationId, pasilloId } from "@/lib/warehouse";
+import { DEPTH_COUNT, LEVELS, PASILLO_COUNT, RACK_COUNT, avisoUbicacionParcial, cabeEnParcial, esPasillo, fillRack, fillReception, locationId, pasilloId } from "@/lib/warehouse";
 
 const LEVEL_NAME: Record<Level, string> = {
   A: "Nivel A · piso",
@@ -20,7 +20,10 @@ export function LocationPicker({
   onChange,
   onClose,
   onFill,
+  onListo,
+  busy = false,
   notice,
+  alerta,
   single = false,
   sinPasillo = false,
   listoLabel = "Listo",
@@ -33,8 +36,11 @@ export function LocationPicker({
   value: string[];
   onChange: (locations: string[]) => void;
   onClose: () => void;
-  onFill?: (locations: string[]) => void;
+  onFill?: (locations: string[], modo: "auto" | "aqui") => void;
+  onListo?: (locations: string[]) => void;
+  busy?: boolean;
   notice?: string | null;
+  alerta?: string | null;
   single?: boolean;
   sinPasillo?: boolean;
   listoLabel?: string;
@@ -172,6 +178,11 @@ export function LocationPicker({
           {parcialDesde != null ? (
             <p className="mb-4 text-sm leading-6 text-stone-700">Las paletas del arreglo parcial solo se guardan en los niveles A y B, o en el pasillo.</p>
           ) : null}
+          {alerta ? (
+            <p role="status" className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-950">
+              {alerta}
+            </p>
+          ) : null}
           {rechazo ? (
             <p role="status" className="mb-4 rounded-md bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-950">
               {rechazo}
@@ -307,14 +318,17 @@ export function LocationPicker({
               <button
                 className="btn"
                 type="button"
-                disabled={palletTotal === 0 || freeLeft === 0}
-                onClick={() => onFill?.(fillReception(palletTotal, unavailable, parcialDesde ?? palletTotal))}
+                disabled={busy || palletTotal === 0 || (rack == null ? freeLeft === 0 : rackFree === 0)}
+                onClick={() => {
+                  if (rack == null) onFill?.(fillReception(palletTotal, unavailable, parcialDesde ?? palletTotal), "auto");
+                  else onFill?.(fillRack(rack, palletTotal, unavailable, parcialDesde ?? palletTotal), "aqui");
+                }}
               >
-                Ordenar automáticamente
+                {rack == null ? "Ordenar automáticamente" : "Ordenar aquí"}
               </button>
             ) : null}
           </div>
-          <button className="btn" type="button" onClick={onClose} disabled={pending > 0 && freeLeft > 0}>
+          <button className="btn" type="button" onClick={() => (onListo ? onListo(value) : onClose())} disabled={busy || (pending > 0 && freeLeft > 0)}>
             {listoLabel}
           </button>
         </footer>

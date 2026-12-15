@@ -1,7 +1,9 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
+import { ordenarPasillo, prepararOrdenPasillo } from "@/app/actions";
+import { LocationPicker } from "@/components/location-picker";
 import type { AvisoPasillo } from "@/lib/types";
 
 function texto(aviso: AvisoPasillo) {
@@ -10,9 +12,18 @@ function texto(aviso: AvisoPasillo) {
   return `El lote ${aviso.lotId} tiene ${aviso.paletas} paletas en ${donde}.`;
 }
 
-export function AvisosPasillo({ avisos }: { avisos: AvisoPasillo[] }) {
+export function AvisosPasillo({ avisos, puedeOrdenar }: { avisos: AvisoPasillo[]; puedeOrdenar: boolean }) {
   const panelId = useId();
   const [abierto, setAbierto] = useState(false);
+  const [picker, setPicker] = useState(false);
+  const [lote, setLote] = useState<string | null>(null);
+  const [paletas, setPaletas] = useState(0);
+  const [unavailable, setUnavailable] = useState<string[]>([]);
+  const [elegidas, setElegidas] = useState<string[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [mensaje, setMensaje] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const guardando = useRef(false);
 
   useEffect(() => {
     if (!abierto) return;
@@ -22,6 +33,45 @@ export function AvisosPasillo({ avisos }: { avisos: AvisoPasillo[] }) {
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [abierto]);
+
+  async function abrir(lotId: string) {
+    setError(null);
+    setMensaje(null);
+    setBusy(true);
+    const data = await prepararOrdenPasillo(lotId);
+    setBusy(false);
+    if (!data.ok) {
+      setError(data.error);
+      return;
+    }
+    setLote(lotId);
+    setPaletas(data.paletas);
+    setUnavailable(data.unavailable);
+    setElegidas([]);
+    setAbierto(false);
+    setPicker(true);
+  }
+
+  async function guardar(ids: string[]) {
+    if (!lote || guardando.current) return;
+    if (ids.length === 0) {
+      setError("No hay casilleros libres para esas paletas.");
+      return;
+    }
+    guardando.current = true;
+    setBusy(true);
+    setError(null);
+    const result = await ordenarPasillo(lote, ids);
+    guardando.current = false;
+    setBusy(false);
+    if (!result.ok) {
+      setError(result.error);
+      return;
+    }
+    setPicker(false);
+    setMensaje(result.message);
+    setAbierto(true);
+  }
 
   return (
     <div className="relative">
@@ -41,6 +91,8 @@ export function AvisosPasillo({ avisos }: { avisos: AvisoPasillo[] }) {
       </button>
       {abierto ? (
         <div id={panelId} role="region" aria-label="Avisos del pasillo" className="absolute right-0 z-30 mt-2 w-[min(22rem,calc(100vw-1.5rem))] rounded-lg border border-line bg-white p-3 shadow-lg">
+          {mensaje ? <p className="mb-3 rounded-md border border-[#1f6b4a] bg-[#eef6f1] px-3 py-2 text-sm leading-6 text-[#143d2c]">{mensaje}</p> : null}
+          {error && !picker ? <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-950">{error}</p> : null}
           {avisos.length === 0 ? (
             <p className="text-sm leading-6 text-stone-600">No hay lotes en el pasillo.</p>
           ) : (
@@ -49,15 +101,39 @@ export function AvisosPasillo({ avisos }: { avisos: AvisoPasillo[] }) {
                 <li key={aviso.lotId} className="text-sm leading-6">
                   <p>{texto(aviso)}</p>
                   {aviso.productName ? <p className="text-stone-600">{aviso.productCode} · {aviso.productName}</p> : null}
-                  <Link href={`/inventario/${encodeURIComponent(aviso.lotId)}`} className="font-semibold text-copper hover:underline" onClick={() => setAbierto(false)}>
-                    Ordenar en un rack
-                  </Link>
+                  {puedeOrdenar ? (
+                    <button type="button" className="font-semibold text-copper hover:underline disabled:opacity-50" disabled={busy} onClick={() => abrir(aviso.lotId)}>
+                      Ordenar en un rack
+                    </button>
+                  ) : (
+                    <Link href={`/inventario/${encodeURIComponent(aviso.lotId)}`} className="font-semibold text-copper hover:underline" onClick={() => setAbierto(false)}>
+                      Ver lote
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>
           )}
         </div>
       ) : null}
+      <LocationPicker
+        open={picker}
+        sinPasillo
+        busy={busy}
+        palletTotal={paletas}
+        unavailable={unavailable}
+        value={elegidas}
+        notice={lote ? `Lote ${lote}. Las paletas salen del pasillo en el orden de su número.` : null}
+        alerta={error}
+        onChange={setElegidas}
+        onFill={(ids) => guardar(ids)}
+        onListo={(ids) => guardar(ids)}
+        onClose={() => {
+          if (busy) return;
+          setPicker(false);
+          setError(null);
+        }}
+      />
     </div>
   );
 }

@@ -117,6 +117,26 @@ export function fillReception(count: number, unavailable: Iterable<string>, parc
   return ids;
 }
 
+export function fillRack(rack: number, count: number, unavailable: Iterable<string>, parcialDesde = count) {
+  const taken = new Set(unavailable);
+  const ids: string[] = [];
+  if (!(count > 0) || rack < 1 || rack > RACK_COUNT) return ids;
+  const take = (levels: readonly Level[], limit: number) => {
+    for (const level of levels) {
+      for (let depth = 1; depth <= DEPTH_COUNT && ids.length < limit; depth += 1) {
+        const id = locationId(rack, level, depth);
+        if (taken.has(id)) continue;
+        taken.add(id);
+        ids.push(id);
+      }
+    }
+  };
+  const corte = Math.min(count, Math.max(0, parcialDesde));
+  take(LEVELS, corte);
+  take(["A", "B"], count);
+  return ids;
+}
+
 export function fillFromOrigin(count: number, unavailable: Iterable<string>) {
   const taken = new Set(unavailable);
   const ids: string[] = [];

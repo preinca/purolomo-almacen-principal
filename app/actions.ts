@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { esDestino } from "@/lib/destinos";
-import { StoreError, blockSlots as blockSlotsInStore, buscarEtiquetas as buscarEtiquetasEnStore, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, movePallet as movePalletInStore, previewQrDispatch as previewQrDispatchInStore, receive, recibirConMateriales as recibirConMaterialesEnStore, recibirGrupo as recibirGrupoEnStore, registrarImpresion as registrarImpresionEnStore, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
+import { StoreError, blockSlots as blockSlotsInStore, buscarEtiquetas as buscarEtiquetasEnStore, contextoOrdenPasillo, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, movePallet as movePalletInStore, ordenarDesdePasillo, previewQrDispatch as previewQrDispatchInStore, receive, recibirConMateriales as recibirConMaterialesEnStore, recibirGrupo as recibirGrupoEnStore, registrarImpresion as registrarImpresionEnStore, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
 import type { ExitDestination, Level, LocationMode } from "@/lib/types";
 import { exigirRango, exigirSesion } from "@/lib/usuarios";
 
@@ -440,6 +440,31 @@ export async function resolverSalida(_state: TrayState, formData: FormData): Pro
     };
   } catch (error) {
     return { error: error instanceof StoreError ? error.message : "No se pudo resolver la salida. Inténtalo de nuevo." };
+  }
+}
+
+export async function prepararOrdenPasillo(lotId: string): Promise<{ ok: true; paletas: number; unavailable: string[] } | { ok: false; error: string }> {
+  await exigirRango(["administrador", "pesador"]);
+  try {
+    const data = await contextoOrdenPasillo(lotId);
+    return { ok: true, ...data };
+  } catch (error) {
+    if (error instanceof StoreError) return { ok: false, error: error.message };
+    throw error;
+  }
+}
+
+export async function ordenarPasillo(lotId: string, locations: string[]): Promise<ActionResult> {
+  await exigirRango(["administrador", "pesador"]);
+  try {
+    const result = await ordenarDesdePasillo({ lotId, locations });
+    refresh();
+    const movidas = result.moved === 1 ? "Se ordenó 1 paleta" : `Se ordenaron ${result.moved} paletas`;
+    const quedan = result.left === 0 ? "" : result.left === 1 ? " Queda 1 en el pasillo." : ` Quedan ${result.left} en el pasillo.`;
+    return { ok: true, message: `${movidas} del lote ${result.lotId}.${quedan}` };
+  } catch (error) {
+    if (error instanceof StoreError) return { ok: false, error: error.message };
+    throw error;
   }
 }
 
