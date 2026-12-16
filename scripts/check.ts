@@ -517,7 +517,6 @@ async function main() {
     depth: null,
     locations: ["PASILLO-7"],
     riderLocation: "PASILLO-7",
-    liberado: true,
   });
   const sobrantePasillo = await store.getLotDetail(enPasilloSobrante.lotId);
   assert.equal(sobrantePasillo?.stocks.filter((stock) => stock.locationId === "PASILLO-7").length, 2);
@@ -540,7 +539,6 @@ async function main() {
       depth: null,
       locations: ["PASILLO-6"],
       riderLocation: "PASILLO-8",
-      liberado: true,
     }),
     (error: unknown) => error instanceof store.StoreError && /pasillo/i.test(error.message),
   );
