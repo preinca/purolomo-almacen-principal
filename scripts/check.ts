@@ -6,7 +6,7 @@ import { addDays, todayISO } from "../lib/dates";
 import { lotQrPayload, parseLotQr, partialQrPayload } from "../lib/qr";
 import { MAX_CAPACITY, allLocationIds, fillFromOrigin, fillRack, fillReception, rankFefo, resolveAssignment, round3, ubicacionParcialInvalida } from "../lib/warehouse";
 import { menuDe, nombreRango, puedeAprobarSalida, puedeEntrar, puedeRecepcion, puedeReubicar, puedeSalida } from "../lib/acceso";
-import { placementNotice } from "../lib/format";
+import { medidaDe, placementNotice } from "../lib/format";
 import { planReception } from "../lib/pallets";
 
 const today = todayISO();
@@ -498,6 +498,52 @@ async function main() {
   assert.equal(packedDetail?.stocks.filter((stock) => stock.locationId === "12A01").length, 2);
   assert.equal(packedDetail?.stocks.some((stock) => stock.shared), true);
   assert.equal((await store.getReceptionContext()).capacity.occupied, occupiedBefore + 1);
+  assert.equal(medidaDe({ code: "MECM00351", measure: "u" }), "m");
+  assert.equal(medidaDe({ code: "MECM00353", measure: "u" }), "m");
+  const enPasilloSobrante = await store.receive({
+    lotId: "LT-CINTA-PAS",
+    productId: tape.id,
+    totalKg: 11.5,
+    palletCount: 1,
+    unitsPerPallet: 10,
+    weightPerUnit: 1,
+    exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5 }],
+    receivedAt: today,
+    expiresAt: addDays(today, 40),
+    documentRef: "CINTA-P",
+    mode: "slots",
+    rack: null,
+    level: null,
+    depth: null,
+    locations: ["PASILLO-7"],
+    riderLocation: "PASILLO-7",
+    liberado: true,
+  });
+  const sobrantePasillo = await store.getLotDetail(enPasilloSobrante.lotId);
+  assert.equal(sobrantePasillo?.stocks.filter((stock) => stock.locationId === "PASILLO-7").length, 2);
+  assert.equal(sobrantePasillo?.stocks.some((stock) => stock.shared === true && stock.locationId === "PASILLO-7"), true);
+  await assert.rejects(
+    () => store.receive({
+      lotId: "LT-CINTA-PAS-RECH",
+      productId: tape.id,
+      totalKg: 11.5,
+      palletCount: 1,
+      unitsPerPallet: 10,
+      weightPerUnit: 1,
+      exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5 }],
+      receivedAt: today,
+      expiresAt: addDays(today, 40),
+      documentRef: "CINTA-P2",
+      mode: "slots",
+      rack: null,
+      level: null,
+      depth: null,
+      locations: ["PASILLO-6"],
+      riderLocation: "PASILLO-8",
+      liberado: true,
+    }),
+    (error: unknown) => error instanceof store.StoreError && /pasillo/i.test(error.message),
+  );
   await assert.rejects(
     () => store.receive({
       lotId: "LT-CINTA-RECH",

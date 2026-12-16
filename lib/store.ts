@@ -1697,6 +1697,17 @@ function assignChosen(occupied: Set<string>, blocked: Set<string>, locations: st
   return slots;
 }
 
+function validarSobrante(share: string, slots: { locationId: string; temporary: boolean }[], yaOcupado: Set<string>, blocked: Set<string>) {
+  if (esPasillo(share)) {
+    if (!slots.some((slot) => slot.locationId === share)) fail("El sobrante en el pasillo tiene que ir sobre una paleta de esta recepción.");
+    return;
+  }
+  if (!parseLocation(share)) fail("Elige a mano el casillero que comparte el sobrante.");
+  if (blocked.has(share)) fail(`La ubicación ${share} está bloqueada.`);
+  const onReceipt = slots.some((slot) => slot.locationId === share && !slot.temporary);
+  if (!onReceipt && !yaOcupado.has(share)) fail("El sobrante solo puede compartir un casillero que ya tiene una paleta.");
+}
+
 function exigirParciales(locations: string[], desde: number | null) {
   if (desde == null) return;
   const mala = ubicacionParcialInvalida(locations, desde);
@@ -1884,16 +1895,13 @@ export function receive(input: ReceiveInput) {
     if (plan.rider) {
       const share = (input.riderLocation ?? "").trim().toUpperCase();
       if (!product.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
-      if (!parseLocation(share)) fail("Elige a mano el casillero que comparte el sobrante.");
-      if (blocked.has(share)) fail(`La ubicación ${share} está bloqueada.`);
-      const onReceipt = slots.some((slot) => slot.locationId === share && !slot.temporary);
-      if (!onReceipt && !hostsBefore.has(share)) fail("El sobrante solo puede compartir un casillero que ya tiene una paleta.");
+      validarSobrante(share, slots, hostsBefore, blocked);
       db.stocks.push({
         id: nextId(db, "ST"),
         lotId,
         locationId: share,
         units: plan.rider.units,
-        temporary: false,
+        temporary: esPasillo(share),
         shared: true,
         weightPerUnit: plan.rider.weightPerUnit,
       });
@@ -2735,16 +2743,13 @@ export function recibirConMateriales(input: {
       if (plan.rider) {
         if (!hostProduct.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
         const share = (input.host.riderLocation ?? "").trim().toUpperCase();
-        if (!parseLocation(share)) fail("Elige a mano el casillero que comparte el sobrante.");
-        if (blocked.has(share)) fail(`La ubicación ${share} está bloqueada.`);
-        const onReceipt = slots.some((slot) => slot.locationId === share && !slot.temporary);
-        if (!onReceipt && !occupiedSet(db).has(share)) fail("El sobrante solo puede compartir un casillero que ya tiene una paleta.");
+        validarSobrante(share, slots, occupiedSet(db), blocked);
         db.stocks.push({
           id: nextId(db, "ST"),
           lotId: hostLot.id,
           locationId: share,
           units: plan.rider.units,
-          temporary: false,
+          temporary: esPasillo(share),
           shared: true,
           weightPerUnit: plan.rider.weightPerUnit,
         });

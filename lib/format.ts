@@ -27,9 +27,12 @@ export function formatKg(value: number) {
   return formatQty(value, "kg");
 }
 
+const EN_METROS = new Set(["MECM00189", "MECM00351", "MECM00353"]);
+
 export function medidaDe(source: { code?: string; measure?: Measure | null } | null | undefined): Measure {
+  if (source?.code && EN_METROS.has(source.code)) return "m";
   if (source?.measure === "u") return "u";
-  if (source?.measure === "m" || source?.code === "MECM00189") return "m";
+  if (source?.measure === "m") return "m";
   return "kg";
 }
 

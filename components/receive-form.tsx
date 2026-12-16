@@ -69,7 +69,8 @@ function draftFrom(raw: unknown, products: Product[], today: string): ReceptionD
   const locations = Array.isArray(data.locations)
     ? data.locations.filter((id): id is string => typeof id === "string" && id.length > 0 && id.length <= 16).map((id) => id.toUpperCase())
     : [];
-  const riderLocation = /^(\d{2}[ABCD]\d{2})$/.test(clip(data.riderLocation, 16).toUpperCase()) ? clip(data.riderLocation, 16).toUpperCase() : "";
+  const riderRaw = clip(data.riderLocation, 16).toUpperCase();
+  const riderLocation = /^\d{2}[ABCD]\d{2}$/.test(riderRaw) || esPasillo(riderRaw) ? riderRaw : "";
   const materiales = leerMateriales(data.materiales, products);
   const arreglosEnPaleta = leerArreglos(data.arreglosEnPaleta);
   const nextFromRows = Math.max(
@@ -337,13 +338,19 @@ export function ReceiveForm({
   const casilleroHost = locations.find((id) => /^(\d{2}[ABCD]\d{2})$/.test(id)) ?? "";
   const placed = enLineas ? (casilleroHost ? [casilleroHost] : []) : classicPlaced;
   const rider = !enLineas && plan.ok ? plan.rider : null;
+  const deEsta = [...new Set(placed)];
   const shareOptions = rider
     ? [
-        ...placed.filter((id) => !esPasillo(id)).map((id) => ({ id, group: "Esta recepción" })),
-        ...occupied.filter((id) => !placed.includes(id)).map((id) => ({ id, group: "Ya ocupado" })),
+        ...deEsta.map((id) => ({ id, group: "Esta recepción" })),
+        ...occupied.filter((id) => !deEsta.includes(id)).map((id) => ({ id, group: "Ya ocupado" })),
       ]
     : [];
-  const riderReady = !rider || shareOptions.some((option) => option.id === riderLocation);
+  const riderElegido = shareOptions.some((option) => option.id === riderLocation)
+    ? riderLocation
+    : riderLocation === "" && deEsta.length === 1
+      ? deEsta[0]
+      : riderLocation;
+  const riderReady = !rider || shareOptions.some((option) => option.id === riderElegido);
   const parcialDesde = enLineas ? null : inicioArregloParcial(plan);
   const malaParcial = parcialDesde == null ? null : ubicacionParcialInvalida(placed, parcialDesde);
   const locationsReady = enLineas ? placed.length === 1 : palletTotal > 0 && classicPlaced.length === palletTotal && riderReady && malaParcial == null;
@@ -423,7 +430,7 @@ export function ReceiveForm({
   return (
     <form action={action} className="panel grid gap-4" autoComplete="off">
       {edition ? <input type="hidden" name="reemplaza" value={edition.lotId} /> : null}
-      {usaGrupo ? <input type="hidden" name="recepcion" value={JSON.stringify(payloadRecepcion({ supplierId, receivedAt, productId, lotId, lotesReales, expiresAt: sinVence ? "N/A" : expiresAt, totalKg: toNumber(totalKg), palletCount: toNumber(palletCount), unitsPerPallet: toNumber(unitsPerPallet), weightPerUnit: toNumber(kgEach), exceptions, locations: placed, riderLocation, arreglosEnPaleta: enLineas ? arreglosEnPaleta : [], materiales, products }))} /> : null}
+      {usaGrupo ? <input type="hidden" name="recepcion" value={JSON.stringify(payloadRecepcion({ supplierId, receivedAt, productId, lotId, lotesReales, expiresAt: sinVence ? "N/A" : expiresAt, totalKg: toNumber(totalKg), palletCount: toNumber(palletCount), unitsPerPallet: toNumber(unitsPerPallet), weightPerUnit: toNumber(kgEach), exceptions, locations: placed, riderLocation: riderElegido, arreglosEnPaleta: enLineas ? arreglosEnPaleta : [], materiales, products }))} /> : null}
       {state && "error" in state ? (
         <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-900">
           {state.error}
@@ -879,9 +886,9 @@ export function ReceiveForm({
         {rider ? (
           <div className="mt-4 grid gap-2 border-t border-line pt-4">
             <label className="block text-sm font-medium">
-              Casillero del sobrante
-              <select className="field" name="riderLocation" required value={riderLocation} onChange={(event) => update({ riderLocation: event.target.value })}>
-                <option value="">Elige a mano la paleta sobre la que se guarda</option>
+              Dónde se guarda el sobrante
+              <select className="field" name="riderLocation" required value={riderElegido} onChange={(event) => update({ riderLocation: event.target.value })}>
+                <option value="">Elige la paleta sobre la que se guarda</option>
                 {["Esta recepción", "Ya ocupado"].map((group) => {
                   const options = shareOptions.filter((option) => option.group === group);
                   if (options.length === 0) return null;
@@ -889,7 +896,7 @@ export function ReceiveForm({
                     <optgroup key={group} label={group}>
                       {options.map((option) => (
                         <option key={`${group}-${option.id}`} value={option.id}>
-                          {option.id}
+                          {esPasillo(option.id) ? formatLocation(option.id) : option.id}
                         </option>
                       ))}
                     </optgroup>
@@ -897,8 +904,8 @@ export function ReceiveForm({
                 })}
               </select>
             </label>
-            <p className="text-sm leading-6">El orden automático no coloca este sobrante. Comparte el casillero de una paleta normal y hay que indicarlo aquí.</p>
-            {riderLocation === "" ? <p className="text-sm text-red-900">Falta elegir el casillero que comparte el sobrante.</p> : null}
+            <p className="text-sm leading-6">El sobrante comparte la paleta de esta recepción, también si está en el pasillo, o un casillero que ya esté ocupado.</p>
+            {riderElegido === "" ? <p className="text-sm text-red-900">Falta elegir dónde se guarda el sobrante.</p> : null}
           </div>
         ) : null}
       </fieldset>
@@ -1177,7 +1184,11 @@ function cierreRecepcion(args: {
     casilleros += args.plan.pallets.length;
     for (const id of args.placed) ocupar(id);
     totales.set(args.measure, (totales.get(args.measure) ?? 0) + args.plan.totalKg);
-    if (!args.locationsReady) aviso = aviso ?? "Falta un casillero para cada paleta.";
+    if (!args.locationsReady) {
+      aviso = aviso ?? (args.plan.ok && args.plan.rider && args.placed.length === args.plan.pallets.length
+        ? "Falta elegir dónde se guarda el sobrante."
+        : "Falta un casillero para cada paleta.");
+    }
     const mala = ubicacionParcialInvalida(args.placed, inicioArregloParcial(args.plan) ?? args.placed.length);
     if (mala) aviso = aviso ?? avisoUbicacionParcial(mala);
   }
