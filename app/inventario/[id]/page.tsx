@@ -91,6 +91,11 @@ export default async function LotPage({
           <ImpresoPill veces={detail.impresiones} />
         </span>
       </header>
+      {detail.lot.liberado === false ? (
+        <p className="no-print rounded-md border border-[#8a6a10] bg-[#fbf6e8] px-3 py-2 text-sm text-[#5c4810]">
+          Este lote está retenido. No se despacha ni se mueve hasta que el administrador lo libere. El descarte sí está permitido.
+        </p>
+      ) : null}
       <section className="no-print grid gap-3 sm:grid-cols-3">
         <article className="panel">
           <p className="text-xs uppercase tracking-wide text-stone-500">Disponible</p>

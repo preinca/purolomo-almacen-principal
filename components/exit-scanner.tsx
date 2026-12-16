@@ -28,6 +28,7 @@ type Preview = {
   expired: boolean;
   priority: number | null;
   allergen: boolean;
+  retenido?: boolean;
 };
 
 export function ExitScanner({ destination }: { destination: ExitDestination }) {
@@ -177,6 +178,8 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
           ) : null}
           {preview.units <= 0 ? (
             <p className="text-sm text-stone-700">Esta paleta ya está completa en la bandeja de salida.</p>
+          ) : preview.retenido && !discard ? (
+            <p className="text-sm text-stone-700">Este lote está retenido. Solo puede salir con destino de descarte hasta que el administrador lo libere.</p>
           ) : preview.expired && !discard ? (
             <p className="text-sm text-blocked">Este lote está vencido y no se despacha.</p>
           ) : (

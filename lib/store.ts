@@ -84,6 +84,8 @@ export type ReceiveInput = {
   riderLocation?: string | null;
   reemplaza?: string | null;
   lotesReales?: string[] | null;
+  /** Solo lo usa la prueba. En recepción real el lote nace retenido. */
+  liberado?: boolean;
 };
 
 const PALLET_NOTE = /(?:^|Corrección · )Paleta (\d+)\/(\d+)/;
@@ -96,6 +98,27 @@ let chain: Promise<void> = Promise.resolve();
 
 function fail(message: string): never {
   throw new StoreError(message);
+}
+
+function loteRetenido(lot: { liberado?: boolean } | undefined) {
+  return lot?.liberado === false;
+}
+
+function exigirSalida(lot: { liberado?: boolean }, destination: ExitDestination | null) {
+  if (loteRetenido(lot) && destination !== "descarte") {
+    fail("Este lote está retenido. Solo puede salir con destino de descarte hasta que el administrador lo libere.");
+  }
+}
+
+function exigirMovible(db: Database, stock: Stock) {
+  const lot = db.lots.find((item) => item.id === stock.lotId);
+  if (!lot) fail("No se encontró el lote.");
+  if (loteRetenido(lot)) fail("Este lote está retenido. No se puede mover hasta que el administrador lo libere.");
+  for (const rider of db.stocks) {
+    if (rider.id === stock.id || rider.units <= 0 || rider.locationId !== stock.locationId || rider.shared !== true) continue;
+    const riderLot = db.lots.find((item) => item.id === rider.lotId);
+    if (loteRetenido(riderLot)) fail("Hay un sobrante de un lote retenido en este casillero. Libera ese lote antes de mover la paleta.");
+  }
 }
 
 function dataFile() {
@@ -319,6 +342,7 @@ function fueraDeFefo(db: Database, stock: Stock) {
 function queueExit(db: Database, stock: Stock, units: number, destination: ExitDestination, requestedBy: string, observation: string) {
   const lot = db.lots.find((item) => item.id === stock.lotId);
   if (!lot) fail("No se encontró el lote.");
+  exigirSalida(lot, destination);
   const discard = destination === "descarte";
   if (!discard && !sinVencimiento(lot.expiresAt) && lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
   if (!Number.isInteger(units) || units <= 0) fail(discard ? "Indica cuántos sacos se descartan." : "Indica cuántas unidades salen.");
@@ -577,6 +601,7 @@ export async function getDashboard() {
         measure: medidaDe({ code: product?.code, measure: lot?.measure }),
         expiresAt: lot?.expiresAt ?? "",
         allergen: loteEsAlergeno(lot, product),
+        retenido: loteRetenido(lot),
       };
     });
   return {
@@ -589,10 +614,30 @@ export async function getDashboard() {
       soon: rows.filter((row) => row.status === "por-vencer").length,
       pasillo: pasillo.length,
       pendingExits: db.exitRequests.filter((item) => item.status === "pendiente").length,
+      retenidos: db.lots.filter((lot) => loteRetenido(lot) && db.stocks.some((stock) => stock.lotId === lot.id && stock.units > 0)).length,
     },
     watch: rows.filter((row) => row.unitsAvailable > 0 && (row.status === "vencido" || row.status === "por-vencer")).slice(0, 6),
     movements: movementRows(db, 8),
   };
+}
+
+export async function getLotesRetenidos() {
+  const db = await readDb();
+  const retenidos = new Set(db.lots.filter((lot) => loteRetenido(lot)).map((lot) => lot.id));
+  return lotRows(db)
+    .filter((row) => retenidos.has(row.id) && row.unitsAvailable > 0)
+    .sort((a, b) => b.receivedAt.localeCompare(a.receivedAt) || a.id.localeCompare(b.id));
+}
+
+export function liberarLote(lotId: string) {
+  return update((db) => {
+    const clave = lotId.trim().toUpperCase();
+    const lot = db.lots.find((item) => item.id.toUpperCase() === clave);
+    if (!lot) fail("No se encontró el lote.");
+    if (!loteRetenido(lot)) fail("Ese lote ya está liberado.");
+    lot.liberado = true;
+    return { lotId: lot.id };
+  });
 }
 
 export async function getAvisosPasillo(): Promise<AvisoPasillo[]> {
@@ -617,6 +662,7 @@ export async function getAvisosPasillo(): Promise<AvisoPasillo[]> {
         productName: product?.name ?? "",
         pasillos: [...grupo.pasillos].sort((a, b) => a.localeCompare(b, "es", { numeric: true })),
         paletas: grupo.paletas,
+        retenido: loteRetenido(lot),
       };
     })
     .sort((a, b) => a.lotId.localeCompare(b.lotId));
@@ -911,7 +957,7 @@ export async function getDispatch(productId: string | null) {
 function dispatchRows(db: Database, productId: string | null) {
   const today = todayISO();
   const products = productMap(db);
-  const meta = new Map<string, { productId: string; productCode: string; productName: string; unit: string; allergen: boolean; shared: boolean; measure: Measure }>();
+  const meta = new Map<string, { productId: string; productCode: string; productName: string; unit: string; allergen: boolean; shared: boolean; measure: Measure; retenido: boolean }>();
   const inputs: FefoInput[] = [];
   for (const stock of db.stocks) {
     if (stock.units <= 0) continue;
@@ -927,6 +973,7 @@ function dispatchRows(db: Database, productId: string | null) {
       allergen: loteEsAlergeno(lot, product),
       shared: stock.shared === true,
       measure: medidaDe(product),
+      retenido: loteRetenido(lot),
     });
     inputs.push({
       stockId: stock.id,
@@ -944,7 +991,7 @@ function dispatchRows(db: Database, productId: string | null) {
   const primera = new Set<string>();
   const vista = new Set<string>();
   for (const row of ranked) {
-    if (row.expired) continue;
+    if (row.expired || meta.get(row.stockId)?.retenido) continue;
     const productId = meta.get(row.stockId)?.productId ?? "";
     if (vista.has(productId)) continue;
     vista.add(productId);
@@ -973,6 +1020,7 @@ function dispatchRows(db: Database, productId: string | null) {
       allergen: product?.allergen ?? false,
       shared: product?.shared ?? false,
       measure: product?.measure ?? "kg",
+      retenido: product?.retenido ?? false,
       recommended: primera.has(row.stockId),
     };
   });
@@ -1405,6 +1453,7 @@ export async function getMap(rack: number) {
           stockId: stock.id,
           allergen: loteEsAlergeno(lot, product),
           shared: stock.shared === true,
+          retenido: loteRetenido(lot) || group.some((item) => loteRetenido(lots.get(item.lotId))),
           shares,
         };
       }
@@ -1858,6 +1907,7 @@ export function receive(input: ReceiveInput) {
       createdAt: previo?.createdAt ?? now,
       allergen,
       measure,
+      liberado: previo ? previo.liberado !== false : input.liberado === true,
     });
     const reservadas = new Set(paletasPrevias);
     plan.pallets.forEach((pallet, index) => {
@@ -1968,6 +2018,7 @@ function resolveQrStock(db: Database, qr: string) {
 function applyDispatch(db: Database, stock: Stock, units: number, destination: ExitDestination | null, observation?: string) {
   const lot = db.lots.find((item) => item.id === stock.lotId);
   if (!lot) fail("No se encontró el lote.");
+  exigirSalida(lot, destination);
   const product = db.products.find((item) => item.id === lot.productId);
   const discard = destination === "descarte";
   if (!discard && !sinVencimiento(lot.expiresAt) && lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
@@ -2067,6 +2118,7 @@ export async function previewQrDispatch(qr: string) {
     expired: !sinVencimiento(lot.expiresAt) && lot.expiresAt < todayISO(),
     priority: ranked?.priority ?? null,
     allergen: loteEsAlergeno(lot, product),
+    retenido: loteRetenido(lot),
   };
 }
 
@@ -2200,6 +2252,7 @@ export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack
   return update((db) => {
     const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
     if (!stock) fail("Ese saldo ya no está disponible.");
+    exigirMovible(db, stock);
     if (!esPasillo(stock.locationId)) fail("Solo se reubican lotes que están en el pasillo.");
     const occupied = occupiedSet(db);
     const blocked = blockedSet(db);
@@ -2250,6 +2303,7 @@ export function ordenarDesdePasillo(input: { lotId: string; locations: string[] 
   return update((db) => {
     const hosts = paletasEnPasillo(db, input.lotId);
     if (hosts.length === 0) fail("Ese lote ya no está en el pasillo.");
+    for (const host of hosts) exigirMovible(db, host);
     const locations = (input.locations ?? []).map((id) => id.trim().toUpperCase()).filter((id) => id.length > 0);
     if (locations.length === 0) fail("Elige al menos un casillero.");
     if (locations.length > hosts.length) fail("Hay más casilleros que paletas en el pasillo.");
@@ -2322,6 +2376,7 @@ export function movePallet(input: { stockId: string; locationId: string; observa
   return update((db) => {
     const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
     if (!stock) fail("Ese saldo ya no está disponible.");
+    exigirMovible(db, stock);
     if (esPasillo(stock.locationId) || stock.temporary) fail("Las paletas del pasillo se reubican desde el pasillo, no con este cambio.");
     const target = input.locationId.trim().toUpperCase();
     if (esPasillo(target)) fail("El pasillo se elige al recibir. Desde aquí la paleta pasa a un casillero.");
@@ -2572,6 +2627,7 @@ function asegurarLote(
   if (mismo) {
     if (mismo.expiresAt !== datos.expiresAt) fail(`El lote ${clave} de ${product.code} ya tiene otro vencimiento.`);
     if (reales) mismo.lotesReales = unirLotesReales(mismo.lotesReales, reales);
+    mismo.liberado = false;
     return mismo;
   }
   let id = clave;
@@ -2594,6 +2650,7 @@ function asegurarLote(
     createdAt: datos.ahora,
     allergen,
     measure: datos.measure,
+    liberado: false,
   };
   db.lots.push(lot);
   return lot;
@@ -2667,6 +2724,8 @@ export function recibirConMateriales(input: {
       lotesReales: input.host.lotesReales,
     });
     if (loteEsAlergeno(hostLot, hostProduct)) allergen = true;
+    const ficha = new Map<string, { codigo: string; nombre: string }>();
+    ficha.set(hostLot.id, { codigo: hostProduct.code, nombre: hostProduct.name });
 
     let hostLocation = "";
     const paletasRecepcion: { locationId: string; temporary: boolean }[] = [];
@@ -2795,6 +2854,7 @@ export function recibirConMateriales(input: {
         lotesReales: material.lotesReales,
       });
       if (loteEsAlergeno(lot, product)) allergen = true;
+      if (!ficha.has(lot.id)) ficha.set(lot.id, { codigo: product.code, nombre: product.name });
       if (material.donde === "misma") {
         if (!hostLocation || esPasillo(hostLocation)) fail("Para compartir la paleta elige un casillero del rack.");
         if (material.arreglos.length === 0) fail(`Agrega el arreglo de ${product.code}.`);
@@ -2894,7 +2954,15 @@ export function recibirConMateriales(input: {
     }
 
     if (indice > 40) fail("Son demasiados arreglos para una sola recepción.");
-    return { lotIds: [...new Set(planillas.map((item) => item.lotId))], planillas, allergen };
+    const hojas = new Map<string, number>();
+    for (const item of planillas) hojas.set(item.lotId, (hojas.get(item.lotId) ?? 0) + 1);
+    const lineas = [...ficha.keys()].flatMap((id) => {
+      const datos = ficha.get(id);
+      const cuenta = hojas.get(id) ?? 0;
+      if (!datos || cuenta === 0) return [];
+      return [{ lotId: id, lote: planillas.find((item) => item.lotId === id)?.loteVisible ?? id, codigo: datos.codigo, nombre: datos.nombre, hojas: cuenta }];
+    });
+    return { lotIds: [...new Set(planillas.map((item) => item.lotId))], planillas, lineas, allergen };
   });
 }
 

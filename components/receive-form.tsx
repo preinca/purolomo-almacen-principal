@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useActionState, useEffect, useMemo, useState } from "react";
 import { receiveLot, recibirConMateriales } from "@/app/actions";
 import { AllergenMark } from "@/components/allergen-mark";
+import { BotonPlanilla } from "@/components/boton-planilla";
 import { LocationPicker } from "@/components/location-picker";
 import { ProductoCampo } from "@/components/producto-campo";
 import { ProveedorCampo } from "@/components/proveedor-campo";
@@ -225,12 +226,15 @@ export function ReceiveForm({
   const [lotState, lotAction, lotPending] = useActionState(receiveLot, null);
   const [grupoState, grupoAction, grupoPending] = useActionState(recibirConMateriales, null);
   const registeredLot = (lotState && "saved" in lotState && lotState.lotId) || (grupoState && "saved" in grupoState && grupoState.lotId) || "";
+  const lineasGuardadas = grupoState && "saved" in grupoState ? grupoState.lineas ?? [] : [];
+  const variosMateriales = lineasGuardadas.length > 1;
   useEffect(() => {
     if (!registeredLot) return;
     if (!edition) writeDraft(null);
     setDraft(null);
+    if (variosMateriales) return;
     router.push(`/inventario/${registeredLot}?ok=${edition ? "editada" : "entrada"}`);
-  }, [registeredLot, router, edition]);
+  }, [registeredLot, router, edition, variosMateriales]);
   useEffect(() => {
     if (edition) return;
     setDraft(readDraft(products, today));
@@ -392,13 +396,45 @@ export function ReceiveForm({
     });
   }
 
+  if (variosMateriales && grupoState && "saved" in grupoState) {
+    const pedidos = (grupoState.planillas ?? []).map((fila) => ({
+      lotId: fila.lotId,
+      locationId: fila.locationId,
+      pallet: fila.pallet,
+      shared: fila.pallet == null,
+    }));
+    return (
+      <div className="panel">
+        <p role="status" className="max-w-xl text-sm leading-6">
+          Entrada registrada. Los lotes quedan retenidos hasta que el administrador los libere. Imprime las planillas de todos los materiales, una hoja por paleta.
+        </p>
+        <BotonPlanilla pedidos={pedidos} className="btn mt-4">
+          Imprimir todas las planillas
+        </BotonPlanilla>
+        <ul className="mt-4 grid gap-2">
+          {lineasGuardadas.map((linea) => (
+            <li key={linea.lotId} className="flex flex-wrap items-center justify-between gap-3 rounded-lg bg-paper px-3 py-2 text-sm">
+              <span>
+                {linea.codigo}
+                {linea.nombre && linea.nombre !== linea.codigo ? ` · ${linea.nombre}` : ""} · lote <span className="font-mono">{linea.lote}</span> · {formatInt(linea.hojas)} {linea.hojas === 1 ? "planilla" : "planillas"}
+              </span>
+              <Link className="btn-quiet" href={`/inventario/${encodeURIComponent(linea.lotId)}?ok=entrada`}>
+                Abrir lote
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </div>
+    );
+  }
+
   if (registeredLot) {
     return (
       <div className="panel">
         <p role="status" className="max-w-xl text-sm leading-6">
           {edition
             ? "Recepción actualizada. Abriendo el lote para imprimir de nuevo las planillas."
-            : "Entrada registrada. Abriendo la recepción para imprimir las planillas, una hoja por paleta."}
+            : "Entrada registrada. Los lotes quedan retenidos hasta que el administrador los libere. Abriendo la recepción para imprimir las planillas, una hoja por paleta."}
         </p>
         <Link className="btn mt-4" href={`/inventario/${registeredLot}?ok=entrada`}>
           Imprimir planillas

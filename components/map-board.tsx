@@ -27,7 +27,8 @@ export function MapBoard({
   const [mode, setMode] = useState<"ver" | "bloquear">("ver");
   const [selected, setSelected] = useState<string[]>([]);
   const [activeId, setActiveId] = useState<string | null>(cells[0]?.id ?? null);
-  const [reason, setReason] = useState("Seguridad: ");
+  const [motivo, setMotivo] = useState<"seguridad" | "calidad" | "otro">("seguridad");
+  const [otroMotivo, setOtroMotivo] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [pending, startTransition] = useTransition();
   const rows = useMemo(() => [...levels].reverse(), [levels]);
@@ -35,6 +36,28 @@ export function MapBoard({
   const selectedCells = cells.filter((cell) => selected.includes(cell.id));
   const toBlock = selectedCells.filter((cell) => cell.state === "libre").map((cell) => cell.id);
   const toUnblock = selectedCells.filter((cell) => cell.state === "bloqueado").map((cell) => cell.id);
+  const motivoEscrito = otroMotivo.trim();
+  const motivoListo = motivo === "seguridad" ? "Seguridad" : motivo === "calidad" ? "Calidad" : motivoEscrito;
+  const puedeBloquear = toBlock.length > 0 && motivoListo.length >= 3;
+
+  function cambiarModo(siguiente: "ver" | "bloquear") {
+    if (siguiente === mode) return;
+    if (siguiente === "ver") {
+      setSelected([]);
+      setMessage(null);
+      setMode("ver");
+      return;
+    }
+    const celda = cells.find((cell) => cell.id === activeId);
+    if (!celda || celda.state === "ocupado") {
+      setSelected([]);
+      setMessage(celda?.state === "ocupado" ? "Retira el lote antes de bloquear esta ubicación." : null);
+    } else {
+      setSelected([celda.id]);
+      setMessage(null);
+    }
+    setMode("bloquear");
+  }
 
   function onCell(cell: MapCell) {
     setActiveId(cell.id);
@@ -66,10 +89,10 @@ export function MapBoard({
         <div className="mb-4 flex flex-wrap items-center gap-2">
           {canBlock ? (
             <div role="group" aria-label="Modo del mapa" className="flex rounded-md border border-line p-1">
-              <button type="button" className={`rounded px-3 py-1.5 text-sm ${mode === "ver" ? "bg-copper text-white" : ""}`} aria-pressed={mode === "ver"} onClick={() => setMode("ver")}>
+              <button type="button" className={`rounded px-3 py-1.5 text-sm ${mode === "ver" ? "bg-copper text-white" : ""}`} aria-pressed={mode === "ver"} onClick={() => cambiarModo("ver")}>
                 Consultar
               </button>
-              <button type="button" className={`rounded px-3 py-1.5 text-sm ${mode === "bloquear" ? "bg-copper text-white" : ""}`} aria-pressed={mode === "bloquear"} onClick={() => setMode("bloquear")}>
+              <button type="button" className={`rounded px-3 py-1.5 text-sm ${mode === "bloquear" ? "bg-copper text-white" : ""}`} aria-pressed={mode === "bloquear"} onClick={() => cambiarModo("bloquear")}>
                 Bloquear
               </button>
             </div>
@@ -121,6 +144,7 @@ export function MapBoard({
         <ul className="mt-4 flex flex-wrap gap-3 text-xs text-stone-600">
           <li className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-[#e7eef4]" /> Libre</li>
           <li className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-[#f5c518]" /> Vigente</li>
+          <li className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-[#6d28d9]" /> Alérgeno</li>
           <li className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-[#ef8d2a]" /> Por vencer</li>
           <li className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-[#9f0a14]" /> Vencido</li>
           <li className="flex items-center gap-1"><span className="cell-blocked h-3 w-3 rounded-sm" /> Bloqueado</li>
@@ -134,11 +158,40 @@ export function MapBoard({
             <p className="text-sm" aria-live="polite">
               {toBlock.length} para bloquear · {toUnblock.length} para habilitar
             </p>
-            <label className="text-sm font-medium">
-              Motivo
-              <input className="field" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={140} />
-            </label>
-            <button type="button" className="btn-danger" disabled={pending || toBlock.length === 0} onClick={() => run(() => blockSlots(toBlock, reason))}>
+            <fieldset className="grid gap-2">
+              <legend className="text-sm font-medium">Motivo</legend>
+              {(
+                [
+                  ["seguridad", "Seguridad"],
+                  ["calidad", "Calidad"],
+                  ["otro", "Otro"],
+                ] as const
+              ).map(([valor, etiqueta]) => (
+                <label key={valor} className="flex items-center gap-2 text-sm">
+                  <input
+                    type="radio"
+                    name="motivo-bloqueo"
+                    className="h-4 w-4 accent-[#e30613]"
+                    checked={motivo === valor}
+                    onChange={() => setMotivo(valor)}
+                  />
+                  {etiqueta}
+                </label>
+              ))}
+              {motivo === "otro" ? (
+                <label className="text-sm font-medium">
+                  Otra razón
+                  <input
+                    className="field"
+                    value={otroMotivo}
+                    onChange={(event) => setOtroMotivo(event.target.value)}
+                    maxLength={140}
+                    placeholder="Escribe el motivo"
+                  />
+                </label>
+              ) : null}
+            </fieldset>
+            <button type="button" className="btn-danger" disabled={pending || !puedeBloquear} onClick={() => run(() => blockSlots(toBlock, motivoListo))}>
               Bloquear selección
             </button>
             <button type="button" className="btn-quiet" disabled={pending || toUnblock.length === 0} onClick={() => run(() => unblockSlots(toUnblock))}>
@@ -183,7 +236,9 @@ function CellDetail({ cell, canMove, unavailable }: { cell: MapCell; canMove: bo
       <Link className="mt-2 inline-block font-semibold text-copper hover:underline" href={`/mapa/historial/${cell.id}`}>
         Ver historico
       </Link>
-      {canMove && cell.state === "ocupado" && cell.stockId && cell.lotId ? (
+      {cell.retenido && cell.state === "ocupado" ? (
+        <p className="mt-2 text-stone-700">Lote retenido. No se mueve hasta que el administrador lo libere.</p>
+      ) : canMove && cell.state === "ocupado" && cell.stockId && cell.lotId ? (
         <MovePallet stockId={cell.stockId} lotId={cell.lotId} unavailable={unavailable} label="Mover esta paleta" />
       ) : null}
     </div>
@@ -224,10 +279,15 @@ function cellTitle(cell: MapCell) {
   return `${cell.id}, libre`;
 }
 
+function esAlergeno(cell: MapCell) {
+  return cell.allergen === true || cell.shares?.some((share) => share.allergen) === true;
+}
+
 function cellClass(cell: MapCell) {
   if (cell.state === "libre") return "bg-[#e7eef4]";
   if (cell.state === "bloqueado") return "cell-blocked";
   if (cell.status === "vencido") return "bg-[#9f0a14]";
   if (cell.status === "por-vencer") return "bg-[#ef8d2a]";
+  if (cell.state === "ocupado" && esAlergeno(cell)) return "bg-[#6d28d9]";
   return "bg-[#f5c518]";
 }

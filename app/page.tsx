@@ -6,19 +6,29 @@ import { RackOverview } from "@/components/rack-overview";
 import { StatusPill } from "@/components/status-pill";
 import { describeLocations, expiryPhrase, formatDate, formatInt, formatQty, formatLocation, formatWhen, movementLabel } from "@/lib/format";
 import { getDashboard } from "@/lib/store";
+import { exigirSesion } from "@/lib/usuarios";
 
 export default async function HomePage() {
+  const sesion = await exigirSesion();
   const data = await getDashboard();
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">
       <PageHeader
         title="Resumen del almacén"
-        lede="Capacidad de los racks, lotes por vencer y materia prima esperando en el pasillo."
+        lede="Capacidad de los racks, lotes retenidos, vencimientos y materia prima esperando en el pasillo."
       />
-      <div className="grid grid-cols-3 gap-2 sm:gap-3">
+      <div className="grid grid-cols-2 gap-2 sm:gap-3 lg:grid-cols-4">
         <Alert href="/vencimientos" value={data.alerts.expired} label="Lotes vencidos" />
         <Alert href="/vencimientos" value={data.alerts.soon} label="Por vencer en 30 días" />
         <Alert href="/inventario?q=PASILLO" value={data.alerts.pasillo} label="Lotes en pasillo" />
+        {sesion.rango === "administrador" ? (
+          <Alert href="/retenidos" value={data.alerts.retenidos} label="Lotes retenidos" />
+        ) : (
+          <div className="panel min-w-0 p-3 sm:p-5">
+            <p className="text-2xl font-semibold tabular-nums sm:text-3xl">{formatInt(data.alerts.retenidos)}</p>
+            <p className="mt-1 text-xs leading-4 text-stone-700 sm:text-sm">Lotes retenidos</p>
+          </div>
+        )}
       </div>
       {data.alerts.pendingExits > 0 ? (
         <Link href="/bandeja" prefetch={false} className="rounded-md border border-[#1f6b4a] bg-[#eef6f1] px-3 py-2 text-sm text-[#143d2c]">
@@ -61,9 +71,13 @@ export default async function HomePage() {
                     {formatLocation(item.locationId)} · {formatInt(item.units)} {item.unit} · {formatQty(item.weight, item.measure)} · {expiryPhrase(item.expiresAt)}
                   </p>
                 </div>
-                <Link href={`/inventario/${item.lotId}`} className="btn-quiet shrink-0">
-                  Reubicar
-                </Link>
+                {item.retenido ? (
+                  <span className="shrink-0 text-sm font-semibold text-stone-600">Retenido</span>
+                ) : (
+                  <Link href={`/inventario/${item.lotId}`} className="btn-quiet shrink-0">
+                    Reubicar
+                  </Link>
+                )}
               </li>
             ))}
           </ul>

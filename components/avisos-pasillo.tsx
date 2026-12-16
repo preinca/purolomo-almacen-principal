@@ -101,7 +101,9 @@ export function AvisosPasillo({ avisos, puedeOrdenar }: { avisos: AvisoPasillo[]
                 <li key={aviso.lotId} className="text-sm leading-6">
                   <p>{texto(aviso)}</p>
                   {aviso.productName ? <p className="text-stone-600">{aviso.productCode} · {aviso.productName}</p> : null}
-                  {puedeOrdenar ? (
+                  {aviso.retenido ? (
+                    <p className="text-stone-600">Retenido. No se ordena hasta que el administrador libere el lote.</p>
+                  ) : puedeOrdenar ? (
                     <button type="button" className="font-semibold text-copper hover:underline disabled:opacity-50" disabled={busy} onClick={() => abrir(aviso.lotId)}>
                       Ordenar en un rack
                     </button>

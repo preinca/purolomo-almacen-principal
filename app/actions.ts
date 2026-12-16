@@ -3,11 +3,11 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { esDestino } from "@/lib/destinos";
-import { StoreError, blockSlots as blockSlotsInStore, buscarEtiquetas as buscarEtiquetasEnStore, contextoOrdenPasillo, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, movePallet as movePalletInStore, ordenarDesdePasillo, previewQrDispatch as previewQrDispatchInStore, receive, recibirConMateriales as recibirConMaterialesEnStore, recibirGrupo as recibirGrupoEnStore, registrarImpresion as registrarImpresionEnStore, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
+import { StoreError, blockSlots as blockSlotsInStore, buscarEtiquetas as buscarEtiquetasEnStore, contextoOrdenPasillo, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, liberarLote as liberarLoteEnStore, movePallet as movePalletInStore, ordenarDesdePasillo, previewQrDispatch as previewQrDispatchInStore, receive, recibirConMateriales as recibirConMaterialesEnStore, recibirGrupo as recibirGrupoEnStore, registrarImpresion as registrarImpresionEnStore, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
 import type { ExitDestination, Level, LocationMode } from "@/lib/types";
 import { exigirRango, exigirSesion } from "@/lib/usuarios";
 
-export type ActionState = { error: string } | { saved: true; allergen: boolean; packaging?: boolean; lotId?: string; planillas?: { lotId: string; locationId: string; pallet: number | null; loteVisible?: string }[] } | null;
+export type ActionState = { error: string } | { saved: true; allergen: boolean; packaging?: boolean; lotId?: string; planillas?: { lotId: string; locationId: string; pallet: number | null; loteVisible?: string }[]; lineas?: { lotId: string; lote: string; codigo: string; nombre: string; hojas: number }[] } | null;
 export type TrayState = { error: string } | { saved: true; message: string; partialLabelId?: string } | null;
 export type ActionResult = { ok: true; message: string } | { ok: false; error: string };
 
@@ -204,7 +204,7 @@ export async function recibirConMateriales(_: ActionState, formData: FormData): 
       materiales,
     });
     refresh();
-    return { saved: true, allergen: created.allergen, lotId: created.lotIds[0], planillas: created.planillas };
+    return { saved: true, allergen: created.allergen, lotId: created.lotIds[0], planillas: created.planillas, lineas: created.lineas };
   } catch (error) {
     if (error instanceof StoreError) return { error: error.message };
     throw error;
@@ -510,6 +510,20 @@ export async function movePallet(formData: FormData) {
   }
   refresh();
   redirect(message ? `${back}?error=${encodeURIComponent(message)}` : `${back}?ok=cambio`);
+}
+
+export async function liberarLote(formData: FormData) {
+  await exigirRango(["administrador"]);
+  const lotId = str(formData, "lotId");
+  let message = "";
+  try {
+    await liberarLoteEnStore(lotId);
+  } catch (error) {
+    if (!(error instanceof StoreError)) throw error;
+    message = error.message;
+  }
+  refresh();
+  redirect(message ? `/retenidos?error=${encodeURIComponent(message)}` : `/retenidos?ok=${encodeURIComponent(lotId)}`);
 }
 
 export async function blockSlots(ids: string[], reason: string): Promise<ActionResult> {

@@ -31,6 +31,8 @@ export type Lot = {
   createdAt: string;
   allergen?: boolean;
   measure?: Measure;
+  /** false: el lote acaba de recibirse y no sale ni se mueve, salvo descarte. Ausente o true: liberado. */
+  liberado?: boolean;
 };
 
 export type Stock = {
@@ -200,6 +202,7 @@ export type MapCell = {
   reason: string | null;
   allergen?: boolean;
   shared?: boolean;
+  retenido?: boolean;
   shares?: { stockId: string; lotId: string; productCode: string; productName: string; units: number; allergen?: boolean; companera?: boolean }[];
 };
 
@@ -280,6 +283,7 @@ export type PasilloItem = {
   measure: Measure;
   expiresAt: string;
   allergen?: boolean;
+  retenido?: boolean;
 };
 
 export type AvisoPasillo = {
@@ -288,6 +292,7 @@ export type AvisoPasillo = {
   productName: string;
   pasillos: string[];
   paletas: number;
+  retenido?: boolean;
 };
 
 export type LotDetail = {

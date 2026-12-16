@@ -7,6 +7,8 @@ import { lotQrPayload, parseLotQr, partialQrPayload } from "../lib/qr";
 import { MAX_CAPACITY, allLocationIds, fillFromOrigin, fillRack, fillReception, rankFefo, resolveAssignment, round3, ubicacionParcialInvalida } from "../lib/warehouse";
 import { menuDe, nombreRango, puedeAprobarSalida, puedeEntrar, puedeRecepcion, puedeReubicar, puedeSalida } from "../lib/acceso";
 import { medidaDe, placementNotice } from "../lib/format";
+import { productosPorMedida } from "../lib/inventario-vista";
+import type { LotRow } from "../lib/types";
 import { planReception } from "../lib/pallets";
 
 const today = todayISO();
@@ -75,6 +77,10 @@ assert.equal(puedeEntrar("pesador", "/bandeja"), true);
 assert.equal(puedeEntrar("pesador", "/salidas"), true);
 assert.equal(puedeEntrar("pesador", "/recepcion"), true);
 assert.equal(puedeEntrar("pesador", "/usuarios"), true);
+assert.equal(puedeEntrar("administrador", "/retenidos"), true);
+assert.equal(puedeEntrar("pesador", "/retenidos"), false);
+assert.equal(puedeEntrar("calidad", "/retenidos"), false);
+assert.equal(puedeEntrar("consulta", "/retenidos"), false);
 assert.equal(puedeEntrar("consulta", "/recepcion"), false);
 assert.equal(puedeEntrar("consulta", "/usuarios"), false);
 assert.equal(nombreRango("pesador"), "Almacenista");
@@ -90,6 +96,42 @@ const enlacesCalidad = menuDe("calidad").flatMap((grupo) => grupo.links.map((enl
 assert.ok(enlacesCalidad.includes("/bandeja"));
 assert.ok(enlacesCalidad.includes("/mapa"));
 assert.equal(enlacesCalidad.includes("/usuarios"), false);
+const fila = (extra: Partial<LotRow>): LotRow => ({
+  id: "L1",
+  productId: "p1",
+  productCode: "MP-1",
+  productName: "Harina",
+  unit: "saco",
+  unitsReceived: 10,
+  unitsAvailable: 10,
+  weightPerUnit: 25,
+  weightAvailable: 250,
+  receivedAt: today,
+  expiresAt: addDays(today, 30),
+  status: "vigente",
+  allergen: false,
+  measure: "kg",
+  locations: [],
+  ...extra,
+});
+const materias = productosPorMedida(
+  [
+    fila({ id: "L1", weightAvailable: 100, unitsAvailable: 4, unitsReceived: 10, weightPerUnit: 25 }),
+    fila({ id: "L2", weightAvailable: 50, unitsAvailable: 2, unitsReceived: 4, weightPerUnit: 25, status: "vencido", expiresAt: addDays(today, -1) }),
+    fila({ id: "L3", productId: "p2", productCode: "MP-2", productName: "Sal", weightAvailable: 20, unitsReceived: 1, weightPerUnit: 20 }),
+    fila({ id: "L4", productId: "p3", productCode: "ME-1", productName: "Cinta", unit: "rollo", measure: "m", weightAvailable: 30, unitsReceived: 2, weightPerUnit: 20 }),
+  ],
+  "kg",
+);
+assert.equal(materias.length, 2);
+assert.equal(materias[0]?.productCode, "MP-1");
+assert.equal(materias[0]?.disponible, 150);
+assert.equal(materias[0]?.recibido, 350);
+assert.equal(materias[0]?.lotes, 2);
+assert.equal(materias[0]?.status, "vencido");
+assert.equal(materias[0]?.expiresAt, addDays(today, -1));
+assert.equal(materias[1]?.productCode, "MP-2");
+assert.equal(productosPorMedida([fila({ measure: "m", weightAvailable: 8 })], "m")[0]?.disponible, 8);
 
 async function main() {
   const dir = mkdtempSync(path.join(os.tmpdir(), "almacen-"));
@@ -115,6 +157,7 @@ async function main() {
       unitsPerPallet?: number;
       exceptions?: { count: number; units: number; weightPerUnit: number }[];
       lotId?: string;
+      liberado?: boolean;
     } = {},
   ) => ({
     lotId: extra.lotId ?? `LT-TST-${String(++testLot).padStart(4, "0")}`,
@@ -132,6 +175,7 @@ async function main() {
     level: extra.level ?? null,
     depth: extra.depth ?? null,
     locations: extra.locations ?? null,
+    liberado: extra.liberado ?? true,
   });
 
   await assert.rejects(
@@ -384,6 +428,7 @@ async function main() {
     level: null,
     depth: null,
     locations: null,
+    liberado: true,
   });
   const soyaDetail = await store.getLotDetail(soyaIn.lotId);
   assert.equal(soyaDetail?.stocks[0]?.pallet, 9);
@@ -492,6 +537,7 @@ async function main() {
     depth: null,
     locations: ["12A01"],
     riderLocation: "12A01",
+    liberado: true,
   });
   const packedDetail = await store.getLotDetail(packed.lotId);
   assert.equal(packedDetail?.lot.measure, "m");
@@ -517,6 +563,7 @@ async function main() {
     depth: null,
     locations: ["PASILLO-7"],
     riderLocation: "PASILLO-7",
+    liberado: true,
   });
   const sobrantePasillo = await store.getLotDetail(enPasilloSobrante.lotId);
   assert.equal(sobrantePasillo?.stocks.filter((stock) => stock.locationId === "PASILLO-7").length, 2);
@@ -539,6 +586,7 @@ async function main() {
       depth: null,
       locations: ["PASILLO-6"],
       riderLocation: "PASILLO-8",
+      liberado: true,
     }),
     (error: unknown) => error instanceof store.StoreError && /pasillo/i.test(error.message),
   );
@@ -575,6 +623,10 @@ async function main() {
     }],
   });
   assert.equal(grupoSobrante.lotIds.includes("LT-CINTA-DOS"), true);
+  assert.equal(grupoSobrante.lineas.length, 2);
+  assert.equal(grupoSobrante.lineas[0]?.lotId, "LT-CINTA-HOST");
+  assert.equal(grupoSobrante.lineas[1]?.lotId, "LT-CINTA-DOS");
+  assert.equal(grupoSobrante.lineas[1]?.hojas, 2);
   const detalleDos = await store.getLotDetail("LT-CINTA-DOS");
   assert.equal(detalleDos?.stocks.filter((stock) => stock.locationId === "PASILLO-4").length, 2);
   assert.equal(detalleDos?.stocks.some((stock) => stock.shared === true && stock.locationId === "PASILLO-4"), true);
@@ -665,6 +717,7 @@ async function main() {
       depth: null,
       locations: ["12A02"],
       riderLocation: "12A03",
+      liberado: true,
     }),
     (error: unknown) => error instanceof store.StoreError && /compart/i.test(error.message),
   );
@@ -690,6 +743,7 @@ async function main() {
     level: null,
     depth: null,
     locations: ["12A04"],
+    liberado: true,
   });
   assert.equal((await store.getLotDetail(sinFecha.lotId))?.lot.expiresAt, "N/A");
   const riderQr = await store.previewQrDispatch(`${packed.lotId}|12A01|00`);
@@ -814,11 +868,35 @@ async function main() {
     (error: unknown) => error instanceof store.StoreError && /ya tiene/i.test(error.message),
   );
 
+  await store.unblockSlots(["16D01"]);
+  const retenido = await store.receive(
+    reception(2, 10, { lotId: "LT-TST-RETENIDO", mode: "slots", locations: ["16D01"], totalKg: 20, liberado: false }),
+  );
+  assert.equal((await store.getLotDetail(retenido.lotId))?.lot.liberado, false);
+  assert.equal((await store.getLotesRetenidos()).some((row) => row.id === retenido.lotId), true);
+  const stockRetenido = (await store.getLotDetail(retenido.lotId))?.stocks[0]?.stockId ?? "";
+  await assert.rejects(
+    () => store.requestExit({ stockId: stockRetenido, units: 1, destination: "produccion", requestedBy: "Prueba", observation: "No debe salir." }),
+    (error: unknown) => error instanceof store.StoreError && /retenido/i.test(error.message),
+  );
+  await assert.rejects(
+    () => store.movePallet({ stockId: stockRetenido, locationId: "16D02", observation: "No debe moverse." }),
+    (error: unknown) => error instanceof store.StoreError && /retenido/i.test(error.message),
+  );
+  const pedidoDescarte = await store.requestExit({ stockId: stockRetenido, units: 1, destination: "descarte", requestedBy: "Prueba" });
+  assert.ok(pedidoDescarte.id);
+  await store.liberarLote(retenido.lotId);
+  assert.equal((await store.getLotDetail(retenido.lotId))?.lot.liberado, true);
+  assert.equal((await store.getLotesRetenidos()).some((row) => row.id === retenido.lotId), false);
+  const salida = await store.requestExit({ stockId: stockRetenido, units: 1, destination: "produccion", requestedBy: "Prueba", observation: "El lote ya está liberado." });
+  assert.ok(salida.id);
+
   delete process.env.ALMACEN_EMPTY;
   process.env.ALMACEN_DATA_PATH = path.join(dir, "semilla.json");
   const dash = (await store.getDashboard());
   assert.equal(dash.capacity.max, 2688);
   assert.equal(dash.capacity.occupied, 3);
+  assert.equal(dash.alerts.retenidos, 0);
   assert.equal(dash.capacity.blocked, 27);
   assert.equal(dash.capacity.free, 2658);
   assert.equal(dash.capacity.occupied + dash.capacity.free + dash.capacity.blocked, 2688);

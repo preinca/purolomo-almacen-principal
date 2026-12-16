@@ -28,6 +28,7 @@ export type PaletaSalida = {
   allergen: boolean;
   shared: boolean;
   measure: Measure;
+  retenido?: boolean;
   recommended: boolean;
 };
 
@@ -159,6 +160,7 @@ function Tarjeta({ row, anidada = false }: { row: PaletaSalida; anidada?: boolea
 }
 
 function SalidaDe({ row, destino }: { row: PaletaSalida; destino: string }) {
+  if (row.retenido) return <p className="text-sm text-stone-700">Este lote está retenido. Solo puede salir con destino de descarte.</p>;
   if (row.expired) {
     return (
       <p className="flex flex-wrap items-center gap-2 text-sm text-blocked">

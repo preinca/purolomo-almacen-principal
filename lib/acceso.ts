@@ -37,6 +37,7 @@ function coincide(rutas: string[], pathname: string) {
 
 export function puedeEntrar(rango: Rango, pathname: string) {
   if (rango === "administrador") return true;
+  if (pathname === "/retenidos" || pathname.startsWith("/retenidos/")) return false;
   if (rango === "calidad") return pathname !== "/usuarios" && !pathname.startsWith("/usuarios/");
   if (coincide(RUTAS_CONSULTA, pathname)) return true;
   if (rango === "pesador" && (coincide(RUTAS_RECEPCION, pathname) || pathname === "/usuarios" || pathname.startsWith("/usuarios/"))) return true;
