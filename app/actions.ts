@@ -242,7 +242,7 @@ function leerExcepciones(raw: unknown) {
 }
 
 function leerMaterial(raw: unknown, host: true): { productId: string; lotId: string; lotesReales: string[]; expiresAt: string; totalKg: number | null; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; exceptions: { count: number; units: number; weightPerUnit: number }[]; locations: string[]; riderLocation: string | null; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
-function leerMaterial(raw: unknown, host: false): { productId: string; lotId: string; lotesReales: string[]; expiresAt: string; donde: "propia" | "misma"; totalKg: number | null; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; exceptions: { count: number; units: number; weightPerUnit: number }[]; locations: string[]; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
+function leerMaterial(raw: unknown, host: false): { productId: string; lotId: string; lotesReales: string[]; expiresAt: string; donde: "propia" | "misma"; totalKg: number | null; palletCount: number | null; unitsPerPallet: number | null; weightPerUnit: number | null; exceptions: { count: number; units: number; weightPerUnit: number }[]; locations: string[]; riderLocation: string | null; arreglos: { paquetes: number; rollos: number; cada: number; total: number | null; confirmar: boolean }[] } | { error: string };
 function leerMaterial(raw: unknown, host: boolean) {
   if (!raw || typeof raw !== "object") return { error: "Revisa las líneas de la recepción." };
   const fila = raw as Record<string, unknown>;
@@ -289,6 +289,7 @@ function leerMaterial(raw: unknown, host: boolean) {
     unitsPerPallet: numero(fila.unitsPerPallet),
     weightPerUnit: numero(fila.weightPerUnit),
     locations,
+    riderLocation: typeof fila.riderLocation === "string" && fila.riderLocation ? fila.riderLocation : null,
     arreglos,
   };
 }

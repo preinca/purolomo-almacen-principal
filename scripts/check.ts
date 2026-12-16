@@ -542,6 +542,111 @@ async function main() {
     }),
     (error: unknown) => error instanceof store.StoreError && /pasillo/i.test(error.message),
   );
+  const proveedorSobrante = await store.createSupplier({ name: "Empaque prueba sobrante" });
+  const grupoSobrante = await store.recibirConMateriales({
+    supplierId: proveedorSobrante.id,
+    receivedAt: today,
+    host: {
+      productId: tape.id,
+      lotId: "LT-CINTA-HOST",
+      expiresAt: "N/A",
+      totalKg: 10,
+      palletCount: 1,
+      unitsPerPallet: 10,
+      weightPerUnit: 1,
+      exceptions: [],
+      locations: ["PASILLO-5"],
+      riderLocation: null,
+      arreglos: [],
+    },
+    materiales: [{
+      productId: tape.id,
+      lotId: "LT-CINTA-DOS",
+      expiresAt: "N/A",
+      donde: "propia",
+      totalKg: 11.5,
+      palletCount: 1,
+      unitsPerPallet: 10,
+      weightPerUnit: 1,
+      exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5 }],
+      locations: ["PASILLO-4"],
+      riderLocation: "PASILLO-4",
+      arreglos: [],
+    }],
+  });
+  assert.equal(grupoSobrante.lotIds.includes("LT-CINTA-DOS"), true);
+  const detalleDos = await store.getLotDetail("LT-CINTA-DOS");
+  assert.equal(detalleDos?.stocks.filter((stock) => stock.locationId === "PASILLO-4").length, 2);
+  assert.equal(detalleDos?.stocks.some((stock) => stock.shared === true && stock.locationId === "PASILLO-4"), true);
+  const sobreHost = await store.recibirConMateriales({
+    supplierId: proveedorSobrante.id,
+    receivedAt: today,
+    host: {
+      productId: tape.id,
+      lotId: "LT-CINTA-HOST2",
+      expiresAt: "N/A",
+      totalKg: 10,
+      palletCount: 1,
+      unitsPerPallet: 10,
+      weightPerUnit: 1,
+      exceptions: [],
+      locations: ["PASILLO-3"],
+      riderLocation: null,
+      arreglos: [],
+    },
+    materiales: [{
+      productId: tape.id,
+      lotId: "LT-CINTA-TRES",
+      expiresAt: "N/A",
+      donde: "propia",
+      totalKg: 11.5,
+      palletCount: 1,
+      unitsPerPallet: 10,
+      weightPerUnit: 1,
+      exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5 }],
+      locations: ["PASILLO-9"],
+      riderLocation: "PASILLO-3",
+      arreglos: [],
+    }],
+  });
+  assert.equal(sobreHost.lotIds.includes("LT-CINTA-TRES"), true);
+  const detalleTres = await store.getLotDetail("LT-CINTA-TRES");
+  assert.equal(detalleTres?.stocks.some((stock) => stock.shared === true && stock.locationId === "PASILLO-3"), true);
+  await assert.rejects(
+    () => store.recibirConMateriales({
+      supplierId: proveedorSobrante.id,
+      receivedAt: today,
+      host: {
+        productId: tape.id,
+        lotId: "LT-CINTA-HOST3",
+        expiresAt: "N/A",
+        totalKg: 10,
+        palletCount: 1,
+        unitsPerPallet: 10,
+        weightPerUnit: 1,
+        exceptions: [],
+        locations: ["PASILLO-2"],
+        riderLocation: null,
+        arreglos: [],
+      },
+      materiales: [{
+        productId: tape.id,
+        lotId: "LT-CINTA-RECH2",
+        expiresAt: "N/A",
+        donde: "propia",
+        totalKg: 11.5,
+        palletCount: 1,
+        unitsPerPallet: 10,
+        weightPerUnit: 1,
+        exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5 }],
+        locations: ["PASILLO-1"],
+        riderLocation: "PASILLO-9",
+        arreglos: [],
+      }],
+    }),
+    (error: unknown) => error instanceof store.StoreError && /pasillo/i.test(error.message),
+  );
+  await store.deleteSupplier(proveedorSobrante.id);
   await assert.rejects(
     () => store.receive({
       lotId: "LT-CINTA-RECH",

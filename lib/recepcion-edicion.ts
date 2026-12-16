@@ -24,6 +24,7 @@ export type MaterialRecepcion = {
   kgEach: string;
   exceptions: { key: number; count: string; units: string; kg: string }[];
   locations: string[];
+  riderLocation?: string;
   arreglos: ArregloBorrador[];
 };
 

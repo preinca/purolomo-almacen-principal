@@ -2627,6 +2627,7 @@ export function recibirConMateriales(input: {
     weightPerUnit: number | null;
     exceptions: { count: number; units: number; weightPerUnit: number }[];
     locations: string[];
+    riderLocation?: string | null;
     arreglos: ArregloRecepcion[];
     lotesReales?: string[] | null;
   }[];
@@ -2668,10 +2669,12 @@ export function recibirConMateriales(input: {
     if (loteEsAlergeno(hostLot, hostProduct)) allergen = true;
 
     let hostLocation = "";
+    const paletasRecepcion: { locationId: string; temporary: boolean }[] = [];
     if (input.host.arreglos.length > 0) {
       const slots = assignChosen(occupied, blocked, input.host.locations.slice(0, 1));
       if (slots.length !== 1 || slots[0].temporary) fail("Elige un casillero del rack para la paleta.");
       hostLocation = slots[0].locationId;
+      paletasRecepcion.push(slots[0]);
       for (const arreglo of input.host.arreglos) {
         indice += 1;
         if (indice > 40) fail("Son demasiados arreglos para una sola recepción.");
@@ -2702,6 +2705,7 @@ export function recibirConMateriales(input: {
       const slots = assignChosen(occupied, blocked, input.host.locations);
       if (slots.length !== plan.pallets.length) fail("Elige un casillero para cada paleta.");
       exigirParciales(slots.map((slot) => slot.locationId), inicioArregloParcial(plan));
+      paletasRecepcion.push(...slots);
       if (algunaMisma && slots[0].temporary) fail("Para compartir la paleta elige un casillero del rack.");
       hostLocation = slots[0].locationId;
       if (!hostLot.weightPerUnit) hostLot.weightPerUnit = input.host.weightPerUnit ?? plan.pallets[0].weightPerUnit;
@@ -2811,7 +2815,6 @@ export function recibirConMateriales(input: {
         exceptions: material.exceptions ?? [],
       });
       if (!plan.ok) fail(plan.error);
-      if (plan.rider) fail("El sobrante sin paleta se indica en el primer material.");
       if (material.totalKg == null) {
         fail(measure === "m" ? `Indica los metros totales de ${product.code}.` : measure === "u" ? `Indica las unidades totales de ${product.code}.` : `Indica los kilos totales de ${product.code}.`);
       }
@@ -2819,7 +2822,7 @@ export function recibirConMateriales(input: {
       const slots = assignChosen(occupied, blocked, material.locations);
       if (slots.length !== plan.pallets.length) fail(`Elige un casillero para cada paleta de ${product.code}.`);
       exigirParciales(slots.map((slot) => slot.locationId), inicioArregloParcial(plan));
-      if (!lot.weightPerUnit) lot.weightPerUnit = material.weightPerUnit ?? plan.pallets[0].weightPerUnit;
+      if (!lot.weightPerUnit) lot.weightPerUnit = material.weightPerUnit ?? plan.pallets[0]?.weightPerUnit ?? plan.rider?.weightPerUnit ?? 0;
       lot.unitsReceived = round3(lot.unitsReceived + plan.totalUnits);
       lot.palletCount = contarPaletas(db, lot.id) + plan.pallets.length;
       for (let index = 0; index < plan.pallets.length; index += 1) {
@@ -2854,6 +2857,39 @@ export function recibirConMateriales(input: {
           weightPerUnit: pallet.weightPerUnit,
         });
         planillas.push({ lotId: lot.id, locationId: slot.locationId, pallet: number, loteVisible: lot.impreso ?? lot.id });
+      }
+      paletasRecepcion.push(...slots);
+      if (plan.rider) {
+        if (!product.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
+        const share = (material.riderLocation ?? "").trim().toUpperCase();
+        validarSobrante(share, [...paletasRecepcion], occupiedSet(db), blocked);
+        db.stocks.push({
+          id: nextId(db, "ST"),
+          lotId: lot.id,
+          locationId: share,
+          units: plan.rider.units,
+          temporary: esPasillo(share),
+          shared: true,
+          weightPerUnit: plan.rider.weightPerUnit,
+        });
+        pushMovement(db, {
+          type: "entrada",
+          lotId: lot.id,
+          locationId: share,
+          units: plan.rider.units,
+          weight: plan.rider.weight,
+          note: "Sobrante de empaque · comparte casillero",
+          createdAt: ahora,
+        });
+        rememberLabel(db, {
+          lotId: lot.id,
+          locationId: share,
+          createdAt: ahora,
+          units: plan.rider.units,
+          weightPerUnit: plan.rider.weightPerUnit,
+          shared: true,
+        });
+        planillas.push({ lotId: lot.id, locationId: share, pallet: null, loteVisible: lot.impreso ?? lot.id });
       }
     }
 
