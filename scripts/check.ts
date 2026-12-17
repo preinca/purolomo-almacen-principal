@@ -54,6 +54,19 @@ const riderPlan = planReception({
 });
 assert.equal(riderPlan.ok && riderPlan.pallets.length, 2);
 assert.equal(riderPlan.ok && riderPlan.rider?.units, 4);
+assert.equal(riderPlan.ok && riderPlan.riders.length, 1);
+const variosSobrantes = planReception({
+  packaging: true,
+  palletCount: 1,
+  unitsPerPallet: 10,
+  weightPerUnit: 1,
+  exceptions: [
+    { count: 0, units: 2, weightPerUnit: 1 },
+    { count: 0, units: 3, weightPerUnit: 1 },
+  ],
+});
+assert.equal(variosSobrantes.ok && variosSobrantes.riders.length, 2);
+assert.equal(variosSobrantes.ok && variosSobrantes.totalUnits, 15);
 assert.equal(riderPlan.ok && riderPlan.totalKg, 22);
 const rawRider = planReception({
   palletCount: 1,

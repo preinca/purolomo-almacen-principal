@@ -99,14 +99,14 @@ export function borradorDeRecepcion(
     key += 1;
     ordered.push(...rows);
   }
-  const rider = input.stocks.find((stock) => stock.shared === true);
-  if (rider) {
-    exceptions.push({ key, count: "0", units: String(rider.units), kg: cantidad(rider.weightPerUnit) });
+  const sobrantes = input.stocks.filter((stock) => stock.shared === true);
+  for (const sobrante of sobrantes) {
+    exceptions.push({ key, count: "0", units: String(sobrante.units), kg: cantidad(sobrante.weightPerUnit) });
     key += 1;
   }
   const proveedor = (input.lot.proveedor || input.lot.documentRef).trim().toLowerCase();
   const supplier = suppliers.find((item) => item.name.trim().toLowerCase() === proveedor);
-  const total = round3(ordered.reduce((sum, pallet) => sum + pallet.weight, 0) + (rider?.weight ?? 0));
+  const total = round3(ordered.reduce((sum, pallet) => sum + pallet.weight, 0) + sobrantes.reduce((sum, item) => sum + item.weight, 0));
   return {
     v: 1,
     productId: input.lot.productId,
@@ -123,6 +123,6 @@ export function borradorDeRecepcion(
     expiresAt: sinVencimiento(input.lot.expiresAt) ? "" : input.lot.expiresAt,
     sinVencimiento: sinVencimiento(input.lot.expiresAt),
     locations: ordered.map((pallet) => pallet.locationId),
-    riderLocation: rider?.locationId ?? "",
+    riderLocation: sobrantes[0]?.locationId ?? "",
   };
 }

@@ -1310,7 +1310,7 @@ function cierreRecepcion(args: {
   } else if (!args.plan.ok || args.summaryError) {
     aviso = args.summaryError ?? (!args.plan.ok ? args.plan.error : "Completa el arreglo del primer material.");
   } else {
-    planillas += args.plan.pallets.length + (args.plan.rider ? 1 : 0);
+    planillas += args.plan.pallets.length + (args.plan.ok ? args.plan.riders.length : 0);
     casilleros += args.plan.pallets.length;
     for (const id of args.placed) ocupar(id);
     totales.set(args.measure, (totales.get(args.measure) ?? 0) + args.plan.totalKg);
@@ -1357,7 +1357,7 @@ function cierreRecepcion(args: {
     }
     if (escrito == null) aviso = aviso ?? (medida === "m" ? `Indica los metros totales de ${nombre}.` : medida === "u" ? `Indica las unidades totales de ${nombre}.` : `Indica los kilos totales de ${nombre}.`);
     else if (!sameWeight(plan.totalKg, escrito)) aviso = aviso ?? weightGapMessage(plan.totalKg, escrito, medida);
-    planillas += plan.pallets.length + (plan.rider ? 1 : 0);
+    planillas += plan.pallets.length + plan.riders.length;
     casilleros += plan.pallets.length;
     totales.set(medida, (totales.get(medida) ?? 0) + plan.totalKg);
     if (material.locations.length !== plan.pallets.length) aviso = aviso ?? `Falta un casillero para cada paleta de ${nombre}.`;
@@ -1372,7 +1372,7 @@ function cierreRecepcion(args: {
     for (const id of material.locations) ocupar(id);
     lineas.push({
       key: `propia-${material.key}`,
-      texto: `${nombre} · ${formatInt(plan.pallets.length)} ${plan.pallets.length === 1 ? "paleta" : "paletas"}${plan.rider ? " · sobrante sin paleta" : ""} · ${medida === "u" ? formatInt(plan.totalKg) : plan.totalKg} ${medida === "kg" ? "kg" : medida === "m" ? "m" : "unidades"}`,
+      texto: `${nombre} · ${formatInt(plan.pallets.length)} ${plan.pallets.length === 1 ? "paleta" : "paletas"}${plan.riders.length === 1 ? " · sobrante sin paleta" : plan.riders.length > 1 ? ` · ${formatInt(plan.riders.length)} sobrantes sin paleta` : ""} · ${medida === "u" ? formatInt(plan.totalKg) : plan.totalKg} ${medida === "kg" ? "kg" : medida === "m" ? "m" : "unidades"}`,
       aviso: null,
     });
   }
@@ -1437,7 +1437,7 @@ function payloadRecepcion(args: {
       const product = args.products.find((item) => item.id === material.productId);
       const empaque = product?.packaging === true;
       const plan = material.donde === "propia" ? planDeMaterial(material, product) : null;
-      const share = plan?.ok && plan.rider
+      const share = plan?.ok && plan.riders.length > 0
         ? elegirSobrante(material.riderLocation, opcionesSobrante(material.locations, otrasDe(args.locations, args.materiales, material.key), args.occupied), material.locations)
         : "";
       return {

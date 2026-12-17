@@ -25,6 +25,7 @@ export type ReceptionPlan =
       ok: true;
       pallets: PlannedPallet[];
       rider: PlannedPallet | null;
+      riders: PlannedPallet[];
       totalKg: number;
       totalUnits: number;
       lines: PlanLine[];
@@ -112,7 +113,6 @@ export function planReception(input: {
     }
     exceptions.push({ count: row.count, units: row.units ?? 0, weightPerUnit: row.weightPerUnit ?? 0 });
   }
-  if (riders.length > 1) return { ok: false, error: "Solo puede haber un sobrante sin paleta." };
 
   const added = exceptions.reduce((sum, row) => sum + row.count, 0);
   if (palletCount + added > MAX_PALLETS) return { ok: false, error: "Son demasiadas paletas para una sola recepción." };
@@ -135,14 +135,14 @@ export function planReception(input: {
 
   if (palletCount > 0) pushGroup(palletCount, unitsPerPallet, weightPerUnit);
   for (const row of exceptions) pushGroup(row.count, row.units, row.weightPerUnit);
-  const rider = riders[0] ? { units: riders[0].units, weightPerUnit: riders[0].weightPerUnit, weight: round3(riders[0].units * riders[0].weightPerUnit) } : null;
-  if (rider) {
+  const sobrantes = riders.map((item) => ({ units: item.units, weightPerUnit: item.weightPerUnit, weight: round3(item.units * item.weightPerUnit) }));
+  for (const sobrante of sobrantes) {
     lines.push({
       count: 0,
-      units: rider.units,
-      weightPerUnit: rider.weightPerUnit,
-      palletKg: rider.weight,
-      totalKg: rider.weight,
+      units: sobrante.units,
+      weightPerUnit: sobrante.weightPerUnit,
+      palletKg: sobrante.weight,
+      totalKg: sobrante.weight,
       shared: true,
     });
   }
@@ -150,9 +150,10 @@ export function planReception(input: {
   return {
     ok: true,
     pallets,
-    rider,
-    totalKg: round3(pallets.reduce((sum, pallet) => sum + pallet.weight, 0) + (rider?.weight ?? 0)),
-    totalUnits: pallets.reduce((sum, pallet) => sum + pallet.units, 0) + (rider?.units ?? 0),
+    rider: sobrantes[0] ?? null,
+    riders: sobrantes,
+    totalKg: round3(pallets.reduce((sum, pallet) => sum + pallet.weight, 0) + sobrantes.reduce((sum, item) => sum + item.weight, 0)),
+    totalUnits: pallets.reduce((sum, pallet) => sum + pallet.units, 0) + sobrantes.reduce((sum, item) => sum + item.units, 0),
     lines,
   };
 }

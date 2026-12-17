@@ -1942,36 +1942,38 @@ export function receive(input: ReceiveInput) {
         weightPerUnit: pallet.weightPerUnit,
       });
     });
-    if (plan.rider) {
+    if (plan.riders.length > 0) {
       const share = (input.riderLocation ?? "").trim().toUpperCase();
       if (!product.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
       validarSobrante(share, slots, hostsBefore, blocked);
-      db.stocks.push({
-        id: nextId(db, "ST"),
-        lotId,
-        locationId: share,
-        units: plan.rider.units,
-        temporary: esPasillo(share),
-        shared: true,
-        weightPerUnit: plan.rider.weightPerUnit,
-      });
-      pushMovement(db, {
-        type: "entrada",
-        lotId,
-        locationId: share,
-        units: plan.rider.units,
-        weight: plan.rider.weight,
-        note: "Sobrante de empaque · comparte casillero",
-        createdAt: now,
-      });
-      rememberLabel(db, {
-        lotId,
-        locationId: share,
-        createdAt: now,
-        units: plan.rider.units,
-        weightPerUnit: plan.rider.weightPerUnit,
-        shared: true,
-      });
+      for (const sobrante of plan.riders) {
+        db.stocks.push({
+          id: nextId(db, "ST"),
+          lotId,
+          locationId: share,
+          units: sobrante.units,
+          temporary: esPasillo(share),
+          shared: true,
+          weightPerUnit: sobrante.weightPerUnit,
+        });
+        pushMovement(db, {
+          type: "entrada",
+          lotId,
+          locationId: share,
+          units: sobrante.units,
+          weight: sobrante.weight,
+          note: "Sobrante de empaque · comparte casillero",
+          createdAt: now,
+        });
+        rememberLabel(db, {
+          lotId,
+          locationId: share,
+          createdAt: now,
+          units: sobrante.units,
+          weightPerUnit: sobrante.weightPerUnit,
+          shared: true,
+        });
+      }
     }
     return { lotId, locationId: slots[0].locationId, temporary: slots[0].temporary, pallets: palletCount };
   });
@@ -2803,37 +2805,39 @@ export function recibirConMateriales(input: {
         });
         planillas.push({ lotId: hostLot.id, locationId: slot.locationId, pallet: number, loteVisible: hostLot.impreso ?? hostLot.id });
       });
-      if (plan.rider) {
+      if (plan.riders.length > 0) {
         if (!hostProduct.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
         const share = (input.host.riderLocation ?? "").trim().toUpperCase();
         validarSobrante(share, slots, occupiedSet(db), blocked);
-        db.stocks.push({
-          id: nextId(db, "ST"),
-          lotId: hostLot.id,
-          locationId: share,
-          units: plan.rider.units,
-          temporary: esPasillo(share),
-          shared: true,
-          weightPerUnit: plan.rider.weightPerUnit,
-        });
-        pushMovement(db, {
-          type: "entrada",
-          lotId: hostLot.id,
-          locationId: share,
-          units: plan.rider.units,
-          weight: plan.rider.weight,
-          note: "Sobrante de empaque · comparte casillero",
-          createdAt: ahora,
-        });
-        rememberLabel(db, {
-          lotId: hostLot.id,
-          locationId: share,
-          createdAt: ahora,
-          units: plan.rider.units,
-          weightPerUnit: plan.rider.weightPerUnit,
-          shared: true,
-        });
-        planillas.push({ lotId: hostLot.id, locationId: share, pallet: null, loteVisible: hostLot.impreso ?? hostLot.id });
+        for (const sobrante of plan.riders) {
+          db.stocks.push({
+            id: nextId(db, "ST"),
+            lotId: hostLot.id,
+            locationId: share,
+            units: sobrante.units,
+            temporary: esPasillo(share),
+            shared: true,
+            weightPerUnit: sobrante.weightPerUnit,
+          });
+          pushMovement(db, {
+            type: "entrada",
+            lotId: hostLot.id,
+            locationId: share,
+            units: sobrante.units,
+            weight: sobrante.weight,
+            note: "Sobrante de empaque · comparte casillero",
+            createdAt: ahora,
+          });
+          rememberLabel(db, {
+            lotId: hostLot.id,
+            locationId: share,
+            createdAt: ahora,
+            units: sobrante.units,
+            weightPerUnit: sobrante.weightPerUnit,
+            shared: true,
+          });
+          planillas.push({ lotId: hostLot.id, locationId: share, pallet: null, loteVisible: hostLot.impreso ?? hostLot.id });
+        }
       }
     }
 
@@ -2882,7 +2886,7 @@ export function recibirConMateriales(input: {
       const slots = assignChosen(occupied, blocked, material.locations);
       if (slots.length !== plan.pallets.length) fail(`Elige un casillero para cada paleta de ${product.code}.`);
       exigirParciales(slots.map((slot) => slot.locationId), inicioArregloParcial(plan));
-      if (!lot.weightPerUnit) lot.weightPerUnit = material.weightPerUnit ?? plan.pallets[0]?.weightPerUnit ?? plan.rider?.weightPerUnit ?? 0;
+      if (!lot.weightPerUnit) lot.weightPerUnit = material.weightPerUnit ?? plan.pallets[0]?.weightPerUnit ?? plan.riders[0]?.weightPerUnit ?? 0;
       lot.unitsReceived = round3(lot.unitsReceived + plan.totalUnits);
       lot.palletCount = contarPaletas(db, lot.id) + plan.pallets.length;
       for (let index = 0; index < plan.pallets.length; index += 1) {
@@ -2919,37 +2923,39 @@ export function recibirConMateriales(input: {
         planillas.push({ lotId: lot.id, locationId: slot.locationId, pallet: number, loteVisible: lot.impreso ?? lot.id });
       }
       paletasRecepcion.push(...slots);
-      if (plan.rider) {
+      if (plan.riders.length > 0) {
         if (!product.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
         const share = (material.riderLocation ?? "").trim().toUpperCase();
         validarSobrante(share, [...paletasRecepcion], occupiedSet(db), blocked);
-        db.stocks.push({
-          id: nextId(db, "ST"),
-          lotId: lot.id,
-          locationId: share,
-          units: plan.rider.units,
-          temporary: esPasillo(share),
-          shared: true,
-          weightPerUnit: plan.rider.weightPerUnit,
-        });
-        pushMovement(db, {
-          type: "entrada",
-          lotId: lot.id,
-          locationId: share,
-          units: plan.rider.units,
-          weight: plan.rider.weight,
-          note: "Sobrante de empaque · comparte casillero",
-          createdAt: ahora,
-        });
-        rememberLabel(db, {
-          lotId: lot.id,
-          locationId: share,
-          createdAt: ahora,
-          units: plan.rider.units,
-          weightPerUnit: plan.rider.weightPerUnit,
-          shared: true,
-        });
-        planillas.push({ lotId: lot.id, locationId: share, pallet: null, loteVisible: lot.impreso ?? lot.id });
+        for (const sobrante of plan.riders) {
+          db.stocks.push({
+            id: nextId(db, "ST"),
+            lotId: lot.id,
+            locationId: share,
+            units: sobrante.units,
+            temporary: esPasillo(share),
+            shared: true,
+            weightPerUnit: sobrante.weightPerUnit,
+          });
+          pushMovement(db, {
+            type: "entrada",
+            lotId: lot.id,
+            locationId: share,
+            units: sobrante.units,
+            weight: sobrante.weight,
+            note: "Sobrante de empaque · comparte casillero",
+            createdAt: ahora,
+          });
+          rememberLabel(db, {
+            lotId: lot.id,
+            locationId: share,
+            createdAt: ahora,
+            units: sobrante.units,
+            weightPerUnit: sobrante.weightPerUnit,
+            shared: true,
+          });
+          planillas.push({ lotId: lot.id, locationId: share, pallet: null, loteVisible: lot.impreso ?? lot.id });
+        }
       }
     }
 
