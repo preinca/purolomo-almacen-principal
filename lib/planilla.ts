@@ -128,7 +128,7 @@ function llenar(hoja: string, paleta: PlanillaPaleta, prueba: boolean) {
 function encoger(estilos: string, indice: number) {
   const bloque = estilos.match(/<cellXfs\b([^>]*)>([\s\S]*?)<\/cellXfs>/);
   if (!bloque) return estilos;
-  const xfs = [...bloque[2].matchAll(/<xf\b[^>]*(?:\/>|>[\s\S]*?<\/xf>)/g)].map((item) => item[0]);
+  const xfs = [...bloque[2].matchAll(/<xf\b[^>]*\/>|<xf\b[^>]*>[\s\S]*?<\/xf>/g)].map((item) => item[0]);
   const xf = xfs[indice];
   if (!xf || xf.includes("shrinkToFit")) return estilos;
   xfs[indice] = xf.includes("<alignment")
@@ -200,7 +200,13 @@ function qrEnCantidades(hoja: string, conMarca: boolean) {
   const hueco = Math.round(0.06 * EMU_POR_PULGADA);
   const ancho = Math.max(0, derecha - izquierda - borde * 2);
   const altoCaja = Math.max(0, abajo - arriba - borde * 2);
-  const size = Math.min(ancho, altoCaja);
+  let size = Math.min(ancho, altoCaja);
+  if (conMarca) {
+    const puntosAlto = ((altoCaja * 0.56) / EMU_POR_PUNTO) * 0.8;
+    const anchoMarca = Math.round(puntosAlto * 5 * 0.62 * EMU_POR_PUNTO);
+    const sizeMinimo = Math.round(1.5 * EMU_POR_PULGADA);
+    size = Math.min(size, Math.max(sizeMinimo, ancho - hueco - anchoMarca));
+  }
   const x = conMarca ? izquierda + borde : izquierda + borde + Math.round((ancho - size) / 2);
   const y = arriba + borde + Math.round((altoCaja - size) / 2);
   const textoX = x + size + hueco;
@@ -228,9 +234,9 @@ function dibujoConQr(dibujo: string, qr: ReturnType<typeof qrEnCantidades>, line
   const marca = qr.texto
     ? `<xdr:twoCellAnchor editAs="oneCell"><xdr:from><xdr:col>${qr.texto.desdeX.index}</xdr:col><xdr:colOff>${qr.texto.desdeX.off}</xdr:colOff><xdr:row>${qr.texto.desdeY.index}</xdr:row><xdr:rowOff>${qr.texto.desdeY.off}</xdr:rowOff></xdr:from><xdr:to><xdr:col>${qr.texto.hastaX.index}</xdr:col><xdr:colOff>${qr.texto.hastaX.off}</xdr:colOff><xdr:row>${qr.texto.hastaY.index}</xdr:row><xdr:rowOff>${qr.texto.hastaY.off}</xdr:rowOff></xdr:to><xdr:sp><xdr:nvSpPr><xdr:cNvPr id="5" name="Ubicacion paleta"/><xdr:cNvSpPr txBox="1"/></xdr:nvSpPr><xdr:spPr><a:xfrm><a:off x="${Math.round(qr.texto.x)}" y="${Math.round(qr.texto.y)}"/><a:ext cx="${Math.round(qr.texto.ancho)}" cy="${Math.round(qr.texto.alto)}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/><a:ln><a:noFill/></a:ln></xdr:spPr><xdr:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr"/><a:lstStyle/>${lineas
         .map((linea, index) => {
-          const ubicacion = lineas.length >= 3 ? qr.texto!.alto * 0.42 : qr.texto!.alto * 0.56;
+          const ubicacion = qr.texto!.alto * 0.56;
           const altoLinea = index === 0 ? ubicacion : (qr.texto!.alto - ubicacion) / Math.max(lineas.length - 1, 1);
-          const factor = Math.max(linea.length, 1) * (index === 0 ? 0.7 : 0.55);
+          const factor = Math.max(linea.length, 1) * (index === 0 ? 0.62 : 0.55);
           const porAncho = qr.texto!.ancho / EMU_POR_PUNTO / factor;
           const porAlto = (altoLinea / EMU_POR_PUNTO) * 0.8;
           const puntos = Math.max(36, Math.min(porAncho, porAlto, 200));

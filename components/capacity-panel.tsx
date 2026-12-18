@@ -14,7 +14,7 @@ export function CapacityPanel({ capacity, totales, title, note }: { capacity: Ca
       <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
         <figure className="min-w-0">
           <figcaption className="text-[10px] font-semibold uppercase tracking-wide text-stone-500 sm:text-xs">Actual</figcaption>
-          <p className="mt-1 text-xl font-semibold tabular-nums text-[#8a6a10] sm:text-3xl">{formatPct(capacity.occupiedPct)}</p>
+          <p className="mt-1 text-xl font-semibold tabular-nums text-[#146c3a] sm:text-3xl">{formatPct(capacity.occupiedPct)}</p>
           <p className="text-xs tabular-nums leading-4 text-stone-700 sm:text-sm">{formatInt(capacity.occupied)} ocupadas</p>
         </figure>
         <figure className="min-w-0">
@@ -29,12 +29,12 @@ export function CapacityPanel({ capacity, totales, title, note }: { capacity: Ca
         </figure>
       </div>
       <div className="mt-4 flex h-4 overflow-hidden rounded-full border border-line bg-white" role="img" aria-label={label}>
-        {capacity.occupied > 0 && <div className="bg-[#f5c518]" style={{ flex: capacity.occupied, minWidth: 8 }} />}
+        {capacity.occupied > 0 && <div className="bg-[#1f8a4c]" style={{ flex: capacity.occupied, minWidth: 8 }} />}
         {capacity.free > 0 && <div className="bg-[#e7eef4]" style={{ flex: capacity.free, minWidth: 8 }} />}
         {capacity.blocked > 0 && <div className="bg-[#e30613]" style={{ flex: capacity.blocked, minWidth: 8 }} />}
       </div>
       <ul className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-xs text-stone-600">
-        <li className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#f5c518]" /> Ocupado</li>
+        <li className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#1f8a4c]" /> Ocupado</li>
         <li className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#e7eef4]" /> Libre</li>
         <li className="flex items-center gap-1"><span className="h-2.5 w-2.5 rounded-sm bg-[#e30613]" /> Bloqueado</li>
       </ul>

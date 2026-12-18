@@ -139,6 +139,7 @@ export type Database = {
   suppliers: Supplier[];
   impresiones: Impresion[];
   retirados: string[];
+  avisosMovimiento: AvisoMovimiento[];
   seq: number;
   ultimaPaleta: number;
 };
@@ -293,6 +294,15 @@ export type AvisoPasillo = {
   pasillos: string[];
   paletas: number;
   retenido?: boolean;
+};
+
+export type AvisoMovimiento = {
+  id: string;
+  usuario: string;
+  desde: string;
+  hasta: string;
+  createdAt: string;
+  intercambio?: boolean;
 };
 
 export type LotDetail = {

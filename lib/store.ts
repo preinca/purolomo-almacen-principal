@@ -26,6 +26,7 @@ import type {
   Measure,
   Movement,
   MovementRow,
+  AvisoMovimiento,
   AvisoPasillo,
   PasilloItem,
   Product,
@@ -71,7 +72,7 @@ export type ReceiveInput = {
   palletCount: number;
   unitsPerPallet: number;
   weightPerUnit: number;
-  exceptions: { count: number; units: number; weightPerUnit: number }[];
+  exceptions: { count: number; units: number; weightPerUnit: number; location?: string | null }[];
   receivedAt: string;
   expiresAt: string;
   documentRef: string;
@@ -126,7 +127,7 @@ function dataFile() {
 }
 
 function emptyDb(): Database {
-  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], partialLabels: [], exitRequests: [], suppliers: [], impresiones: [], retirados: [], seq: 1, ultimaPaleta: 0 };
+  return { products: [], lots: [], stocks: [], movements: [], blocks: [], labels: [], partialLabels: [], exitRequests: [], suppliers: [], impresiones: [], retirados: [], avisosMovimiento: [], seq: 1, ultimaPaleta: 0 };
 }
 
 function nombreProveedor(lot: { proveedor?: string; documentRef?: string } | undefined) {
@@ -188,6 +189,14 @@ function normalize(db: Database): Database {
   if (!Array.isArray(db.suppliers)) db.suppliers = [];
   if (!Array.isArray(db.impresiones)) db.impresiones = [];
   if (!Array.isArray(db.retirados)) db.retirados = [];
+  if (!Array.isArray(db.avisosMovimiento)) db.avisosMovimiento = [];
+  db.avisosMovimiento = db.avisosMovimiento.flatMap((item) => {
+    if (!item || typeof item.id !== "string" || typeof item.usuario !== "string") return [];
+    if (typeof item.desde !== "string" || typeof item.hasta !== "string" || typeof item.createdAt !== "string") return [];
+    const usuario = item.usuario.trim().replace(/\s+/g, " ");
+    if (!usuario || !item.desde || !item.hasta) return [];
+    return [{ id: item.id, usuario: usuario.slice(0, 80), desde: item.desde, hasta: item.hasta, createdAt: item.createdAt, ...(item.intercambio === true ? { intercambio: true } : {}) }];
+  });
   db.impresiones = db.impresiones.flatMap((item) => {
     if (!item || typeof item.id !== "string" || typeof item.lotId !== "string") return [];
     if (typeof item.productCode !== "string" || typeof item.productName !== "string" || typeof item.createdAt !== "string") return [];
@@ -339,17 +348,33 @@ function fueraDeFefo(db: Database, stock: Stock) {
   return puesto?.priority !== 1;
 }
 
+function unidadesDesdeCantidad(stock: Stock, lot: Lot, cantidad: number, libre: number) {
+  const medida = lot.measure ?? "kg";
+  const nombre = medida === "m" ? "metros" : medida === "u" ? "unidades" : "kilos";
+  if (!(cantidad > 0) || !Number.isFinite(cantidad)) fail(`Indica los ${nombre} que salen.`);
+  const cada = kgPerUnit(stock, lot);
+  if (!(cada > 0)) fail("Esta paleta no tiene la medida de cada saco.");
+  const tope = round3(libre * cada);
+  if (cantidad > tope + 0.0005) fail("La cantidad supera el saldo de la paleta.");
+  if (Math.abs(cantidad - tope) <= 0.0005) return libre;
+  const unidades = round3(cantidad / cada);
+  if (!(unidades > 0)) fail(`Indica los ${nombre} que salen.`);
+  return unidades;
+}
+
 function queueExit(db: Database, stock: Stock, units: number, destination: ExitDestination, requestedBy: string, observation: string) {
   const lot = db.lots.find((item) => item.id === stock.lotId);
   if (!lot) fail("No se encontró el lote.");
   exigirSalida(lot, destination);
   const discard = destination === "descarte";
   if (!discard && !sinVencimiento(lot.expiresAt) && lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
-  if (!Number.isInteger(units) || units <= 0) fail(discard ? "Indica cuántos sacos se descartan." : "Indica cuántas unidades salen.");
+  if (!(units > 0) || !Number.isFinite(units)) fail(discard ? "Indica cuánto se descarta." : "Indica cuánto sale.");
+  const pedidas = round3(units);
   const libre = stock.units - pendingUnits(db, stock.id);
-  if (units > libre) {
+  if (pedidas > libre + 0.0005) {
     fail(libre < stock.units ? "Parte de esta paleta ya está en la bandeja. Solo puedes marcar el saldo que queda." : "La cantidad supera el saldo de la paleta.");
   }
+  const sale = pedidas >= libre - 0.0005 ? libre : pedidas;
   const nota = observation.trim().replace(/\s+/g, " ");
   if (!discard && fueraDeFefo(db, stock) && nota === "") fail("Indica en la observación por qué se despacha una paleta que FEFO no recomienda.");
   if (nota.length > 240) fail("La observación es demasiado larga.");
@@ -359,8 +384,8 @@ function queueExit(db: Database, stock: Stock, units: number, destination: ExitD
     lotId: lot.id,
     locationId: stock.locationId,
     pallet: stock.pallet ?? null,
-    units,
-    weight: round3(units * kgPerUnit(stock, lot)),
+    units: sale,
+    weight: round3(sale * kgPerUnit(stock, lot)),
     destination,
     requestedBy: requestedBy.trim() || "Almacén",
     requestedAt: new Date().toISOString(),
@@ -666,6 +691,27 @@ export async function getAvisosPasillo(): Promise<AvisoPasillo[]> {
       };
     })
     .sort((a, b) => a.lotId.localeCompare(b.lotId));
+}
+
+export async function getAvisosMovimiento(): Promise<AvisoMovimiento[]> {
+  const db = await readDb();
+  return [...(db.avisosMovimiento ?? [])].reverse();
+}
+
+function avisarMovimiento(db: Database, actor: { nombre: string; rango: string } | null | undefined, desde: string, hasta: string, intercambio = false) {
+  if (actor?.rango !== "pesador") return;
+  const usuario = actor.nombre.trim().replace(/\s+/g, " ");
+  if (!usuario) return;
+  if (!Array.isArray(db.avisosMovimiento)) db.avisosMovimiento = [];
+  db.avisosMovimiento.push({
+    id: nextId(db, "AM"),
+    usuario: usuario.slice(0, 80),
+    desde,
+    hasta,
+    createdAt: new Date().toISOString(),
+    ...(intercambio ? { intercambio: true } : {}),
+  });
+  if (db.avisosMovimiento.length > 80) db.avisosMovimiento.splice(0, db.avisosMovimiento.length - 80);
 }
 
 export async function getReceptionContext() {
@@ -1017,6 +1063,7 @@ function dispatchRows(db: Database, productId: string | null) {
       productCode: product?.productCode ?? "",
       productName: product?.productName ?? "",
       unit: product?.unit ?? "unidad",
+      weightPerUnit: row.weightPerUnit,
       allergen: product?.allergen ?? false,
       shared: product?.shared ?? false,
       measure: product?.measure ?? "kg",
@@ -1746,15 +1793,33 @@ function assignChosen(occupied: Set<string>, blocked: Set<string>, locations: st
   return slots;
 }
 
-function validarSobrante(share: string, slots: { locationId: string; temporary: boolean }[], yaOcupado: Set<string>, blocked: Set<string>) {
+function lugarSobrante(raw: string, slots: { locationId: string }[], yaOcupado: Set<string>, blocked: Set<string>) {
+  const share = raw.trim().toUpperCase();
   if (esPasillo(share)) {
-    if (!slots.some((slot) => slot.locationId === share)) fail("El sobrante en el pasillo tiene que ir sobre una paleta de esta recepción.");
-    return;
+    if (parsePasillo(share) === 0) fail("Elige un pasillo del 1 al 9 para el sobrante.");
+    return { locationId: share, temporary: true };
   }
-  if (!parseLocation(share)) fail("Elige a mano el casillero que comparte el sobrante.");
+  if (!parseLocation(share)) fail("Elige dónde se guarda el sobrante.");
   if (blocked.has(share)) fail(`La ubicación ${share} está bloqueada.`);
-  const onReceipt = slots.some((slot) => slot.locationId === share && !slot.temporary);
-  if (!onReceipt && !yaOcupado.has(share)) fail("El sobrante solo puede compartir un casillero que ya tiene una paleta.");
+  const comparte = slots.some((slot) => slot.locationId === share) || yaOcupado.has(share);
+  if (!comparte) yaOcupado.add(share);
+  return { locationId: share, temporary: false };
+}
+
+function lugaresDeSobrantes(
+  riders: { units: number; weightPerUnit: number; weight: number }[],
+  exceptions: { count: number; location?: string | null }[],
+  riderLocation: string | null | undefined,
+  slots: { locationId: string }[],
+  yaOcupado: Set<string>,
+  blocked: Set<string>,
+) {
+  const ceros = exceptions.filter((row) => row.count === 0);
+  const fallback = (riderLocation ?? "").trim().toUpperCase();
+  return riders.map((sobrante, index) => {
+    const elegida = (ceros[index]?.location ?? "").trim().toUpperCase() || fallback;
+    return { ...sobrante, ...lugarSobrante(elegida, slots, yaOcupado, blocked) };
+  });
 }
 
 function exigirParciales(locations: string[], desde: number | null) {
@@ -1847,15 +1912,10 @@ export function receive(input: ReceiveInput) {
         fail("Esta recepción ya no tiene paletas.");
       }
     }
-    const hostsBefore = new Set(
-      db.stocks
-        .filter((stock) => stock.units > 0 && stock.shared !== true && parseLocation(stock.locationId) && stock.lotId !== previo?.id)
-        .map((stock) => stock.locationId),
-    );
     const occupied = new Set(occupiedSet(db));
     if (previo) {
       for (const stock of db.stocks) {
-        if (stock.lotId === previo.id && stock.units > 0 && stock.shared !== true && parseLocation(stock.locationId)) occupied.delete(stock.locationId);
+        if (stock.lotId === previo.id && stock.units > 0 && parseLocation(stock.locationId)) occupied.delete(stock.locationId);
       }
     }
     const blocked = blockedSet(db);
@@ -1943,31 +2003,30 @@ export function receive(input: ReceiveInput) {
       });
     });
     if (plan.riders.length > 0) {
-      const share = (input.riderLocation ?? "").trim().toUpperCase();
       if (!product.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
-      validarSobrante(share, slots, hostsBefore, blocked);
-      for (const sobrante of plan.riders) {
+      const lugares = lugaresDeSobrantes(plan.riders, input.exceptions ?? [], input.riderLocation, slots, occupied, blocked);
+      for (const sobrante of lugares) {
         db.stocks.push({
           id: nextId(db, "ST"),
           lotId,
-          locationId: share,
+          locationId: sobrante.locationId,
           units: sobrante.units,
-          temporary: esPasillo(share),
+          temporary: sobrante.temporary,
           shared: true,
           weightPerUnit: sobrante.weightPerUnit,
         });
         pushMovement(db, {
           type: "entrada",
           lotId,
-          locationId: share,
+          locationId: sobrante.locationId,
           units: sobrante.units,
           weight: sobrante.weight,
-          note: "Sobrante de empaque · comparte casillero",
+          note: "Sobrante de empaque",
           createdAt: now,
         });
         rememberLabel(db, {
           lotId,
-          locationId: share,
+          locationId: sobrante.locationId,
           createdAt: now,
           units: sobrante.units,
           weightPerUnit: sobrante.weightPerUnit,
@@ -2024,14 +2083,16 @@ function applyDispatch(db: Database, stock: Stock, units: number, destination: E
   const product = db.products.find((item) => item.id === lot.productId);
   const discard = destination === "descarte";
   if (!discard && !sinVencimiento(lot.expiresAt) && lot.expiresAt < todayISO()) fail("Este lote está vencido y no se despacha.");
-  if (!Number.isInteger(units) || units <= 0) fail(discard ? "Indica cuántos sacos se descartan." : "Indica cuántas unidades salen.");
-  if (units > stock.units) fail("La cantidad supera el saldo de la paleta.");
+  if (!(units > 0) || !Number.isFinite(units)) fail(discard ? "Indica cuánto se descarta." : "Indica cuánto sale.");
+  const pedidas = round3(units);
+  if (pedidas > stock.units + 0.0005) fail("La cantidad supera el saldo de la paleta.");
+  const sale = pedidas >= stock.units - 0.0005 ? stock.units : pedidas;
   const location = stock.locationId;
   const pallet = stock.pallet ?? null;
   const weightPerUnit = kgPerUnit(stock, lot);
-  const weight = round3(units * weightPerUnit);
-  stock.units -= units;
-  const freed = stock.units === 0;
+  const weight = round3(sale * weightPerUnit);
+  stock.units = round3(stock.units - sale);
+  const freed = stock.units <= 0.0005;
   if (freed) db.stocks = db.stocks.filter((item) => item.id !== stock.id);
   const createdAt = new Date().toISOString();
   const label = destinoLabel(destination);
@@ -2044,7 +2105,7 @@ function applyDispatch(db: Database, stock: Stock, units: number, destination: E
       lotId: lot.id,
       locationId: location,
       pallet,
-      units,
+      units: sale,
       weightPerUnit,
       weight,
       movementId: "",
@@ -2076,7 +2137,7 @@ function applyDispatch(db: Database, stock: Stock, units: number, destination: E
     type: "salida",
     lotId: lot.id,
     locationId: location,
-    units,
+    units: sale,
     weight,
     note: nota,
     createdAt,
@@ -2086,7 +2147,7 @@ function applyDispatch(db: Database, stock: Stock, units: number, destination: E
     const partial = db.partialLabels.find((item) => item.id === partialLabelId);
     if (partial) partial.movementId = movementId;
   }
-  return { lotId: lot.id, locationId: location, freed, productId: product?.id ?? lot.productId, units, weight, partialLabelId };
+  return { lotId: lot.id, locationId: location, freed, productId: product?.id ?? lot.productId, units: sale, weight, partialLabelId };
 }
 
 export async function previewQrDispatch(qr: string) {
@@ -2156,23 +2217,29 @@ export function dispatchByQr(input: { qr: string; units: number | null; destinat
   });
 }
 
-export function requestExit(input: { stockId: string; units: number; destination: ExitDestination; requestedBy: string; qr?: string | null; observation?: string }) {
+export function requestExit(input: { stockId: string; units?: number | null; cantidad?: number | null; destination: ExitDestination; requestedBy: string; qr?: string | null; observation?: string }) {
   return update((db) => {
     const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
     if (!stock) fail("Ese saldo ya no está disponible.");
     const lot = db.lots.find((item) => item.id === stock.lotId);
     if (!lot) fail("No se encontró el lote.");
     assertQr(stock, lot.id, input.qr?.trim() ?? "");
-    return queueExit(db, stock, input.units, input.destination, input.requestedBy, input.observation ?? "");
+    const libre = stock.units - pendingUnits(db, stock.id);
+    const units = input.cantidad != null ? unidadesDesdeCantidad(stock, lot, input.cantidad, libre) : input.units;
+    if (units == null) fail("Indica cuánto sale.");
+    return queueExit(db, stock, units, input.destination, input.requestedBy, input.observation ?? "");
   });
 }
 
-export function requestExitByQr(input: { qr: string; units: number | null; destination: ExitDestination; requestedBy: string; observation?: string }) {
+export function requestExitByQr(input: { qr: string; units?: number | null; cantidad?: number | null; destination: ExitDestination; requestedBy: string; observation?: string }) {
   return update((db) => {
     const stock = resolveQrStock(db, input.qr);
+    const lot = db.lots.find((item) => item.id === stock.lotId);
+    if (!lot) fail("No se encontró el lote.");
     const libre = stock.units - pendingUnits(db, stock.id);
     if (libre <= 0) fail("Esta paleta ya está en la bandeja de salida.");
-    return queueExit(db, stock, input.units ?? libre, input.destination, input.requestedBy, input.observation ?? "");
+    const units = input.cantidad != null ? unidadesDesdeCantidad(stock, lot, input.cantidad, libre) : (input.units ?? libre);
+    return queueExit(db, stock, units, input.destination, input.requestedBy, input.observation ?? "");
   });
 }
 
@@ -2199,7 +2266,7 @@ export function decideExit(input: { id: string; decision: "aprobada" | "rechazad
       return { decision: "rechazada" as const, freed: result.freed, partialLabelId: null as string | null, destination: "descarte" as const, discardedUnits: units };
     }
     const stock = db.stocks.find((item) => item.id === request.stockId && item.units > 0);
-    if (!stock || request.units > stock.units) fail("El saldo de esa paleta cambió. Rechaza la solicitud para descartar lo que queda.");
+    if (!stock || request.units > stock.units + 0.0005) fail("El saldo de esa paleta cambió. Rechaza la solicitud para descartar lo que queda.");
     request.status = "aprobada";
     request.decidedBy = decidedBy;
     request.decidedAt = decidedAt;
@@ -2250,7 +2317,7 @@ export async function getExitTray() {
   return { pending, recent };
 }
 
-export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack: number | null; level: Level | null; depth: number | null }) {
+export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack: number | null; level: Level | null; depth: number | null; actor?: { nombre: string; rango: string } | null }) {
   return update((db) => {
     const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
     if (!stock) fail("Ese saldo ya no está disponible.");
@@ -2283,6 +2350,7 @@ export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack
       note: `${from} → ${target}`,
       createdAt: new Date().toISOString(),
     });
+    avisarMovimiento(db, input.actor, from, target);
     return { lotId: lot.id, locationId: target };
   });
 }
@@ -2301,7 +2369,7 @@ export async function contextoOrdenPasillo(lotId: string) {
   return { paletas, unavailable: [...occupiedSet(db), ...blockedSet(db)] };
 }
 
-export function ordenarDesdePasillo(input: { lotId: string; locations: string[] }) {
+export function ordenarDesdePasillo(input: { lotId: string; locations: string[]; actor?: { nombre: string; rango: string } | null }) {
   return update((db) => {
     const hosts = paletasEnPasillo(db, input.lotId);
     if (hosts.length === 0) fail("Ese lote ya no está en el pasillo.");
@@ -2347,6 +2415,7 @@ export function ordenarDesdePasillo(input: { lotId: string; locations: string[] 
         note: `${from} → ${target}`,
         createdAt: now,
       });
+      avisarMovimiento(db, input.actor, from, target);
       for (const rider of riders) {
         const riderLot = db.lots.find((item) => item.id === rider.lotId);
         rider.locationId = target;
@@ -2374,7 +2443,7 @@ export function ordenarDesdePasillo(input: { lotId: string; locations: string[] 
   });
 }
 
-export function movePallet(input: { stockId: string; locationId: string; observation?: string }) {
+export function movePallet(input: { stockId: string; locationId: string; observation?: string; intercambio?: boolean; actor?: { nombre: string; rango: string } | null }) {
   return update((db) => {
     const stock = db.stocks.find((item) => item.id === input.stockId && item.units > 0);
     if (!stock) fail("Ese saldo ya no está disponible.");
@@ -2390,7 +2459,42 @@ export function movePallet(input: { stockId: string; locationId: string; observa
     if (stock.shared) {
       const hostThere = db.stocks.some((item) => item.units > 0 && item.shared !== true && item.locationId === target);
       if (!hostThere) fail("El sobrante se guarda sobre una paleta. Elige un casillero que ya esté ocupado.");
-    } else if (occupied.has(target)) fail(`La ubicación ${target} ya tiene un lote.`);
+    } else if (occupied.has(target)) {
+      if (!input.intercambio) fail(`La ubicación ${target} ya tiene un lote.`);
+      const nota = (input.observation ?? "").trim().replace(/\s+/g, " ");
+      if (nota === "") fail("Indica en la observación por qué se cambia la paleta de casillero.");
+      if (nota.length > 240) fail("La observación es demasiado larga.");
+      const from = stock.locationId;
+      const lot = db.lots.find((item) => item.id === stock.lotId);
+      if (!lot) fail("No se encontró el lote.");
+      const enOrigen = db.stocks.filter((item) => item.units > 0 && item.locationId === from);
+      const enDestino = db.stocks.filter((item) => item.units > 0 && item.locationId === target);
+      if (!enDestino.some((item) => item.shared !== true)) fail("Ese casillero no tiene una paleta para intercambiar.");
+      for (const item of enOrigen) {
+        if (item.id !== stock.id) exigirMovible(db, item);
+      }
+      for (const item of enDestino) exigirMovible(db, item);
+      const ahora = new Date().toISOString();
+      const registrar = (item: Stock, origen: string, destino: string) => {
+        const lote = db.lots.find((lot) => lot.id === item.lotId);
+        item.locationId = destino;
+        if (!lote) return;
+        const acompana = item.shared === true ? " · acompaña a la paleta" : "";
+        pushMovement(db, {
+          type: "reubicacion",
+          lotId: lote.id,
+          locationId: destino,
+          units: item.units,
+          weight: round3(item.units * kgPerUnit(item, lote)),
+          note: `${origen} → ${destino} · intercambio de paletas${acompana} · Observación: ${nota}`,
+          createdAt: ahora,
+        });
+      };
+      for (const item of enOrigen) registrar(item, from, target);
+      for (const item of enDestino) registrar(item, target, from);
+      avisarMovimiento(db, input.actor, from, target, true);
+      return { lotId: lot.id, from, locationId: target };
+    }
     const nota = (input.observation ?? "").trim().replace(/\s+/g, " ");
     if (nota === "") fail("Indica en la observación por qué se cambia la paleta de casillero.");
     if (nota.length > 240) fail("La observación es demasiado larga.");
@@ -2409,6 +2513,7 @@ export function movePallet(input: { stockId: string; locationId: string; observa
       note: riders.length > 0 ? `${from} → ${target} · el sobrante lo acompaña · Observación: ${nota}` : `${from} → ${target} · Observación: ${nota}`,
       createdAt: now,
     });
+    avisarMovimiento(db, input.actor, from, target);
     for (const rider of riders) {
       const riderLot = db.lots.find((item) => item.id === rider.lotId);
       rider.locationId = target;
@@ -2669,7 +2774,7 @@ export function recibirConMateriales(input: {
     palletCount: number | null;
     unitsPerPallet: number | null;
     weightPerUnit: number | null;
-    exceptions: { count: number; units: number; weightPerUnit: number }[];
+    exceptions: { count: number; units: number; weightPerUnit: number; location?: string | null }[];
     locations: string[];
     riderLocation: string | null;
     arreglos: ArregloRecepcion[];
@@ -2684,7 +2789,7 @@ export function recibirConMateriales(input: {
     palletCount: number | null;
     unitsPerPallet: number | null;
     weightPerUnit: number | null;
-    exceptions: { count: number; units: number; weightPerUnit: number }[];
+    exceptions: { count: number; units: number; weightPerUnit: number; location?: string | null }[];
     locations: string[];
     riderLocation?: string | null;
     arreglos: ArregloRecepcion[];
@@ -2807,36 +2912,35 @@ export function recibirConMateriales(input: {
       });
       if (plan.riders.length > 0) {
         if (!hostProduct.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
-        const share = (input.host.riderLocation ?? "").trim().toUpperCase();
-        validarSobrante(share, slots, occupiedSet(db), blocked);
-        for (const sobrante of plan.riders) {
+        const lugares = lugaresDeSobrantes(plan.riders, input.host.exceptions ?? [], input.host.riderLocation, slots, occupied, blocked);
+        for (const sobrante of lugares) {
           db.stocks.push({
             id: nextId(db, "ST"),
             lotId: hostLot.id,
-            locationId: share,
+            locationId: sobrante.locationId,
             units: sobrante.units,
-            temporary: esPasillo(share),
+            temporary: sobrante.temporary,
             shared: true,
             weightPerUnit: sobrante.weightPerUnit,
           });
           pushMovement(db, {
             type: "entrada",
             lotId: hostLot.id,
-            locationId: share,
+            locationId: sobrante.locationId,
             units: sobrante.units,
             weight: sobrante.weight,
-            note: "Sobrante de empaque · comparte casillero",
+            note: "Sobrante de empaque",
             createdAt: ahora,
           });
           rememberLabel(db, {
             lotId: hostLot.id,
-            locationId: share,
+            locationId: sobrante.locationId,
             createdAt: ahora,
             units: sobrante.units,
             weightPerUnit: sobrante.weightPerUnit,
             shared: true,
           });
-          planillas.push({ lotId: hostLot.id, locationId: share, pallet: null, loteVisible: hostLot.impreso ?? hostLot.id });
+          planillas.push({ lotId: hostLot.id, locationId: sobrante.locationId, pallet: null, loteVisible: hostLot.impreso ?? hostLot.id });
         }
       }
     }
@@ -2925,36 +3029,35 @@ export function recibirConMateriales(input: {
       paletasRecepcion.push(...slots);
       if (plan.riders.length > 0) {
         if (!product.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
-        const share = (material.riderLocation ?? "").trim().toUpperCase();
-        validarSobrante(share, [...paletasRecepcion], occupiedSet(db), blocked);
-        for (const sobrante of plan.riders) {
+        const lugares = lugaresDeSobrantes(plan.riders, material.exceptions ?? [], material.riderLocation, paletasRecepcion, occupied, blocked);
+        for (const sobrante of lugares) {
           db.stocks.push({
             id: nextId(db, "ST"),
             lotId: lot.id,
-            locationId: share,
+            locationId: sobrante.locationId,
             units: sobrante.units,
-            temporary: esPasillo(share),
+            temporary: sobrante.temporary,
             shared: true,
             weightPerUnit: sobrante.weightPerUnit,
           });
           pushMovement(db, {
             type: "entrada",
             lotId: lot.id,
-            locationId: share,
+            locationId: sobrante.locationId,
             units: sobrante.units,
             weight: sobrante.weight,
-            note: "Sobrante de empaque · comparte casillero",
+            note: "Sobrante de empaque",
             createdAt: ahora,
           });
           rememberLabel(db, {
             lotId: lot.id,
-            locationId: share,
+            locationId: sobrante.locationId,
             createdAt: ahora,
             units: sobrante.units,
             weightPerUnit: sobrante.weightPerUnit,
             shared: true,
           });
-          planillas.push({ lotId: lot.id, locationId: share, pallet: null, loteVisible: lot.impreso ?? lot.id });
+          planillas.push({ lotId: lot.id, locationId: sobrante.locationId, pallet: null, loteVisible: lot.impreso ?? lot.id });
         }
       }
     }

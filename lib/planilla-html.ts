@@ -128,6 +128,18 @@ function caja(medidaHoja: ReturnType<typeof medida>, col: number, fila: number, 
   return { x, y, w: Math.max(0, x2 - x), h: Math.max(0, y2 - y) };
 }
 
+function emDe(texto: string, bold: boolean) {
+  let em = 0;
+  for (const ch of texto) {
+    if (ch === " ") em += 0.33;
+    else if (/[iltj1.,:;!'|()[\]]/.test(ch)) em += 0.36;
+    else if (/[mwMW@%]/.test(ch)) em += 1;
+    else if (ch.toUpperCase() !== ch.toLowerCase() && ch === ch.toUpperCase()) em += 0.74;
+    else em += 0.58;
+  }
+  return Math.max(em * (bold ? 0.84 : 0.78), 1);
+}
+
 function alinear(estilo: Estilo) {
   const horizontal = estilo.h === "center" ? "center" : estilo.h === "right" ? "flex-end" : "flex-start";
   const vertical = estilo.v === "center" ? "center" : estilo.v === "top" ? "flex-start" : "flex-end";
@@ -203,7 +215,11 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
     const altoPt = (area.h * 72) / 96;
     const anchoPt = (area.w * 72) / 96;
     let puntos = estilo.sz;
-    if (estilo.shrink) puntos = Math.min(puntos, altoPt * 0.72, anchoPt / Math.max(texto.length * 0.52, 1));
+    if (estilo.shrink) {
+      const porAncho = (anchoPt * 0.94) / emDe(texto, estilo.bold);
+      const porAlto = altoPt / 1.05;
+      puntos = Math.min(puntos, porAncho, porAlto);
+    }
     const px = s((puntos * 96) / 72);
     const etiquetaCantidad = (fila === 24 || fila === 26) && col === 2 && texto.startsWith("CANT.");
     const sangria = etiquetaCantidad ? s(12) : 0;
@@ -252,11 +268,13 @@ function htmlDeHoja(hoja: string, dibujo: string, rels: string, paquete: Record<
     if (!parrafos.some((parrafo) => parrafo.linea)) continue;
     const visibles = parrafos.filter((parrafo) => parrafo.linea);
     const altoLinea = h / Math.max(visibles.length, 1);
+    const esUbicacion = bloque.includes('name="Ubicacion paleta"');
     const borde = bloque.match(/<a:ln\b([^>]*)>/)?.[1].includes("w=") ? 1 : 0;
     const contenido = visibles
-      .map((parrafo) => {
-        const anchoTexto = Math.max(parrafo.linea.length * 0.55, 1);
-        const px = Math.max(1, Math.min(parrafo.px, altoLinea * 0.9, w / anchoTexto));
+      .map((parrafo, index) => {
+        const cupo = esUbicacion && visibles.length > 1 ? (index === 0 ? h * 0.56 : (h * 0.44) / (visibles.length - 1)) : altoLinea;
+        const anchoTexto = Math.max(parrafo.linea.length * (esUbicacion && index === 0 ? 0.62 : 0.55), 1);
+        const px = Math.max(1, Math.min(parrafo.px, cupo * 0.92, w / anchoTexto));
         return `<div style="font-size:${px}px;color:${parrafo.color};font-weight:700;line-height:1.05">${esc(parrafo.linea)}</div>`;
       })
       .join("");

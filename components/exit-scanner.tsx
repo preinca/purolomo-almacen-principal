@@ -5,7 +5,7 @@ import type { Html5Qrcode } from "html5-qrcode";
 import Link from "next/link";
 import { dispatchScanned, previewQrDispatch, type TrayState } from "@/app/actions";
 import { AllergenMark } from "@/components/allergen-mark";
-import { cifrasPaleta, expiryPhrase, formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
+import { cifrasPaleta, etiquetaSalida, expiryPhrase, formatDate, formatPiezas, formatQty, formatLocation, nombrePieza } from "@/lib/format";
 import type { Measure } from "@/lib/types";
 import type { ExitDestination } from "@/lib/types";
 
@@ -90,10 +90,12 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
 
   const discard = destination === "descarte";
   const measure = preview?.measure ?? "kg";
-  const sacks = Number(units);
-  const sackCount = Number.isInteger(sacks) && sacks >= 1 && preview != null && sacks <= preview.units ? sacks : 0;
-  const kilos = preview != null && sackCount > 0 ? sackCount * preview.weightPerUnit : 0;
-  const fullExit = preview != null && units !== "" && Number(units) === preview.units;
+  const cantidad = leerCantidad(units);
+  const tope = preview?.weight ?? 0;
+  const cada = preview?.weightPerUnit ?? 0;
+  const valida = preview != null && Number.isFinite(cantidad) && cantidad > 0 && cada > 0 && cantidad <= tope + 0.0005;
+  const fullExit = valida && Math.abs(cantidad - tope) <= 0.0005;
+  const piezas = valida ? (fullExit ? preview.units : cantidad / cada) : 0;
   const fueraDeFefo = !discard && preview != null && preview.priority != null && preview.priority > 1;
 
   return (
@@ -103,12 +105,8 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
           <h2 className="font-semibold">{discard ? "Escanear paleta a descartar" : "Escanear salida"}</h2>
           <p className="mt-1 text-sm text-[#5c5c5c]">
             {discard
-              ? measure === "m"
-                ? "Escanea el QR de la paleta e indica los rollos. Esos metros se descuentan de la paleta original."
-                : measure === "u"
-                  ? "Escanea el QR de la paleta e indica las unidades. Ese saldo se descuenta de la paleta original."
-                  : "Escanea el QR de la paleta e indica los sacos. Esos kilos se descuentan de la paleta original."
-              : "La cámara lee el QR del lote. Ese código trae la ubicación y, si retiras todo el saldo, el espacio queda libre."}
+              ? "Escanea el QR de la paleta y escribe los kilos, metros o unidades que se descartan. Verás a cuántos sacos equivalen."
+              : "Escanea el QR y escribe los kilos, metros o unidades que salen. Si retiras todo el saldo, el casillero queda libre."}
           </p>
         </div>
         {camera ? (
@@ -153,6 +151,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
         <form action={sendTray} className="grid gap-3 rounded-lg border border-line bg-paper p-4">
           <input type="hidden" name="qr" value={preview.qr} />
           <input type="hidden" name="destino" value={destination} />
+          <input type="hidden" name="medida" value={measure} />
           <p className="font-mono text-lg font-semibold">{preview.lotId}</p>
           <p>
             {preview.productCode} · {preview.productName}
@@ -168,7 +167,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
             </p>
           ) : null}
           <p className="tabular-nums">
-            Saldo {formatInt(preview.units)} {preview.unit} · {formatQty(preview.weight, measure)}
+            Saldo {formatPiezas(preview.units)} {nombrePieza(preview.units, preview.unit)} · {formatQty(preview.weight, measure)}
           </p>
           <p>
             Vence {formatDate(preview.expiresAt)} · {expiryPhrase(preview.expiresAt)}
@@ -202,24 +201,14 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
               ) : null}
               <div className="flex flex-wrap items-end gap-3">
                 <label className="text-sm font-medium">
-                  {discard
-                    ? measure === "m"
-                      ? "Rollos a descartar"
-                      : measure === "u"
-                        ? "Unidades a descartar"
-                        : "Sacos a descartar"
-                    : measure === "m"
-                      ? "Rollos que salen"
-                      : measure === "u"
-                        ? "Unidades que salen"
-                        : "Paquetes que salen"}
+                  {etiquetaSalida(measure, discard)}
                   <input
-                    className="field w-28"
-                    name="units"
+                    className="field w-36"
+                    name="cantidad"
                     type="number"
-                    min={1}
-                    max={preview.units}
-                    step={1}
+                    min={0}
+                    max={preview.weight}
+                    step="any"
                     required
                     value={units}
                     onChange={(event) => setUnits(event.target.value)}
@@ -235,16 +224,14 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
                 </p>
               ) : null}
               <p className="text-sm">La paleta sigue en su casillero hasta que Calidad apruebe.</p>
-              {!discard && !fullExit && sackCount > 0 ? (
-                <p className="text-sm">
-                  Si Calidad aprueba, se imprime un QR para pegar en estos {formatInt(sackCount)}{" "}
-                  {measure === "m" || measure === "u" ? preview.unit : "sacos"} ({formatQty(kilos, measure)}). La paleta original conserva el resto.
-                </p>
-              ) : null}
-              {discard && sackCount > 0 ? (
+              {valida ? (
                 <p className="text-sm tabular-nums">
-                  Si Calidad aprueba, se descuentan {formatQty(kilos, measure)} de la paleta. Quedarían {formatInt(preview.units - sackCount)} {preview.unit} ·{" "}
-                  {formatQty(preview.weight - kilos, measure)}.
+                  Equivale a {formatPiezas(piezas)} {nombrePieza(piezas, preview.unit)} ({formatQty(cantidad, measure)}).
+                  {fullExit
+                    ? " Si Calidad aprueba, el casillero queda libre."
+                    : discard
+                      ? ` Si Calidad aprueba, quedarían ${formatPiezas(Math.max(0, preview.units - piezas))} ${nombrePieza(Math.max(0, preview.units - piezas), preview.unit)} · ${formatQty(Math.max(0, preview.weight - cantidad), measure)}.`
+                      : " Si Calidad aprueba, se imprime un QR de esa salida parcial y la paleta original conserva el resto."}
                 </p>
               ) : null}
             </div>
@@ -275,7 +262,7 @@ async function identify(
     return;
   }
   setPreview(result.preview);
-  setUnits(leaveUnitsEmpty ? "" : String(result.preview.units));
+  setUnits(leaveUnitsEmpty ? "" : String(result.preview.weight));
   setNota("");
 }
 
@@ -290,6 +277,11 @@ async function stopScanner(scanner: Html5Qrcode) {
   } catch {
     /* El visor ya se desmontó. */
   }
+}
+
+function leerCantidad(texto: string) {
+  const parsed = Number(texto.trim().replace(",", "."));
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
 }
 
 function cameraMessage(error: unknown) {

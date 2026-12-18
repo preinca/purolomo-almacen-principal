@@ -10,6 +10,19 @@ export function formatInt(value: number) {
   return new Intl.NumberFormat("es-VE", { maximumFractionDigits: 0 }).format(value);
 }
 
+export function formatPiezas(value: number) {
+  return new Intl.NumberFormat("es-VE", { maximumFractionDigits: 3 }).format(value);
+}
+
+export function nombrePieza(cantidad: number, unit: string) {
+  const base = unit.trim() || "saco";
+  if (Math.abs(cantidad - 1) < 0.0005) return base;
+  if (base === "saco") return "sacos";
+  if (base === "rollo") return "rollos";
+  if (base === "unidad") return "unidades";
+  return base;
+}
+
 export function formatQty(value: number, measure: Measure = "kg") {
   const number = new Intl.NumberFormat("es-VE", { maximumFractionDigits: 3 }).format(value);
   if (measure === "m") return `${number} mts`;
@@ -21,6 +34,12 @@ export function etiquetaMedida(measure: Measure = "kg") {
   if (measure === "m") return "Metros";
   if (measure === "u") return "Unidades";
   return "Kilogramos";
+}
+
+export function etiquetaSalida(measure: Measure = "kg", descarte = false) {
+  if (measure === "m") return descarte ? "Metros a descartar" : "Metros que salen";
+  if (measure === "u") return descarte ? "Unidades a descartar" : "Unidades que salen";
+  return descarte ? "Kilos a descartar" : "Kilos que salen";
 }
 
 export function formatKg(value: number) {

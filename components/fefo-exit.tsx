@@ -3,24 +3,40 @@
 import { useActionState, useState } from "react";
 import Link from "next/link";
 import { dispatchStock, type TrayState } from "@/app/actions";
+import { etiquetaSalida, formatPiezas, formatQty, nombrePieza } from "@/lib/format";
+import type { Measure } from "@/lib/types";
 
 export function FefoExit({
   destino,
   productId,
   stockId,
   lotId,
-  max,
+  maxCantidad,
+  maxPiezas,
+  cada,
+  unit,
+  measure,
   fueraDeFefo,
 }: {
   destino: string;
   productId: string;
   stockId: string;
   lotId: string;
-  max: number;
+  maxCantidad: number;
+  maxPiezas: number;
+  cada: number;
+  unit: string;
+  measure: Measure;
   fueraDeFefo: boolean;
 }) {
   const [observacion, setObservacion] = useState("");
+  const [cantidadTexto, setCantidadTexto] = useState("");
   const [state, action, pending] = useActionState<TrayState, FormData>(dispatchStock, null);
+  const descarte = destino === "descarte";
+  const cantidad = leerCantidad(cantidadTexto);
+  const valida = Number.isFinite(cantidad) && cantidad > 0 && cada > 0 && cantidad <= maxCantidad + 0.0005;
+  const completa = valida && Math.abs(cantidad - maxCantidad) <= 0.0005;
+  const piezas = valida ? (completa ? maxPiezas : cantidad / cada) : 0;
   if (state && "saved" in state) {
     return (
       <p className="text-sm text-[#143d2c]">
@@ -34,12 +50,37 @@ export function FefoExit({
   return (
     <form action={action} className="grid gap-2">
       <input type="hidden" name="destino" value={destino} />
+      <input type="hidden" name="medida" value={measure} />
       <input type="hidden" name="productId" value={productId} />
       <input type="hidden" name="stockId" value={stockId} />
       <label className="text-sm font-medium">
-        Paquetes a retirar
-        <input className="field mt-1 w-28" name="units" type="number" min={1} max={max} step={1} required aria-label={`Paquetes de ${lotId}`} placeholder="Cant." />
+        {etiquetaSalida(measure, descarte)}
+        <input
+          className="field mt-1 w-36"
+          name="cantidad"
+          type="number"
+          min={0}
+          max={maxCantidad}
+          step="any"
+          required
+          value={cantidadTexto}
+          onChange={(event) => setCantidadTexto(event.target.value)}
+          aria-label={`${etiquetaSalida(measure, descarte)} de ${lotId}`}
+          placeholder="Cant."
+        />
       </label>
+      <p className="text-xs text-stone-600">
+        Saldo {formatQty(maxCantidad, measure)} · {formatPiezas(maxPiezas)} {nombrePieza(maxPiezas, unit)}
+        {cada > 0 ? ` · ${formatQty(cada, measure)} por ${unit}` : ""}
+      </p>
+      {valida ? (
+        <p className="text-sm">
+          Equivale a {formatPiezas(piezas)} {nombrePieza(piezas, unit)}.
+          {completa
+            ? " Si Calidad aprueba, el casillero queda libre."
+            : ` Si Calidad aprueba, la paleta conserva ${formatPiezas(Math.max(0, maxPiezas - piezas))} ${nombrePieza(Math.max(0, maxPiezas - piezas), unit)}.`}
+        </p>
+      ) : null}
       {fueraDeFefo ? (
         <label className="text-sm font-medium">
           Observación
@@ -66,4 +107,9 @@ export function FefoExit({
       </button>
     </form>
   );
+}
+
+function leerCantidad(texto: string) {
+  const parsed = Number(texto.trim().replace(",", "."));
+  return Number.isFinite(parsed) ? parsed : Number.NaN;
 }

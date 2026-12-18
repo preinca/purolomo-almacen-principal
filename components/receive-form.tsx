@@ -10,7 +10,7 @@ import { LocationPicker } from "@/components/location-picker";
 import { ProductoCampo } from "@/components/producto-campo";
 import { ProveedorCampo } from "@/components/proveedor-campo";
 import { cifrasPaleta, formatInt, formatLocation, formatQty, placementNotice } from "@/lib/format";
-import { avisoUbicacionParcial, esPasillo, parsePasillo, ubicacionParcialInvalida } from "@/lib/warehouse";
+import { PASILLO_COUNT, avisoUbicacionParcial, esPasillo, parsePasillo, pasilloId, ubicacionParcialInvalida } from "@/lib/warehouse";
 import { inicioArregloParcial, planReception, sameWeight, weightGapMessage } from "@/lib/pallets";
 import type { ArregloBorrador, BorradorRecepcion, MaterialRecepcion } from "@/lib/recepcion-edicion";
 import type { Measure, Product } from "@/lib/types";
@@ -60,7 +60,7 @@ function draftFrom(raw: unknown, products: Product[], today: string): ReceptionD
         if (!row || typeof row !== "object") return [];
         const item = row as Record<string, unknown>;
         const key = typeof item.key === "number" && Number.isFinite(item.key) ? item.key : index + 1;
-        return [{ key, count: clip(item.count, 12), units: clip(item.units, 12), kg: clip(item.kg, 16) }];
+        return [{ key, count: clip(item.count, 12), units: clip(item.units, 12), kg: clip(item.kg, 16), ubicacion: ubicacionSobrante(item.ubicacion) }];
       })
     : [];
   const receivedAt = /^\d{4}-\d{2}-\d{2}$/.test(clip(data.receivedAt, 10)) ? clip(data.receivedAt, 10) : today;
@@ -115,7 +115,7 @@ function leerExcepcionesBorrador(raw: unknown) {
     if (!row || typeof row !== "object") return [];
     const item = row as Record<string, unknown>;
     const key = typeof item.key === "number" && Number.isFinite(item.key) ? item.key : index + 1;
-    return [{ key, count: clip(item.count, 12), units: clip(item.units, 12), kg: clip(item.kg, 16) }];
+    return [{ key, count: clip(item.count, 12), units: clip(item.units, 12), kg: clip(item.kg, 16), ubicacion: ubicacionSobrante(item.ubicacion) }];
   });
 }
 
@@ -221,6 +221,7 @@ export function ReceiveForm({
   const [placementNote, setPlacementNote] = useState<string | null>(null);
   const [confirmCancel, setConfirmCancel] = useState(false);
   const [objetivo, setObjetivo] = useState<"host" | number | null>(null);
+  const [casilleroSobrante, setCasilleroSobrante] = useState<{ dueno: "host" | number; key: number } | null>(null);
   const [selector, setSelector] = useState(false);
   const router = useRouter();
   const [lotState, lotAction, lotPending] = useActionState(receiveLot, null);
@@ -344,18 +345,10 @@ export function ReceiveForm({
   const placed = enLineas ? (casilleroHost ? [casilleroHost] : []) : classicPlaced;
   const rider = !enLineas && plan.ok ? plan.rider : null;
   const deEsta = [...new Set(placed)];
-  const shareOptions = rider
-    ? [
-        ...deEsta.map((id) => ({ id, group: "Esta recepción" })),
-        ...occupied.filter((id) => !deEsta.includes(id)).map((id) => ({ id, group: "Ya ocupado" })),
-      ]
-    : [];
-  const riderElegido = shareOptions.some((option) => option.id === riderLocation)
-    ? riderLocation
-    : riderLocation === "" && deEsta.length === 1
-      ? deEsta[0]
-      : riderLocation;
-  const riderReady = !rider || shareOptions.some((option) => option.id === riderElegido);
+  const shareOptions = rider ? opcionesSobrante(deEsta, [], occupied) : [];
+  const sobrantesHost = exceptions.filter((row) => row.count === "0");
+  const riderElegido = sobrantesHost.map((row) => destinoResuelto(row.ubicacion || riderLocation, shareOptions, deEsta)).find((id) => id !== "") ?? "";
+  const riderReady = !rider || (product?.packaging === true && sobrantesHost.every((row) => destinoResuelto(row.ubicacion || riderLocation, shareOptions, deEsta) !== ""));
   const parcialDesde = enLineas ? null : inicioArregloParcial(plan);
   const malaParcial = parcialDesde == null ? null : ubicacionParcialInvalida(placed, parcialDesde);
   const locationsReady = enLineas ? placed.length === 1 : palletTotal > 0 && classicPlaced.length === palletTotal && riderReady && malaParcial == null;
@@ -386,7 +379,7 @@ export function ReceiveForm({
   const expiredAlready = !sinVence && expiresAt !== "" && expiresAt < today;
 
   function addException() {
-    update({ exceptions: [...exceptions, { key: nextKey, count: "", units: "", kg: kgEach }], nextKey: nextKey + 1 });
+    update({ exceptions: [...exceptions, { key: nextKey, count: "", units: "", kg: kgEach, ubicacion: "" }], nextKey: nextKey + 1 });
   }
 
   function cambiarMaterial(key: number, patch: Partial<MaterialRecepcion>, siguiente?: number) {
@@ -582,27 +575,43 @@ export function ReceiveForm({
         <legend className="px-1 text-sm font-semibold">Añadir arreglo</legend>
         <p className="text-sm leading-6 text-stone-700">
           Estas paletas se suman al primer arreglo. Si el primero son 2 paletas de 40 {unitName} × {measure === "m" ? "15 mts" : measure === "u" ? "15 und" : "15 kg"} y aquí pones 1 paleta de 37 × {measure === "m" ? "15" : measure === "u" ? "15" : "15"}, el lote queda en 3 paletas.
-          {product?.packaging ? " En material de empaque puedes poner 0 paletas: ese sobrante no ocupa un casillero propio." : ""}
+          {product?.packaging ? " En material de empaque puedes poner 0 paletas. Ese sobrante puede ir al pasillo, ocupar un casillero propio o compartir el de una paleta." : ""}
         </p>
         {exceptions.length === 0 ? null : (
           <div className="mt-3 grid gap-3">
             {exceptions.map((row) => (
-              <div key={row.key} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-                <label className="block text-sm font-medium">
-                  Paletas
-                  <input className="field" name="exCount" type="number" min={product?.packaging ? 0 : 1} step={1} required value={row.count} onChange={(event) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, count: event.target.value } : item)) })} />
-                </label>
-                <label className="block text-sm font-medium">
-                  {row.count === "0" ? `Unidades del sobrante` : `${unitName} por paleta`}
-                  <input className="field" name="exUnits" type="number" min={1} step={1} required value={row.units} onChange={(event) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, units: event.target.value } : item)) })} />
-                </label>
-                <label className="block text-sm font-medium">
-                  {porUnidad}
-                  <input className="field" name="exKg" type="number" min="0.001" step="0.001" required value={row.kg} onChange={(event) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, kg: event.target.value } : item)) })} />
-                </label>
-                <button className="btn-quiet" type="button" onClick={() => update({ exceptions: exceptions.filter((item) => item.key !== row.key) })}>
-                  Quitar
-                </button>
+              <div key={row.key} className="grid gap-2">
+                <div className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+                  <label className="block text-sm font-medium">
+                    Paletas
+                    <input className="field" name="exCount" type="number" min={product?.packaging ? 0 : 1} step={1} required value={row.count} onChange={(event) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, count: event.target.value } : item)) })} />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    {row.count === "0" ? `Unidades del sobrante` : `${unitName} por paleta`}
+                    <input className="field" name="exUnits" type="number" min={1} step={1} required value={row.units} onChange={(event) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, units: event.target.value } : item)) })} />
+                  </label>
+                  <label className="block text-sm font-medium">
+                    {porUnidad}
+                    <input className="field" name="exKg" type="number" min="0.001" step="0.001" required value={row.kg} onChange={(event) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, kg: event.target.value } : item)) })} />
+                  </label>
+                  <button className="btn-quiet" type="button" onClick={() => update({ exceptions: exceptions.filter((item) => item.key !== row.key) })}>
+                    Quitar
+                  </button>
+                </div>
+                {row.count === "0" && product?.packaging ? (
+                  <DestinoSobrante
+                    enviar
+                    value={destinoResuelto(row.ubicacion || riderLocation, shareOptions, deEsta)}
+                    compartir={shareOptions}
+                    onChange={(ubicacion) => update({ exceptions: exceptions.map((item) => (item.key === row.key ? { ...item, ubicacion } : item)) })}
+                    onElegirCasillero={() => {
+                      setObjetivo(null);
+                      setCasilleroSobrante({ dueno: "host", key: row.key });
+                    }}
+                  />
+                ) : (
+                  <input type="hidden" name="exLocation" value="" />
+                )}
               </div>
             ))}
           </div>
@@ -618,10 +627,10 @@ export function ReceiveForm({
               <li key={index}>
                 {line.shared
                   ? measure === "m"
-                    ? `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Mide ${qty(line.totalKg)} y comparte el casillero de una paleta.`
+                    ? `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Mide ${qty(line.totalKg)}.`
                     : measure === "u"
-                      ? `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Suma ${qty(line.totalKg)} unidades y comparte el casillero de una paleta.`
-                      : `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Pesa ${qty(line.totalKg)} y comparte el casillero de una paleta.`
+                      ? `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Suma ${qty(line.totalKg)} unidades.`
+                      : `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Pesa ${qty(line.totalKg)}.`
                   : measure === "m"
                     ? `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una mide ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`
                     : measure === "u"
@@ -764,32 +773,50 @@ export function ReceiveForm({
                       <p className="text-sm font-semibold">Añadir arreglo</p>
                       <p className="mt-1 text-sm leading-6 text-stone-700">
                         Estas paletas se suman al arreglo de este material.
-                        {materialEmpaque ? " En material de empaque puedes poner 0 paletas: ese sobrante no ocupa un casillero propio." : ""}
+                        {materialEmpaque ? " En material de empaque puedes poner 0 paletas. Ese sobrante puede ir al pasillo, ocupar un casillero propio o compartir el de una paleta." : ""}
                       </p>
                       {(material.exceptions ?? []).length === 0 ? null : (
                         <div className="mt-3 grid gap-3">
-                          {material.exceptions.map((row) => (
-                            <div key={row.key} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-                              <label className="block text-sm font-medium">
-                                Paletas
-                                <input className="field" type="number" min={materialEmpaque ? 0 : 1} step={1} value={row.count} onChange={(event) => cambiarMaterial(material.key, { exceptions: material.exceptions.map((item) => (item.key === row.key ? { ...item, count: event.target.value } : item)) })} />
-                              </label>
-                              <label className="block text-sm font-medium">
-                                {row.count === "0" ? "Unidades del sobrante" : `${materialUnit} por paleta`}
-                                <input className="field" type="number" min={1} step={1} value={row.units} onChange={(event) => cambiarMaterial(material.key, { exceptions: material.exceptions.map((item) => (item.key === row.key ? { ...item, units: event.target.value } : item)) })} />
-                              </label>
-                              <label className="block text-sm font-medium">
-                                {materialMeasure === "m" ? `Mts por ${materialUnit}` : materialMeasure === "u" ? `Und por ${materialUnit}` : `Kg por ${materialUnit}`}
-                                <input className="field" type="number" min="0.001" step="0.001" value={row.kg} onChange={(event) => cambiarMaterial(material.key, { exceptions: material.exceptions.map((item) => (item.key === row.key ? { ...item, kg: event.target.value } : item)) })} />
-                              </label>
-                              <button className="btn-quiet" type="button" onClick={() => cambiarMaterial(material.key, { exceptions: material.exceptions.filter((item) => item.key !== row.key) })}>
-                                Quitar
-                              </button>
+                          {material.exceptions.map((row) => {
+                            const propiasMaterial = material.locations;
+                            const otrasMaterial = [...placed, ...materiales.filter((item) => item.key !== material.key && item.donde === "propia").flatMap((item) => item.locations)];
+                            const compartirMaterial = opcionesSobrante(propiasMaterial, otrasMaterial, occupied);
+                            return (
+                            <div key={row.key} className="grid gap-2">
+                              <div className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
+                                <label className="block text-sm font-medium">
+                                  Paletas
+                                  <input className="field" type="number" min={materialEmpaque ? 0 : 1} step={1} value={row.count} onChange={(event) => cambiarMaterial(material.key, { exceptions: material.exceptions.map((item) => (item.key === row.key ? { ...item, count: event.target.value } : item)) })} />
+                                </label>
+                                <label className="block text-sm font-medium">
+                                  {row.count === "0" ? "Unidades del sobrante" : `${materialUnit} por paleta`}
+                                  <input className="field" type="number" min={1} step={1} value={row.units} onChange={(event) => cambiarMaterial(material.key, { exceptions: material.exceptions.map((item) => (item.key === row.key ? { ...item, units: event.target.value } : item)) })} />
+                                </label>
+                                <label className="block text-sm font-medium">
+                                  {materialMeasure === "m" ? `Mts por ${materialUnit}` : materialMeasure === "u" ? `Und por ${materialUnit}` : `Kg por ${materialUnit}`}
+                                  <input className="field" type="number" min="0.001" step="0.001" value={row.kg} onChange={(event) => cambiarMaterial(material.key, { exceptions: material.exceptions.map((item) => (item.key === row.key ? { ...item, kg: event.target.value } : item)) })} />
+                                </label>
+                                <button className="btn-quiet" type="button" onClick={() => cambiarMaterial(material.key, { exceptions: material.exceptions.filter((item) => item.key !== row.key) })}>
+                                  Quitar
+                                </button>
+                              </div>
+                              {row.count === "0" && materialEmpaque ? (
+                                <DestinoSobrante
+                                  value={destinoResuelto(row.ubicacion || material.riderLocation, compartirMaterial, propiasMaterial)}
+                                  compartir={compartirMaterial}
+                                  onChange={(ubicacion) => cambiarMaterial(material.key, { exceptions: material.exceptions.map((item) => (item.key === row.key ? { ...item, ubicacion } : item)) })}
+                                  onElegirCasillero={() => {
+                                    setObjetivo(null);
+                                    setCasilleroSobrante({ dueno: material.key, key: row.key });
+                                  }}
+                                />
+                              ) : null}
                             </div>
-                          ))}
+                            );
+                          })}
                         </div>
                       )}
-                      <button className="btn-quiet mt-3" type="button" onClick={() => cambiarMaterial(material.key, { exceptions: [...(material.exceptions ?? []), { key: nextKey, count: "", units: "", kg: material.kgEach }] }, nextKey + 1)}>
+                      <button className="btn-quiet mt-3" type="button" onClick={() => cambiarMaterial(material.key, { exceptions: [...(material.exceptions ?? []), { key: nextKey, count: "", units: "", kg: material.kgEach, ubicacion: "" }] }, nextKey + 1)}>
                         {(material.exceptions ?? []).length === 0 ? "Añadir arreglo" : "Añadir otro arreglo"}
                       </button>
                     </div>
@@ -799,7 +826,7 @@ export function ReceiveForm({
                           {materialPlan.lines.map((line, lineIndex) => (
                             <li key={lineIndex}>
                               {line.shared
-                                ? `Sobrante sin paleta: ${formatInt(line.units)} ${materialUnit} × ${formatQty(line.weightPerUnit, materialMeasure)}. Comparte el casillero de una paleta.`
+                                ? `Sobrante sin paleta: ${formatInt(line.units)} ${materialUnit} × ${formatQty(line.weightPerUnit, materialMeasure)}.`
                                 : `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${materialUnit} × ${formatQty(line.weightPerUnit, materialMeasure)}. Subtotal ${formatQty(line.totalKg, materialMeasure)}.`}
                             </li>
                           ))}
@@ -819,15 +846,6 @@ export function ReceiveForm({
                         </button>
                       ) : null}
                     </div>
-                    {materialPlan?.ok && materialPlan.rider ? (
-                      <SobranteMaterial
-                        material={material}
-                        propias={material.locations}
-                        otras={[...placed, ...materiales.filter((item) => item.key !== material.key && item.donde === "propia").flatMap((item) => item.locations)]}
-                        occupied={occupied}
-                        onChange={(riderLocation) => cambiarMaterial(material.key, { riderLocation })}
-                      />
-                    ) : null}
                   </div>
                 )}
                 <button className="btn-quiet mt-3" type="button" onClick={() => update({ materiales: materiales.filter((item) => item.key !== material.key) })}>
@@ -934,31 +952,7 @@ export function ReceiveForm({
           <p className="mt-2 text-sm leading-6">Las ubicaciones en Pasillo son temporales, recuerde reacomodarlas en un casillero.</p>
         ) : null}
         {malaParcial ? <p className="mt-2 text-sm text-red-900">{avisoUbicacionParcial(malaParcial)}</p> : null}
-        {rider ? (
-          <div className="mt-4 grid gap-2 border-t border-line pt-4">
-            <label className="block text-sm font-medium">
-              Dónde se guarda el sobrante
-              <select className="field" name="riderLocation" required value={riderElegido} onChange={(event) => update({ riderLocation: event.target.value })}>
-                <option value="">Elige la paleta sobre la que se guarda</option>
-                {["Esta recepción", "Ya ocupado"].map((group) => {
-                  const options = shareOptions.filter((option) => option.group === group);
-                  if (options.length === 0) return null;
-                  return (
-                    <optgroup key={group} label={group}>
-                      {options.map((option) => (
-                        <option key={`${group}-${option.id}`} value={option.id}>
-                          {esPasillo(option.id) ? formatLocation(option.id) : option.id}
-                        </option>
-                      ))}
-                    </optgroup>
-                  );
-                })}
-              </select>
-            </label>
-            <p className="text-sm leading-6">El sobrante comparte la paleta de esta recepción, también si está en el pasillo, o un casillero que ya esté ocupado.</p>
-            {riderElegido === "" ? <p className="text-sm text-red-900">Falta elegir dónde se guarda el sobrante.</p> : null}
-          </div>
-        ) : null}
+        {rider && !riderReady ? <p className="mt-2 text-sm text-red-900">Falta elegir dónde se guarda cada sobrante.</p> : null}
       </fieldset>
       {selector ? (
         <div className="fixed inset-0 z-40 flex items-center justify-center bg-[#071422]/60 p-4" onClick={() => objetivo == null && setSelector(false)}>
@@ -1025,7 +1019,30 @@ export function ReceiveForm({
         }}
         onClose={() => setObjetivo(null)}
       />
+      <LocationPicker
+        open={casilleroSobrante != null}
+        listoLabel="Listo"
+        palletTotal={1}
+        single
+        sinPasillo
+        unavailable={[...unavailable, ...placed, ...materiales.flatMap((item) => item.locations)]}
+        value={[]}
+        onChange={(next) => {
+          const id = next.find((item) => /^\d{2}[ABCD]\d{2}$/.test(item)) ?? "";
+          if (!casilleroSobrante || !id) return;
+          if (casilleroSobrante.dueno === "host") {
+            update({ exceptions: exceptions.map((item) => (item.key === casilleroSobrante.key ? { ...item, ubicacion: id } : item)) });
+          } else {
+            cambiarMaterial(casilleroSobrante.dueno, {
+              exceptions: (materiales.find((item) => item.key === casilleroSobrante.dueno)?.exceptions ?? []).map((item) => (item.key === casilleroSobrante.key ? { ...item, ubicacion: id } : item)),
+            });
+          }
+          setCasilleroSobrante(null);
+        }}
+        onClose={() => setCasilleroSobrante(null)}
+      />
       <input type="hidden" name="mode" value="slots" />
+      <input type="hidden" name="riderLocation" value={riderElegido} />
       {placed.map((id, index) => (
         <input key={`${id}-${index}`} type="hidden" name="locationId" value={id} />
       ))}
@@ -1152,6 +1169,72 @@ function otrasDe(placed: string[], materiales: MaterialRecepcion[], key: number)
   ];
 }
 
+function destinoResuelto(guardada: string | undefined, opciones: { id: string }[], propias: string[]) {
+  const raw = ubicacionSobrante(guardada);
+  const pasillo = parsePasillo(raw);
+  if (pasillo != null && pasillo > 0) return raw;
+  if (opciones.some((option) => option.id === raw)) return raw;
+  if (/^\d{2}[ABCD]\d{2}$/.test(raw) && !opciones.some((option) => option.id === raw)) return raw;
+  const unicas = [...new Set(propias.map((id) => id.toUpperCase()).filter((id) => ubicacionSobrante(id)))];
+  if (!raw && unicas.length === 1) return unicas[0];
+  return "";
+}
+
+function DestinoSobrante({
+  value,
+  compartir,
+  onChange,
+  onElegirCasillero,
+  enviar = false,
+}: {
+  value: string;
+  compartir: { id: string; group: "Esta recepción" | "Ya ocupado" }[];
+  onChange: (ubicacion: string) => void;
+  onElegirCasillero: () => void;
+  enviar?: boolean;
+}) {
+  const propio = /^\d{2}[ABCD]\d{2}$/.test(value) && !compartir.some((option) => option.id === value);
+  return (
+    <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+      <label className="block text-sm font-medium">
+        Dónde se guarda este sobrante
+        <select className="field" name={enviar ? "exLocation" : undefined} required={enviar} value={value} onChange={(event) => onChange(event.target.value)}>
+          <option value="">Elige pasillo, casillero propio o uno compartido</option>
+          <optgroup label="Pasillo">
+            {Array.from({ length: PASILLO_COUNT }, (_, index) => pasilloId(index + 1)).map((id) => (
+              <option key={id} value={id}>
+                {formatLocation(id)}
+              </option>
+            ))}
+          </optgroup>
+          {["Esta recepción", "Ya ocupado"].map((group) => {
+            const rows = compartir.filter((option) => option.group === group);
+            if (rows.length === 0) return null;
+            return (
+              <optgroup key={group} label={group === "Esta recepción" ? "Compartir esta recepción" : "Compartir casillero ocupado"}>
+                {rows.map((option) => (
+                  <option key={`${group}-${option.id}`} value={option.id}>
+                    {esPasillo(option.id) ? formatLocation(option.id) : option.id}
+                  </option>
+                ))}
+              </optgroup>
+            );
+          })}
+          {propio ? (
+            <optgroup label="Casillero propio">
+              <option value={value}>{value}</option>
+            </optgroup>
+          ) : null}
+        </select>
+      </label>
+      <button className="btn-quiet" type="button" onClick={onElegirCasillero}>
+        Casillero propio
+      </button>
+      {value === "" ? <p className="text-sm text-red-900 sm:col-span-2">Falta elegir dónde se guarda este sobrante.</p> : null}
+    </div>
+  );
+}
+
 function opcionesSobrante(propias: string[], otras: string[], occupied: string[]) {
   const deEsta = [...new Set(propias.map((id) => id.toUpperCase()).filter((id) => ubicacionSobrante(id)))];
   const extra = [...new Set(otras.map((id) => id.toUpperCase()).filter((id) => ubicacionSobrante(id) && !deEsta.includes(id)))];
@@ -1161,61 +1244,6 @@ function opcionesSobrante(propias: string[], otras: string[], occupied: string[]
     ...extra.map((id) => ({ id, group: "Esta recepción" as const })),
     ...ocupados.map((id) => ({ id, group: "Ya ocupado" as const })),
   ];
-}
-
-function elegirSobrante(guardada: string | undefined, opciones: { id: string }[], propias: string[]) {
-  const raw = ubicacionSobrante(guardada);
-  if (opciones.some((option) => option.id === raw)) return raw;
-  const unicas = [...new Set(propias.map((id) => id.toUpperCase()).filter((id) => ubicacionSobrante(id)))];
-  if (unicas.length === 1) return unicas[0];
-  return "";
-}
-
-function sobranteListo(material: MaterialRecepcion, propias: string[], otras: string[], occupied: string[]) {
-  const opciones = opcionesSobrante(propias, otras, occupied);
-  return opciones.some((option) => option.id === elegirSobrante(material.riderLocation, opciones, propias));
-}
-
-function SobranteMaterial({
-  material,
-  propias,
-  otras,
-  occupied,
-  onChange,
-}: {
-  material: MaterialRecepcion;
-  propias: string[];
-  otras: string[];
-  occupied: string[];
-  onChange: (riderLocation: string) => void;
-}) {
-  const opciones = opcionesSobrante(propias, otras, occupied);
-  const share = elegirSobrante(material.riderLocation, opciones, propias);
-  return (
-    <div className="grid gap-2">
-      <label className="block text-sm font-medium">
-        Dónde se guarda el sobrante
-        <select className="field" required value={share} onChange={(event) => onChange(event.target.value)}>
-          <option value="">Elige la paleta sobre la que se guarda</option>
-          {["Esta recepción", "Ya ocupado"].map((group) => {
-            const rows = opciones.filter((option) => option.group === group);
-            if (rows.length === 0) return null;
-            return (
-              <optgroup key={group} label={group}>
-                {rows.map((option) => (
-                  <option key={`${group}-${option.id}`} value={option.id}>
-                    {esPasillo(option.id) ? formatLocation(option.id) : option.id}
-                  </option>
-                ))}
-              </optgroup>
-            );
-          })}
-        </select>
-      </label>
-      <p className="text-sm leading-6">El sobrante comparte una paleta de este material o de otro de esta recepción, también en el pasillo, o un casillero que ya esté ocupado.</p>
-      {share === "" ? <p className="text-sm text-red-900">Falta elegir dónde se guarda el sobrante.</p> : null}
-    </div>
-  );
 }
 
 function paletasDe(material: MaterialRecepcion | undefined, product: Product | undefined) {
@@ -1361,10 +1389,13 @@ function cierreRecepcion(args: {
     casilleros += plan.pallets.length;
     totales.set(medida, (totales.get(medida) ?? 0) + plan.totalKg);
     if (material.locations.length !== plan.pallets.length) aviso = aviso ?? `Falta un casillero para cada paleta de ${nombre}.`;
-    else if (plan.rider) {
+    else if (plan.riders.length > 0) {
       if (!empaque) aviso = aviso ?? "Solo el material de empaque puede registrar un sobrante sin paleta.";
-      else if (!sobranteListo(material, material.locations, otrasDe(args.placed, args.materiales, material.key), args.occupied)) {
-        aviso = aviso ?? `Falta elegir dónde se guarda el sobrante de ${nombre}.`;
+      else {
+        const propias = material.locations;
+        const opciones = opcionesSobrante(propias, otrasDe(args.placed, args.materiales, material.key), args.occupied);
+        const pendiente = (material.exceptions ?? []).some((row) => row.count === "0" && destinoResuelto(row.ubicacion || material.riderLocation, opciones, propias) === "");
+        if (pendiente) aviso = aviso ?? `Falta elegir dónde se guarda el sobrante de ${nombre}.`;
       }
     }
     const mala = ubicacionParcialInvalida(material.locations, inicioArregloParcial(plan) ?? material.locations.length);
@@ -1398,7 +1429,7 @@ function payloadRecepcion(args: {
   palletCount: number | null;
   unitsPerPallet: number | null;
   weightPerUnit: number | null;
-  exceptions: { count: string; units: string; kg: string }[];
+  exceptions: { count: string; units: string; kg: string; ubicacion?: string }[];
   locations: string[];
   riderLocation: string;
   arreglosEnPaleta: ArregloBorrador[];
@@ -1427,7 +1458,8 @@ function payloadRecepcion(args: {
             const units = toNumber(row.units);
             const weightPerUnit = toNumber(row.kg);
             if (count == null || units == null || weightPerUnit == null) return [];
-            return [{ count, units, weightPerUnit }];
+            const location = count === 0 ? destinoResuelto(row.ubicacion || args.riderLocation, opcionesSobrante(args.locations, [], args.occupied), args.locations) : "";
+            return [{ count, units, weightPerUnit, location: location || null }];
           }),
       locations: args.locations,
       riderLocation: args.riderLocation || null,
@@ -1437,9 +1469,10 @@ function payloadRecepcion(args: {
       const product = args.products.find((item) => item.id === material.productId);
       const empaque = product?.packaging === true;
       const plan = material.donde === "propia" ? planDeMaterial(material, product) : null;
-      const share = plan?.ok && plan.riders.length > 0
-        ? elegirSobrante(material.riderLocation, opcionesSobrante(material.locations, otrasDe(args.locations, args.materiales, material.key), args.occupied), material.locations)
-        : "";
+      const opcionesMaterial = opcionesSobrante(material.locations, otrasDe(args.locations, args.materiales, material.key), args.occupied);
+      const ceros = (material.exceptions ?? []).filter((row) => toNumber(row.count) === 0);
+      const primero = ceros.map((row) => destinoResuelto(row.ubicacion || material.riderLocation, opcionesMaterial, material.locations)).find((id) => id !== "") ?? "";
+      const share = plan?.ok && plan.riders.length > 0 ? primero : "";
       return {
         productId: material.productId,
         lotId: material.lotId.trim().toUpperCase(),
@@ -1455,7 +1488,8 @@ function payloadRecepcion(args: {
           const units = toNumber(row.units);
           const weightPerUnit = toNumber(row.kg);
           if (count == null || units == null || weightPerUnit == null) return [];
-          return [{ count, units, weightPerUnit }];
+          const location = count === 0 ? destinoResuelto(row.ubicacion || material.riderLocation, opcionesMaterial, material.locations) : "";
+          return [{ count, units, weightPerUnit, location: location || null }];
         }),
         locations: material.donde === "propia" ? material.locations : [],
         riderLocation: share || null,

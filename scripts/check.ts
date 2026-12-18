@@ -7,6 +7,7 @@ import { lotQrPayload, parseLotQr, partialQrPayload } from "../lib/qr";
 import { MAX_CAPACITY, allLocationIds, fillFromOrigin, fillRack, fillReception, rankFefo, resolveAssignment, round3, ubicacionParcialInvalida } from "../lib/warehouse";
 import { menuDe, nombreRango, puedeAprobarSalida, puedeEntrar, puedeRecepcion, puedeReubicar, puedeSalida } from "../lib/acceso";
 import { medidaDe, placementNotice } from "../lib/format";
+import { coincideHistorial, leerFiltroHistorial } from "../lib/historial-filtro";
 import { productosPorMedida } from "../lib/inventario-vista";
 import type { LotRow } from "../lib/types";
 import { planReception } from "../lib/pallets";
@@ -145,6 +146,13 @@ assert.equal(materias[0]?.status, "vencido");
 assert.equal(materias[0]?.expiresAt, addDays(today, -1));
 assert.equal(materias[1]?.productCode, "MP-2");
 assert.equal(productosPorMedida([fila({ measure: "m", weightAvailable: 8 })], "m")[0]?.disponible, 8);
+const filtroHistoria = leerFiltroHistorial({ desde: "2026-12-01", hasta: "2026-12-10", lote: " lt-9 ", producto: "Harína" });
+const filaHistoria = { createdAt: "2026-12-05T15:00:00.000Z", lotId: "LT-9", productCode: "MP-1", productName: "Harina" };
+assert.equal(coincideHistorial(filaHistoria, filtroHistoria), true);
+assert.equal(coincideHistorial({ ...filaHistoria, createdAt: "2026-12-20T15:00:00.000Z" }, filtroHistoria), false);
+assert.equal(coincideHistorial(filaHistoria, leerFiltroHistorial({ lote: "otro" })), false);
+assert.equal(coincideHistorial(filaHistoria, leerFiltroHistorial({ producto: "mp-1" })), true);
+assert.equal(coincideHistorial(filaHistoria, leerFiltroHistorial({ desde: "2026-12-20", hasta: "2026-12-01" })), true);
 
 async function main() {
   const dir = mkdtempSync(path.join(os.tmpdir(), "almacen-"));
@@ -420,6 +428,53 @@ async function main() {
   assert.equal((await store.getSlotHistory("08A09"))?.stays[0]?.arrival, "reubicacion");
   assert.equal((await store.getSlotHistory("08A09"))?.stays[0]?.fromLocation, "08A07");
   assert.equal((await store.getSlotHistory("08A09"))?.stays[0]?.status, "presente");
+  assert.equal((await store.getAvisosMovimiento()).length, 0);
+  await store.movePallet({
+    stockId: origin.stockId,
+    locationId: "08A07",
+    observation: "El almacenista acomoda la paleta.",
+    actor: { nombre: "Luis", rango: "pesador" },
+  });
+  const avisoMovimiento = (await store.getAvisosMovimiento())[0];
+  assert.equal(avisoMovimiento?.usuario, "Luis");
+  assert.equal(avisoMovimiento?.desde, "08A09");
+  assert.equal(avisoMovimiento?.hasta, "08A07");
+  await store.movePallet({
+    stockId: origin.stockId,
+    locationId: "08A09",
+    observation: "El administrador la regresa.",
+    actor: { nombre: "Ana", rango: "administrador" },
+  });
+  assert.equal((await store.getAvisosMovimiento()).length, 1);
+  const paletaAjena = afterMove?.stocks.find((stock) => stock.locationId === "08A06");
+  assert.ok(paletaAjena);
+  const cruzadas = await store.movePallet({
+    stockId: origin.stockId,
+    locationId: "08A06",
+    observation: "Se cruzan las dos paletas.",
+    intercambio: true,
+    actor: { nombre: "Luis", rango: "pesador" },
+  });
+  assert.equal(cruzadas.locationId, "08A06");
+  assert.equal(cruzadas.from, "08A09");
+  const trasIntercambio = await store.getLotDetail(placed.lotId);
+  assert.equal(trasIntercambio?.stocks.find((stock) => stock.stockId === origin.stockId)?.locationId, "08A06");
+  assert.equal(trasIntercambio?.stocks.find((stock) => stock.stockId === paletaAjena.stockId)?.locationId, "08A09");
+  const avisoIntercambio = (await store.getAvisosMovimiento())[0];
+  assert.equal(avisoIntercambio?.intercambio, true);
+  assert.equal(avisoIntercambio?.desde, "08A09");
+  assert.equal(avisoIntercambio?.hasta, "08A06");
+  await store.movePallet({
+    stockId: origin.stockId,
+    locationId: "08A09",
+    observation: "El administrador deshace el intercambio.",
+    intercambio: true,
+    actor: { nombre: "Ana", rango: "administrador" },
+  });
+  assert.equal((await store.getAvisosMovimiento()).length, 2);
+  const restauradas = await store.getLotDetail(placed.lotId);
+  assert.equal(restauradas?.stocks.find((stock) => stock.stockId === origin.stockId)?.locationId, "08A09");
+  assert.equal(restauradas?.stocks.find((stock) => stock.stockId === paletaAjena.stockId)?.locationId, "08A06");
   assert.equal((await store.getDashboard()).movements.some((movement) => movement.note === "08A07 → 08A09 · Observación: Se acomoda el rack."), true);
   const soya = await store.createProduct({ code: "MP-SOYA", name: "Aislado de soja", unit: "saco" });
   assert.equal(soya.allergen, true);
@@ -581,28 +636,32 @@ async function main() {
   const sobrantePasillo = await store.getLotDetail(enPasilloSobrante.lotId);
   assert.equal(sobrantePasillo?.stocks.filter((stock) => stock.locationId === "PASILLO-7").length, 2);
   assert.equal(sobrantePasillo?.stocks.some((stock) => stock.shared === true && stock.locationId === "PASILLO-7"), true);
-  await assert.rejects(
-    () => store.receive({
-      lotId: "LT-CINTA-PAS-RECH",
-      productId: tape.id,
-      totalKg: 11.5,
-      palletCount: 1,
-      unitsPerPallet: 10,
-      weightPerUnit: 1,
-      exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5 }],
-      receivedAt: today,
-      expiresAt: addDays(today, 40),
-      documentRef: "CINTA-P2",
-      mode: "slots",
-      rack: null,
-      level: null,
-      depth: null,
-      locations: ["PASILLO-6"],
-      riderLocation: "PASILLO-8",
-      liberado: true,
-    }),
-    (error: unknown) => error instanceof store.StoreError && /pasillo/i.test(error.message),
-  );
+  const sobranteAparte = await store.receive({
+    lotId: "LT-CINTA-APARTE",
+    productId: tape.id,
+    totalKg: 13,
+    palletCount: 1,
+    unitsPerPallet: 10,
+    weightPerUnit: 1,
+    exceptions: [
+      { count: 0, units: 2, weightPerUnit: 1, location: "PASILLO-8" },
+      { count: 0, units: 1, weightPerUnit: 1, location: "12A03" },
+    ],
+    receivedAt: today,
+    expiresAt: addDays(today, 40),
+    documentRef: "CINTA-APARTE",
+    mode: "slots",
+    rack: null,
+    level: null,
+    depth: null,
+    locations: ["PASILLO-6"],
+    riderLocation: null,
+    liberado: true,
+  });
+  const detalleAparte = await store.getLotDetail(sobranteAparte.lotId);
+  assert.equal(detalleAparte?.stocks.some((stock) => stock.shared === true && stock.locationId === "PASILLO-8"), true);
+  assert.equal(detalleAparte?.stocks.some((stock) => stock.shared === true && stock.locationId === "12A03"), true);
+  assert.equal(detalleAparte?.stocks.some((stock) => stock.shared !== true && stock.locationId === "PASILLO-6"), true);
   const proveedorSobrante = await store.createSupplier({ name: "Empaque prueba sobrante" });
   const grupoSobrante = await store.recibirConMateriales({
     supplierId: proveedorSobrante.id,
@@ -677,40 +736,41 @@ async function main() {
   assert.equal(sobreHost.lotIds.includes("LT-CINTA-TRES"), true);
   const detalleTres = await store.getLotDetail("LT-CINTA-TRES");
   assert.equal(detalleTres?.stocks.some((stock) => stock.shared === true && stock.locationId === "PASILLO-3"), true);
-  await assert.rejects(
-    () => store.recibirConMateriales({
-      supplierId: proveedorSobrante.id,
-      receivedAt: today,
-      host: {
-        productId: tape.id,
-        lotId: "LT-CINTA-HOST3",
-        expiresAt: "N/A",
-        totalKg: 10,
-        palletCount: 1,
-        unitsPerPallet: 10,
-        weightPerUnit: 1,
-        exceptions: [],
-        locations: ["PASILLO-2"],
-        riderLocation: null,
-        arreglos: [],
-      },
-      materiales: [{
-        productId: tape.id,
-        lotId: "LT-CINTA-RECH2",
-        expiresAt: "N/A",
-        donde: "propia",
-        totalKg: 11.5,
-        palletCount: 1,
-        unitsPerPallet: 10,
-        weightPerUnit: 1,
-        exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5 }],
-        locations: ["PASILLO-1"],
-        riderLocation: "PASILLO-9",
-        arreglos: [],
-      }],
-    }),
-    (error: unknown) => error instanceof store.StoreError && /pasillo/i.test(error.message),
-  );
+  const sobranteEnOtroPasillo = await store.recibirConMateriales({
+    supplierId: proveedorSobrante.id,
+    receivedAt: today,
+    host: {
+      productId: tape.id,
+      lotId: "LT-CINTA-HOST3",
+      expiresAt: "N/A",
+      totalKg: 10,
+      palletCount: 1,
+      unitsPerPallet: 10,
+      weightPerUnit: 1,
+      exceptions: [],
+      locations: ["PASILLO-2"],
+      riderLocation: null,
+      arreglos: [],
+    },
+    materiales: [{
+      productId: tape.id,
+      lotId: "LT-CINTA-RECH2",
+      expiresAt: "N/A",
+      donde: "propia",
+      totalKg: 11.5,
+      palletCount: 1,
+      unitsPerPallet: 10,
+      weightPerUnit: 1,
+      exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5, location: "PASILLO-9" }],
+      locations: ["PASILLO-1"],
+      riderLocation: null,
+      arreglos: [],
+    }],
+  });
+  assert.equal(sobranteEnOtroPasillo.lotIds.includes("LT-CINTA-RECH2"), true);
+  const detalleOtroPasillo = await store.getLotDetail("LT-CINTA-RECH2");
+  assert.equal(detalleOtroPasillo?.stocks.some((stock) => stock.shared === true && stock.locationId === "PASILLO-9"), true);
+  assert.equal(detalleOtroPasillo?.stocks.some((stock) => stock.shared !== true && stock.locationId === "PASILLO-1"), true);
   await store.deleteSupplier(proveedorSobrante.id);
   await assert.rejects(
     () => store.receive({
@@ -720,7 +780,7 @@ async function main() {
       palletCount: 1,
       unitsPerPallet: 10,
       weightPerUnit: 1,
-      exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5 }],
+      exceptions: [{ count: 0, units: 3, weightPerUnit: 0.5, location: "99Z99" }],
       receivedAt: today,
       expiresAt: addDays(today, 40),
       documentRef: "CINTA-2",
@@ -728,11 +788,11 @@ async function main() {
       rack: null,
       level: null,
       depth: null,
-      locations: ["12A02"],
-      riderLocation: "12A03",
+      locations: ["PASILLO-6"],
+      riderLocation: null,
       liberado: true,
     }),
-    (error: unknown) => error instanceof store.StoreError && /compart/i.test(error.message),
+    (error: unknown) => error instanceof store.StoreError && /sobrante/i.test(error.message),
   );
   const host = packedDetail?.stocks.find((stock) => !stock.shared);
   assert.ok(host);
@@ -903,6 +963,39 @@ async function main() {
   assert.equal((await store.getLotesRetenidos()).some((row) => row.id === retenido.lotId), false);
   const salida = await store.requestExit({ stockId: stockRetenido, units: 1, destination: "produccion", requestedBy: "Prueba", observation: "El lote ya está liberado." });
   assert.ok(salida.id);
+
+  await store.unblockSlots(["15D40"]);
+  const porKilos = await store.receive(reception(4, 25, { lotId: "LT-KILOS", locations: ["15D40"], mode: "slots", documentRef: "KILOS" }));
+  const stockKilos = (await store.getLotDetail(porKilos.lotId))?.stocks[0];
+  assert.ok(stockKilos);
+  await assert.rejects(
+    () => store.requestExit({ stockId: stockKilos.stockId, cantidad: 200, destination: "produccion", requestedBy: "Prueba", observation: "De más." }),
+    (error: unknown) => error instanceof store.StoreError && /saldo/i.test(error.message),
+  );
+  const pedidoKilos = await store.requestExit({
+    stockId: stockKilos.stockId,
+    cantidad: 62.5,
+    destination: "produccion",
+    requestedBy: "Prueba",
+    observation: "Sale por kilos.",
+  });
+  const pendienteKilos = (await store.getExitTray()).pending.find((item) => item.id === pedidoKilos.id);
+  assert.equal(pendienteKilos?.units, 2.5);
+  assert.equal(pendienteKilos?.weight, 62.5);
+  const aprobadoKilos = await store.decideExit({ id: pedidoKilos.id, decision: "aprobada", decidedBy: "Calidad" });
+  assert.equal(aprobadoKilos.freed, false);
+  assert.ok(aprobadoKilos.partialLabelId);
+  assert.equal((await store.getLotDetail(porKilos.lotId))?.stocks[0]?.units, 1.5);
+  const restoKilos = await store.requestExit({
+    stockId: stockKilos.stockId,
+    cantidad: 37.5,
+    destination: "produccion",
+    requestedBy: "Prueba",
+    observation: "Sale el resto de la paleta.",
+  });
+  const completoKilos = await store.decideExit({ id: restoKilos.id, decision: "aprobada", decidedBy: "Calidad" });
+  assert.equal(completoKilos.freed, true);
+  assert.equal((await store.getLotDetail(porKilos.lotId))?.stocks.length, 0);
 
   delete process.env.ALMACEN_EMPTY;
   process.env.ALMACEN_DATA_PATH = path.join(dir, "semilla.json");

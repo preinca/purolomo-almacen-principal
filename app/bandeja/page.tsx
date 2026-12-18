@@ -7,7 +7,7 @@ import { PartialLabelCard } from "@/components/partial-label-card";
 import { TrayActions } from "@/components/tray-actions";
 import { puedeAprobarSalida } from "@/lib/acceso";
 import { destinoLabel } from "@/lib/destinos";
-import { cifrasPaleta, formatInt, formatLocation, formatQty, formatWhen } from "@/lib/format";
+import { cifrasPaleta, formatLocation, formatPiezas, formatQty, formatWhen } from "@/lib/format";
 import { partialQrPayload } from "@/lib/qr";
 import { getExitTray, getPartialLabel } from "@/lib/store";
 import { exigirSesion } from "@/lib/usuarios";
@@ -58,7 +58,7 @@ export default async function BandejaPage({
                   </p>
                 </div>
                 <p className="text-right text-sm tabular-nums">
-                  {formatInt(item.units)} {item.unit}
+                  {formatPiezas(item.units)} {item.unit}
                   <span className="mt-1 block text-xs text-stone-600">{formatQty(item.weight, item.measure)}</span>
                 </p>
               </div>
@@ -91,7 +91,7 @@ export default async function BandejaPage({
                 {destinoLabel(item.destination)}
                 {" · "}
                 <span className="tabular-nums">
-                  {formatInt(item.units)} {item.unit}
+                  {formatPiezas(item.units)} {item.unit}
                 </span>
               </p>
               <p className="text-stone-600">

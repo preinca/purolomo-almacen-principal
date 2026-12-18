@@ -6,7 +6,7 @@ import { ImprimirPlanillas } from "@/components/imprimir-planillas";
 import { LabelCard, type EtiquetaVista } from "@/components/label-card";
 import { PartialLabelCard, type EtiquetaParcial } from "@/components/partial-label-card";
 import { AllergenMark } from "@/components/allergen-mark";
-import { cifrasPaleta, formatInt, formatLocation, formatQty } from "@/lib/format";
+import { cifrasPaleta, formatInt, formatPiezas, formatLocation, formatQty } from "@/lib/format";
 import { lotQrPayload, partialQrPayload } from "@/lib/qr";
 import { esPasillo } from "@/lib/warehouse";
 
@@ -163,7 +163,7 @@ export function LabelBrowser() {
                               {esPasillo(label.locationId) ? formatLocation(label.locationId) : label.locationId}
                             </td>
                             <td className="tabular-nums">
-                              {formatInt(label.units)} {label.unit} · {formatQty(label.weight, label.measure ?? "kg")}
+                              {formatPiezas(label.units)} {label.unit} · {formatQty(label.weight, label.measure ?? "kg")}
                             </td>
                             <td className="no-print text-right">
                               <button type="button" className="btn-quiet h-8 px-2.5 text-sm" aria-expanded={abiertaEsta} onClick={() => setAbierta(abiertaEsta ? null : label.id)}>

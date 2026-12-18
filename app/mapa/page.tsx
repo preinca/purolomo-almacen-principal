@@ -3,7 +3,7 @@ import { MapBoard } from "@/components/map-board";
 import { PageHeader } from "@/components/page-header";
 import { RackOverview } from "@/components/rack-overview";
 import { formatLocation, rackCode } from "@/lib/format";
-import { getMap, listUnavailable } from "@/lib/store";
+import { getMap, listOcupacion } from "@/lib/store";
 import { puedeReubicar } from "@/lib/acceso";
 import { exigirSesion } from "@/lib/usuarios";
 
@@ -13,6 +13,7 @@ export default async function MapaPage({ searchParams }: { searchParams: Promise
   const params = await searchParams;
   const requested = Number(params.rack ?? "1");
   const data = await getMap(Number.isInteger(requested) ? requested : 1);
+  const ocupacion = mueve ? await listOcupacion() : { occupied: [], blocked: [] };
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-[1280px] grid-cols-[minmax(0,1fr)] gap-6">
       <PageHeader
@@ -31,7 +32,8 @@ export default async function MapaPage({ searchParams }: { searchParams: Promise
         levels={data.levels}
         canBlock={sesion.rango === "administrador"}
         canMove={mueve}
-        unavailable={mueve ? await listUnavailable() : []}
+        unavailable={mueve ? ocupacion.blocked : []}
+        occupied={mueve ? ocupacion.occupied : []}
       />
     </div>
   );

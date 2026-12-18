@@ -22,7 +22,7 @@ export type MaterialRecepcion = {
   palletCount: string;
   unitsPerPallet: string;
   kgEach: string;
-  exceptions: { key: number; count: string; units: string; kg: string }[];
+  exceptions: { key: number; count: string; units: string; kg: string; ubicacion?: string }[];
   locations: string[];
   riderLocation?: string;
   arreglos: ArregloBorrador[];
@@ -36,7 +36,7 @@ export type BorradorRecepcion = {
   palletCount: string;
   unitsPerPallet: string;
   kgEach: string;
-  exceptions: { key: number; count: string; units: string; kg: string }[];
+  exceptions: { key: number; count: string; units: string; kg: string; ubicacion?: string }[];
   nextKey: number;
   lotId: string;
   lotesReales?: string[];
@@ -101,7 +101,7 @@ export function borradorDeRecepcion(
   }
   const sobrantes = input.stocks.filter((stock) => stock.shared === true);
   for (const sobrante of sobrantes) {
-    exceptions.push({ key, count: "0", units: String(sobrante.units), kg: cantidad(sobrante.weightPerUnit) });
+    exceptions.push({ key, count: "0", units: String(sobrante.units), kg: cantidad(sobrante.weightPerUnit), ubicacion: sobrante.locationId });
     key += 1;
   }
   const proveedor = (input.lot.proveedor || input.lot.documentRef).trim().toLowerCase();

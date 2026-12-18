@@ -10,7 +10,7 @@ import { PartialLabelCard } from "@/components/partial-label-card";
 import { StatusPill } from "@/components/status-pill";
 import { puedeSalida } from "@/lib/acceso";
 import { esDestino } from "@/lib/destinos";
-import { formatDate, formatInt, formatLocation } from "@/lib/format";
+import { formatDate, formatLocation, formatPiezas } from "@/lib/format";
 import { partialQrPayload } from "@/lib/qr";
 import { getDispatch, getPartialLabel } from "@/lib/store";
 import { exigirSesion } from "@/lib/usuarios";
@@ -28,7 +28,7 @@ export default async function SalidasPage({ searchParams }: { searchParams: Prom
   const expired = data.rows.filter((row) => row.expired);
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">
-      <PageHeader title="Salidas" lede="Elige el destino. La lista muestra de 10 en 10 las paletas más próximas a vencer. Busca el casillero para enviar la salida a la bandeja." />
+      <PageHeader title="Salidas" lede="Elige el destino y escribe los kilos, metros o unidades que salen. El sistema muestra a cuántos sacos equivalen. Si sacas toda la paleta, el casillero queda libre." />
       <DestinationPicker selected={destino} producto={data.product?.id ?? null} />
       <Banner code={params.ok} error={params.error} />
       {parcial && parcialQr ? <PartialLabelCard label={{ ...parcial, qr: parcialQr }} /> : null}
@@ -60,7 +60,7 @@ export default async function SalidasPage({ searchParams }: { searchParams: Prom
                     <span className="mt-1 block text-stone-600">{row.shared ? "Sobrante · comparte casillero. " : ""}{formatLocation(row.locationId)}</span>
                   </p>
                   <p className="tabular-nums">
-                    {formatInt(row.units)} {row.unit} · vence {formatDate(row.expiresAt)}
+                    {formatPiezas(row.units)} {row.unit} · vence {formatDate(row.expiresAt)}
                   </p>
                   <StatusPill status="vencido" />
                 </article>

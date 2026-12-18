@@ -1,16 +1,31 @@
 import Link from "next/link";
+import { FiltroHistorial } from "@/components/filtro-historial";
 import { PageHeader } from "@/components/page-header";
 import { destinoLabel } from "@/lib/destinos";
 import { formatInt, formatQty, formatLocation, formatWhen } from "@/lib/format";
+import { coincideHistorial, filtroActivo, leerFiltroHistorial } from "@/lib/historial-filtro";
 import { getHistory } from "@/lib/store";
 
-export default async function SalidasHistorialPage() {
-  const rows = await getHistory("salida");
+export default async function SalidasHistorialPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ desde?: string; hasta?: string; lote?: string; producto?: string }>;
+}) {
+  const filtro = leerFiltroHistorial(await searchParams);
+  const todos = await getHistory("salida");
+  const rows = todos.filter((row) => coincideHistorial(row, filtro));
+  const activo = filtroActivo(filtro);
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-6">
-      <PageHeader title="Historial de salidas" lede="Todas las salidas registradas, de la más reciente a la más antigua." />
+      <PageHeader title="Historial de salidas" lede="Todas las salidas registradas, de la más reciente a la más antigua. Filtra por fecha, lote o producto." />
+      {todos.length > 0 || activo ? <FiltroHistorial action="/historial/salidas" filtro={filtro} /> : null}
+      {activo && todos.length > 0 ? (
+        <p className="text-sm text-stone-600">
+          Se muestran {rows.length} de {todos.length}.
+        </p>
+      ) : null}
       {rows.length === 0 ? (
-        <p className="text-sm text-stone-700">Todavía no hay salidas.</p>
+        <p className="text-sm text-stone-700">{activo ? "Ninguna salida coincide con el filtro." : "Todavía no hay salidas."}</p>
       ) : (
         <div className="overflow-x-auto rounded-xl border border-line bg-card">
           <table className="sheet min-w-[860px]">

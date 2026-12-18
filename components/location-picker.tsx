@@ -25,6 +25,7 @@ export function LocationPicker({
   notice,
   alerta,
   single = false,
+  occupied,
   sinPasillo = false,
   listoLabel = "Listo",
   numeroDe,
@@ -42,6 +43,7 @@ export function LocationPicker({
   notice?: string | null;
   alerta?: string | null;
   single?: boolean;
+  occupied?: string[];
   sinPasillo?: boolean;
   listoLabel?: string;
   numeroDe?: (index: number) => number;
@@ -51,33 +53,39 @@ export function LocationPicker({
   const [pasillos, setPasillos] = useState(false);
   const [rechazo, setRechazo] = useState<string | null>(null);
   const taken = useMemo(() => new Set(unavailable), [unavailable]);
+  const ocupados = useMemo(() => new Set(occupied ?? []), [occupied]);
+  const intercambia = occupied != null;
   const chosen = useMemo(() => new Set(value), [value]);
   const racks = useMemo(() => {
     return Array.from({ length: RACK_COUNT }, (_, index) => {
       const number = index + 1;
       let free = 0;
       let picked = 0;
+      let busy = 0;
       for (const level of LEVELS) {
         for (let depth = 1; depth <= DEPTH_COUNT; depth += 1) {
           const id = locationId(number, level, depth);
           if (chosen.has(id)) picked += 1;
-          else if (!taken.has(id)) free += 1;
+          else if (taken.has(id)) continue;
+          else if (ocupados.has(id)) busy += 1;
+          else free += 1;
         }
       }
-      return { number, free, picked };
+      return { number, free, picked, busy };
     });
-  }, [taken, chosen]);
+  }, [taken, chosen, ocupados]);
   const slots = useMemo(() => {
     if (rack == null) return [];
-    const rows: { id: string; level: Level; depth: number }[] = [];
+    const rows: { id: string; level: Level; depth: number; occupied: boolean }[] = [];
     for (const level of LEVELS) {
       for (let depth = 1; depth <= DEPTH_COUNT; depth += 1) {
         const id = locationId(rack, level, depth);
-        if (!taken.has(id)) rows.push({ id, level, depth });
+        if (taken.has(id)) continue;
+        rows.push({ id, level, depth, occupied: ocupados.has(id) });
       }
     }
     return rows;
-  }, [rack, taken]);
+  }, [rack, taken, ocupados]);
   const pending = Math.max(0, palletTotal - value.length);
   const freeLeft = racks.reduce((sum, item) => sum + item.free, 0);
   const siguienteEsParcial = parcialDesde != null && value.length >= parcialDesde && pending > 0;
@@ -141,7 +149,9 @@ export function LocationPicker({
     onClose();
   }
 
-  const rackFree = rack == null ? 0 : (racks.find((item) => item.number === rack)?.free ?? 0);
+  const rackActual = rack == null ? null : (racks.find((item) => item.number === rack) ?? null);
+  const rackFree = rackActual?.free ?? 0;
+  const rackOcupados = rackActual?.busy ?? 0;
 
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#071422]/60 p-4" onClick={onClose}>
@@ -161,7 +171,9 @@ export function LocationPicker({
               {single
                 ? value.length === 1
                   ? `Casillero elegido: ${value[0]}.`
-                  : "Elige un casillero libre. El actual no aparece porque está ocupado."
+                  : intercambia
+                    ? "Elige un casillero libre, o uno ocupado para intercambiar las paletas."
+                    : "Elige un casillero libre. El actual no aparece porque está ocupado."
                 : `Paletas ubicadas ${formatInt(value.length)} de ${formatInt(palletTotal)}.${pending > 0 ? ` Faltan ${formatInt(pending)}.` : " Ya están todas."}`}
             </p>
           </div>
@@ -217,7 +229,7 @@ export function LocationPicker({
             <div className="grid gap-2">
               <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
                 {racks.map((item) => {
-                  const disabled = item.free === 0 && item.picked === 0;
+                  const disabled = item.free === 0 && item.picked === 0 && item.busy === 0;
                   return (
                     <button
                       key={item.number}
@@ -228,7 +240,8 @@ export function LocationPicker({
                     >
                       <span className="block font-mono text-lg font-semibold">{String(item.number).padStart(2, "0")}</span>
                       <span className="mt-1 block text-xs text-stone-600">
-                        {item.free === 0 ? "Sin casilleros libres" : `${formatInt(item.free)} libres`}
+                        {item.free === 0 ? (item.busy > 0 ? `${formatInt(item.busy)} ocupados` : "Sin casilleros libres") : `${formatInt(item.free)} libres`}
+                        {item.free > 0 && item.busy > 0 ? ` · ${formatInt(item.busy)} ocupados` : ""}
                         {item.picked > 0 ? ` · ${formatInt(item.picked)} elegidas` : ""}
                       </span>
                     </button>
@@ -248,13 +261,17 @@ export function LocationPicker({
             </div>
           ) : (
             <div className="grid gap-4">
-              <p className="text-sm text-stone-700">Los casilleros libres van del piso hacia arriba, y en cada nivel de la profundidad 01 a la 42.</p>
+              <p className="text-sm text-stone-700">
+                {intercambia
+                  ? "Los casilleros van del piso hacia arriba, y en cada nivel de la profundidad 01 a la 42. Los ocupados se pueden elegir para intercambiar las paletas."
+                  : "Los casilleros libres van del piso hacia arriba, y en cada nivel de la profundidad 01 a la 42."}
+              </p>
               {siguienteEsParcial && slots.every((slot) => slot.level !== "A" && slot.level !== "B") ? (
                 <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-950">
                   En este rack no quedan casilleros en A o B para la paleta del arreglo parcial. Elige otro rack o el pasillo.
                 </p>
               ) : null}
-              {pending > 0 && rackFree === 0 ? (
+              {pending > 0 && rackFree === 0 && rackOcupados === 0 ? (
                 <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-950">
                   {single
                     ? "Este rack no tiene casilleros libres. Vuelve atrás y elige otro."
@@ -276,17 +293,24 @@ export function LocationPicker({
                         const index = value.indexOf(slot.id);
                         const selected = index >= 0;
                         const cerrado = !selected && siguienteEsParcial && (slot.level === "C" || slot.level === "D");
+                        const tono = selected
+                          ? "rounded-md bg-copper px-2 py-2 text-xs font-semibold text-white"
+                          : cerrado
+                            ? "cursor-not-allowed rounded-md bg-[#e7eef4] px-2 py-2 text-xs font-semibold text-stone-400"
+                            : slot.occupied
+                              ? "rounded-md border border-amber-700 bg-amber-50 px-2 py-2 text-xs font-semibold text-ink hover:bg-amber-100"
+                              : "rounded-md bg-[#e7eef4] px-2 py-2 text-xs font-semibold text-ink hover:bg-[#d5e3ef]";
                         return (
                           <button
                             key={slot.id}
                             type="button"
                             aria-pressed={selected}
                             disabled={cerrado}
-                            className={selected ? "rounded-md bg-copper px-2 py-2 text-xs font-semibold text-white" : cerrado ? "cursor-not-allowed rounded-md bg-[#e7eef4] px-2 py-2 text-xs font-semibold text-stone-400" : "rounded-md bg-[#e7eef4] px-2 py-2 text-xs font-semibold text-ink hover:bg-[#d5e3ef]"}
+                            className={tono}
                             onClick={() => toggle(slot.id)}
                           >
                             <span className="block font-mono">{slot.level}{String(slot.depth).padStart(2, "0")}</span>
-                            {selected ? <span className="block">Paleta {cifrasPaleta((numeroDe ?? ((posicion) => posicion + 1))(index))}</span> : null}
+                            {selected ? <span className="block">Paleta {cifrasPaleta((numeroDe ?? ((posicion) => posicion + 1))(index))}</span> : slot.occupied ? <span className="block">Ocupado</span> : null}
                           </button>
                         );
                       })}

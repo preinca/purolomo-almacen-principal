@@ -56,13 +56,15 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
   const counts = fieldList(formData, "exCount");
   const units = fieldList(formData, "exUnits");
   const kilos = fieldList(formData, "exKg");
+  const lugares = fieldList(formData, "exLocation");
   if (counts.length !== units.length || counts.length !== kilos.length) return { error: "Revisa las paletas con otro arreglo." };
-  const exceptions: { count: number; units: number; weightPerUnit: number }[] = [];
+  if (lugares.length !== 0 && lugares.length !== counts.length) return { error: "Revisa las paletas con otro arreglo." };
+  const exceptions: { count: number; units: number; weightPerUnit: number; location?: string | null }[] = [];
   for (let index = 0; index < counts.length; index += 1) {
     if (!/^\d+$/.test(counts[index]) || !/^\d+$/.test(units[index])) return { error: "Completa el arreglo de las paletas distintas." };
     const kg = Number(kilos[index].replace(",", "."));
     if (!Number.isFinite(kg)) return { error: "Completa el arreglo de las paletas distintas." };
-    exceptions.push({ count: Number(counts[index]), units: Number(units[index]), weightPerUnit: kg });
+    exceptions.push({ count: Number(counts[index]), units: Number(units[index]), weightPerUnit: kg, location: lugares[index] || null });
   }
   let rack: number | null = null;
   let level: Level | null = null;
@@ -228,15 +230,20 @@ function leerArreglos(raw: unknown) {
 }
 
 function leerExcepciones(raw: unknown) {
-  const exceptions: { count: number; units: number; weightPerUnit: number }[] = [];
+  const exceptions: { count: number; units: number; weightPerUnit: number; location?: string | null }[] = [];
   if (!Array.isArray(raw)) return exceptions;
   for (const item of raw) {
     if (!item || typeof item !== "object") return { error: "Revisa las paletas con otro arreglo." } as const;
-    const row = item as { count?: unknown; units?: unknown; weightPerUnit?: unknown };
+    const row = item as { count?: unknown; units?: unknown; weightPerUnit?: unknown; location?: unknown };
     if (typeof row.count !== "number" || typeof row.units !== "number" || typeof row.weightPerUnit !== "number") {
       return { error: "Revisa las paletas con otro arreglo." } as const;
     }
-    exceptions.push({ count: row.count, units: row.units, weightPerUnit: row.weightPerUnit });
+    exceptions.push({
+      count: row.count,
+      units: row.units,
+      weightPerUnit: row.weightPerUnit,
+      location: typeof row.location === "string" && row.location ? row.location : null,
+    });
   }
   return exceptions;
 }
@@ -388,14 +395,20 @@ function destinoDe(formData: FormData): ExitDestination | null {
   return esDestino(value) ? value : null;
 }
 
+function errorCantidad(formData: FormData, destino: ExitDestination) {
+  const medida = str(formData, "medida");
+  const nombre = medida === "m" ? "metros" : medida === "u" ? "unidades" : "kilos";
+  return destino === "descarte" ? `Indica los ${nombre} que se descartan.` : `Indica los ${nombre} que salen.`;
+}
+
 export async function dispatchStock(_state: TrayState, formData: FormData): Promise<TrayState> {
   const sesion = await exigirRango(["administrador", "pesador"]);
   const destino = destinoDe(formData);
-  const units = int(formData, "units");
+  const cantidad = num(formData, "cantidad");
   if (!destino) return { error: "Elige el destino de la salida." };
-  if (units == null) return { error: destino === "descarte" ? "Indica cuántos sacos se descartan." : "Indica cuántos paquetes salen." };
+  if (cantidad == null || !(cantidad > 0)) return { error: errorCantidad(formData, destino) };
   try {
-    await requestExit({ stockId: str(formData, "stockId"), units, qr: str(formData, "qr"), destination: destino, requestedBy: sesion.nombre, observation: str(formData, "observacion") });
+    await requestExit({ stockId: str(formData, "stockId"), cantidad, qr: str(formData, "qr"), destination: destino, requestedBy: sesion.nombre, observation: str(formData, "observacion") });
     return { saved: true, message: "Quedó en la bandeja. La paleta sigue en su casillero hasta que Calidad la apruebe." };
   } catch (error) {
     return { error: error instanceof StoreError ? error.message : "No se pudo enviar a la bandeja. Inténtalo de nuevo." };
@@ -405,13 +418,11 @@ export async function dispatchStock(_state: TrayState, formData: FormData): Prom
 export async function dispatchScanned(_state: TrayState, formData: FormData): Promise<TrayState> {
   const sesion = await exigirRango(["administrador", "pesador"]);
   const destino = destinoDe(formData);
-  const unitsText = str(formData, "units");
-  const units = unitsText ? int(formData, "units") : null;
+  const cantidad = num(formData, "cantidad");
   if (!destino) return { error: "Elige el destino de la salida." };
-  if (destino === "descarte" && units == null) return { error: "Indica cuántos sacos se descartan." };
-  if (unitsText && units == null) return { error: "Indica cuántas unidades salen." };
+  if (cantidad == null || !(cantidad > 0)) return { error: errorCantidad(formData, destino) };
   try {
-    await requestExitByQr({ qr: str(formData, "qr"), units, destination: destino, requestedBy: sesion.nombre, observation: str(formData, "observacion") });
+    await requestExitByQr({ qr: str(formData, "qr"), cantidad, destination: destino, requestedBy: sesion.nombre, observation: str(formData, "observacion") });
     return { saved: true, message: "Quedó en la bandeja. La paleta sigue en su casillero hasta que Calidad la apruebe." };
   } catch (error) {
     return { error: error instanceof StoreError ? error.message : "No se pudo enviar a la bandeja. Inténtalo de nuevo." };
@@ -456,9 +467,9 @@ export async function prepararOrdenPasillo(lotId: string): Promise<{ ok: true; p
 }
 
 export async function ordenarPasillo(lotId: string, locations: string[]): Promise<ActionResult> {
-  await exigirRango(["administrador", "pesador"]);
+  const sesion = await exigirRango(["administrador", "pesador"]);
   try {
-    const result = await ordenarDesdePasillo({ lotId, locations });
+    const result = await ordenarDesdePasillo({ lotId, locations, actor: { nombre: sesion.nombre, rango: sesion.rango } });
     refresh();
     const movidas = result.moved === 1 ? "Se ordenó 1 paleta" : `Se ordenaron ${result.moved} paletas`;
     const quedan = result.left === 0 ? "" : result.left === 1 ? " Queda 1 en el pasillo." : ` Quedan ${result.left} en el pasillo.`;
@@ -470,7 +481,7 @@ export async function ordenarPasillo(lotId: string, locations: string[]): Promis
 }
 
 export async function relocateStock(formData: FormData) {
-  await exigirRango(["administrador", "pesador"]);
+  const sesion = await exigirRango(["administrador", "pesador"]);
   const lotId = str(formData, "lotId");
   const back = `/inventario/${encodeURIComponent(lotId)}`;
   const mode = str(formData, "mode") === "manual" ? "manual" : "auto";
@@ -488,7 +499,7 @@ export async function relocateStock(formData: FormData) {
   }
   let message = "";
   try {
-    await relocateInStore({ stockId: str(formData, "stockId"), mode, rack, level, depth });
+    await relocateInStore({ stockId: str(formData, "stockId"), mode, rack, level, depth, actor: { nombre: sesion.nombre, rango: sesion.rango } });
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
     message = error.message;
@@ -498,12 +509,12 @@ export async function relocateStock(formData: FormData) {
 }
 
 export async function movePallet(formData: FormData) {
-  await exigirRango(["administrador", "pesador"]);
+  const sesion = await exigirRango(["administrador", "pesador"]);
   const lotId = str(formData, "lotId");
   const back = `/inventario/${encodeURIComponent(lotId)}`;
   let message = "";
   try {
-    await movePalletInStore({ stockId: str(formData, "stockId"), locationId: str(formData, "locationId"), observation: str(formData, "observacion") });
+    await movePalletInStore({ stockId: str(formData, "stockId"), locationId: str(formData, "locationId"), observation: str(formData, "observacion"), intercambio: formData.get("intercambio") === "1", actor: { nombre: sesion.nombre, rango: sesion.rango } });
   } catch (error) {
     if (!(error instanceof StoreError)) throw error;
     message = error.message;

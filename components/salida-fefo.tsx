@@ -5,7 +5,7 @@ import Link from "next/link";
 import { AllergenMark } from "@/components/allergen-mark";
 import { FefoExit } from "@/components/fefo-exit";
 import { StatusPill } from "@/components/status-pill";
-import { expiryPhrase, formatDate, formatInt, formatLocation, formatQty } from "@/lib/format";
+import { expiryPhrase, formatDate, formatLocation, formatPiezas, formatQty } from "@/lib/format";
 import type { LotStatus, Measure } from "@/lib/types";
 
 const POR_PAGINA = 10;
@@ -16,6 +16,7 @@ export type PaletaSalida = {
   locationId: string;
   units: number;
   weight: number;
+  weightPerUnit: number;
   reserved: boolean;
   expiresAt: string;
   expired: boolean;
@@ -137,7 +138,7 @@ function Tarjeta({ row, anidada = false }: { row: PaletaSalida; anidada?: boolea
       <div className="flex items-start justify-between gap-2">
         <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">{row.priority === 1 ? "Primero" : row.priority ? `${row.priority}°` : "Vencida"}</p>
         <p className="text-right text-xs tabular-nums">
-          {formatInt(row.units)} {row.unit}
+          {formatPiezas(row.units)} {row.unit}
           <span className="mt-0.5 block text-stone-600">{formatQty(row.weight, row.measure)}</span>
         </p>
       </div>
@@ -174,7 +175,18 @@ function SalidaDe({ row, destino }: { row: PaletaSalida; destino: string }) {
     <div className="grid gap-2">
       {!row.recommended ? <p className="text-sm text-[#8a6a10]">FEFO recomienda otra paleta de esta materia prima antes. Explica por qué se despacha esta.</p> : null}
       {row.reserved ? <p className="text-sm text-stone-600">Parte de esta paleta ya espera en la bandeja.</p> : null}
-      <FefoExit destino={destino} productId={row.productId} stockId={row.stockId} lotId={row.lotId} max={row.units} fueraDeFefo={!row.recommended} />
+      <FefoExit
+        destino={destino}
+        productId={row.productId}
+        stockId={row.stockId}
+        lotId={row.lotId}
+        maxCantidad={row.weight}
+        maxPiezas={row.units}
+        cada={row.weightPerUnit}
+        unit={row.unit}
+        measure={row.measure}
+        fueraDeFefo={!row.recommended}
+      />
     </div>
   );
 }

@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { BotonPlanilla } from "@/components/boton-planilla";
 import { destinoLabel } from "@/lib/destinos";
-import { cifrasPaleta, formatDate, formatInt, formatQty, formatLocation, formatWhen } from "@/lib/format";
+import { cifrasPaleta, formatDate, formatPiezas, formatQty, formatLocation, formatWhen } from "@/lib/format";
 import type { ExitDestination, Measure } from "@/lib/types";
 
 export type EtiquetaParcial = {
@@ -40,7 +40,7 @@ export function PartialLabelCard({ label }: { label: EtiquetaParcial }) {
           {label.locationId}
         </p>
         <p className="truncate text-center text-[7pt] leading-tight">
-          {formatInt(label.units)} {pieza} · {formatQty(label.weightPerUnit, measure)} c/u
+          {formatPiezas(label.units)} {pieza} · {formatQty(label.weightPerUnit, measure)} c/u
         </p>
         <p className="truncate text-center text-[7pt] font-semibold leading-tight">Total {formatQty(label.weight, measure)}</p>
         {label.allergen ? <p className="truncate text-center text-[7pt] font-bold leading-tight text-[#9f0a14]">ALÉRGENO</p> : null}
@@ -69,7 +69,7 @@ export function PartialLabelCard({ label }: { label: EtiquetaParcial }) {
             <Dato etiqueta="Código" valor={label.productCode} />
             <Dato
               etiqueta={measure === "m" ? "Rollos" : measure === "u" ? "Unidades" : "Sacos"}
-              valor={`${formatInt(label.units)} ${label.unit}`}
+              valor={`${formatPiezas(label.units)} ${label.unit}`}
             />
             <Dato
               etiqueta={measure === "m" ? `Mts por ${label.unit}` : measure === "u" ? `Und por ${label.unit}` : "Kg por saco"}

@@ -1,10 +1,10 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { ordenarPasillo, prepararOrdenPasillo } from "@/app/actions";
 import { LocationPicker } from "@/components/location-picker";
-import type { AvisoPasillo } from "@/lib/types";
+import type { AvisoMovimiento, AvisoPasillo } from "@/lib/types";
 
 function texto(aviso: AvisoPasillo) {
   const donde = aviso.pasillos.length === 1 ? `el ${aviso.pasillos[0]}` : aviso.pasillos.map((item) => `el ${item}`).join(" y ");
@@ -12,7 +12,20 @@ function texto(aviso: AvisoPasillo) {
   return `El lote ${aviso.lotId} tiene ${aviso.paletas} paletas en ${donde}.`;
 }
 
-export function AvisosPasillo({ avisos, puedeOrdenar }: { avisos: AvisoPasillo[]; puedeOrdenar: boolean }) {
+function textoMovimiento(aviso: AvisoMovimiento) {
+  if (aviso.intercambio) return `El usuario ${aviso.usuario} realizó un intercambio entre las paletas de ${aviso.desde} y ${aviso.hasta}.`;
+  return `El usuario ${aviso.usuario} realizó un movimiento de ${aviso.desde} a ${aviso.hasta}.`;
+}
+
+export function AvisosPasillo({
+  avisos,
+  movimientos,
+  puedeOrdenar,
+}: {
+  avisos: AvisoPasillo[];
+  movimientos: AvisoMovimiento[];
+  puedeOrdenar: boolean;
+}) {
   const panelId = useId();
   const [abierto, setAbierto] = useState(false);
   const [picker, setPicker] = useState(false);
@@ -23,7 +36,23 @@ export function AvisosPasillo({ avisos, puedeOrdenar }: { avisos: AvisoPasillo[]
   const [error, setError] = useState<string | null>(null);
   const [mensaje, setMensaje] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [altoLista, setAltoLista] = useState<number | null>(null);
   const guardando = useRef(false);
+  const listaRef = useRef<HTMLUListElement>(null);
+
+  useLayoutEffect(() => {
+    if (!abierto) return;
+    const lista = listaRef.current;
+    const items = lista ? [...lista.children].filter((node): node is HTMLElement => node instanceof HTMLElement) : [];
+    if (!lista || items.length <= 4) {
+      setAltoLista(null);
+      return;
+    }
+    const top = items[0].getBoundingClientRect().top;
+    const bottom = items[3].getBoundingClientRect().bottom;
+    const alto = Math.ceil(bottom - top);
+    setAltoLista((actual) => (actual === alto ? actual : alto));
+  }, [abierto, avisos, movimientos]);
 
   useEffect(() => {
     if (!abierto) return;
@@ -83,9 +112,9 @@ export function AvisosPasillo({ avisos, puedeOrdenar }: { avisos: AvisoPasillo[]
         onClick={() => setAbierto((value) => !value)}
       >
         Avisos
-        {avisos.length > 0 ? (
+        {avisos.length + movimientos.length > 0 ? (
           <span className="ml-1.5 inline-flex min-w-5 items-center justify-center rounded-full bg-[#9f0a14] px-1.5 text-[11px] font-semibold text-white">
-            {avisos.length}
+            {avisos.length + movimientos.length}
           </span>
         ) : null}
       </button>
@@ -93,10 +122,19 @@ export function AvisosPasillo({ avisos, puedeOrdenar }: { avisos: AvisoPasillo[]
         <div id={panelId} role="region" aria-label="Avisos del pasillo" className="absolute right-0 z-30 mt-2 w-[min(22rem,calc(100vw-1.5rem))] rounded-lg border border-line bg-white p-3 shadow-lg">
           {mensaje ? <p className="mb-3 rounded-md border border-[#1f6b4a] bg-[#eef6f1] px-3 py-2 text-sm leading-6 text-[#143d2c]">{mensaje}</p> : null}
           {error && !picker ? <p className="mb-3 rounded-md bg-amber-50 px-3 py-2 text-sm leading-6 text-amber-950">{error}</p> : null}
-          {avisos.length === 0 ? (
-            <p className="text-sm leading-6 text-stone-600">No hay lotes en el pasillo.</p>
+          {avisos.length + movimientos.length === 0 ? (
+            <p className="text-sm leading-6 text-stone-600">No hay avisos.</p>
           ) : (
-            <ul className="grid gap-3">
+            <ul
+              ref={listaRef}
+              className="grid gap-3 overflow-y-auto overscroll-contain pr-1 [scrollbar-gutter:stable]"
+              style={altoLista ? { maxHeight: altoLista } : undefined}
+            >
+              {movimientos.map((aviso) => (
+                <li key={aviso.id} className="text-sm leading-6">
+                  <p>{textoMovimiento(aviso)}</p>
+                </li>
+              ))}
               {avisos.map((aviso) => (
                 <li key={aviso.lotId} className="text-sm leading-6">
                   <p>{texto(aviso)}</p>

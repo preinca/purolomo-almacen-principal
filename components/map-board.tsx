@@ -16,11 +16,13 @@ export function MapBoard({
   canBlock = false,
   canMove = false,
   unavailable = [],
+  occupied = [],
 }: {
   levels: LevelRow[];
   canBlock?: boolean;
   canMove?: boolean;
   unavailable?: string[];
+  occupied?: string[];
 }) {
   const router = useRouter();
   const cells = useMemo(() => levels.flatMap((level) => level.cells), [levels]);
@@ -143,7 +145,7 @@ export function MapBoard({
         </div>
         <ul className="mt-4 flex flex-wrap gap-3 text-xs text-stone-600">
           <li className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-[#e7eef4]" /> Libre</li>
-          <li className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-[#f5c518]" /> Vigente</li>
+          <li className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-[#1f8a4c]" /> Vigente</li>
           <li className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-[#6d28d9]" /> Alérgeno</li>
           <li className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-[#ef8d2a]" /> Por vencer</li>
           <li className="flex items-center gap-1"><span className="h-3 w-3 rounded-sm bg-[#9f0a14]" /> Vencido</li>
@@ -152,7 +154,7 @@ export function MapBoard({
       </div>
       <aside className="panel h-fit">
         <h2 className="font-semibold">Ubicación</h2>
-        {active ? <CellDetail cell={active} canMove={canMove} unavailable={unavailable} /> : <p className="mt-2 text-sm">Elige una celda del mapa.</p>}
+        {active ? <CellDetail cell={active} canMove={canMove} unavailable={unavailable} occupied={occupied} /> : <p className="mt-2 text-sm">Elige una celda del mapa.</p>}
         {mode === "bloquear" ? (
           <div className="mt-4 grid gap-3 border-t border-line pt-4">
             <p className="text-sm" aria-live="polite">
@@ -209,7 +211,7 @@ export function MapBoard({
   );
 }
 
-function CellDetail({ cell, canMove, unavailable }: { cell: MapCell; canMove: boolean; unavailable: string[] }) {
+function CellDetail({ cell, canMove, unavailable, occupied }: { cell: MapCell; canMove: boolean; unavailable: string[]; occupied: string[] }) {
   return (
     <div className="mt-2 text-sm leading-6">
       <p className="font-mono text-lg font-semibold">{cell.id}</p>
@@ -239,7 +241,7 @@ function CellDetail({ cell, canMove, unavailable }: { cell: MapCell; canMove: bo
       {cell.retenido && cell.state === "ocupado" ? (
         <p className="mt-2 text-stone-700">Lote retenido. No se mueve hasta que el administrador lo libere.</p>
       ) : canMove && cell.state === "ocupado" && cell.stockId && cell.lotId ? (
-        <MovePallet stockId={cell.stockId} lotId={cell.lotId} unavailable={unavailable} label="Mover esta paleta" />
+        <MovePallet stockId={cell.stockId} lotId={cell.lotId} unavailable={cell.shared ? [...unavailable, ...occupied] : unavailable} occupied={cell.shared ? undefined : occupied} current={cell.id} label="Mover esta paleta" />
       ) : null}
     </div>
   );
@@ -289,5 +291,5 @@ function cellClass(cell: MapCell) {
   if (cell.status === "vencido") return "bg-[#9f0a14]";
   if (cell.status === "por-vencer") return "bg-[#ef8d2a]";
   if (cell.state === "ocupado" && esAlergeno(cell)) return "bg-[#6d28d9]";
-  return "bg-[#f5c518]";
+  return "bg-[#1f8a4c]";
 }

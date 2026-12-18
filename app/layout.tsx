@@ -4,7 +4,7 @@ import { cerrarSesion } from "@/app/usuarios-acciones";
 import { AvisosPasillo } from "@/components/avisos-pasillo";
 import { Nav } from "@/components/nav";
 import { menuDe, nombreRango, puedeReubicar } from "@/lib/acceso";
-import { getAvisosPasillo } from "@/lib/store";
+import { getAvisosMovimiento, getAvisosPasillo } from "@/lib/store";
 import { exigirSesion } from "@/lib/usuarios";
 import "./globals.css";
 
@@ -34,6 +34,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
   }
   const sesion = await exigirSesion();
   const avisos = await getAvisosPasillo();
+  const movimientos = sesion.rango === "administrador" ? await getAvisosMovimiento() : [];
   return (
     <html lang="es">
       <body className="min-h-screen bg-paper font-sans text-ink antialiased">
@@ -52,7 +53,7 @@ export default async function RootLayout({ children }: Readonly<{ children: Reac
           </aside>
           <div className="flex min-w-0 flex-col bg-paper">
             <header className="no-print sticky top-0 z-20 flex items-center justify-end gap-2 border-b border-black/5 bg-white px-3 py-2.5 sm:gap-3 sm:px-5">
-              <AvisosPasillo avisos={avisos} puedeOrdenar={puedeReubicar(sesion.rango)} />
+              <AvisosPasillo avisos={avisos} movimientos={movimientos} puedeOrdenar={puedeReubicar(sesion.rango)} />
               <div className="hidden text-right sm:block">
                 <p className="text-xs font-semibold leading-tight">{sesion.nombre}</p>
                 <p className="text-[10px] uppercase tracking-wide text-stone-500">{nombreRango(sesion.rango)}</p>

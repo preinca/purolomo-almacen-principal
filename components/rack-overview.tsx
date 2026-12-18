@@ -63,7 +63,7 @@ function RackTile({ rack, active }: { rack: RackSummary; active: boolean }) {
       className={`flex w-9 flex-col items-center gap-1 rounded-md px-0.5 py-1 sm:w-12 ${active ? "bg-[#fde8ea]" : "hover:bg-white"}`}
     >
       <span className="flex h-24 w-6 flex-col-reverse overflow-hidden rounded-[3px] border border-[#d5dee6] bg-white sm:h-32 sm:w-8">
-        {rack.occupied > 0 && <span className="bg-[#f5c518]" style={{ flex: rack.occupied }} />}
+        {rack.occupied > 0 && <span className="bg-[#1f8a4c]" style={{ flex: rack.occupied }} />}
         {rack.blocked > 0 && <span className="bg-[#e30613]" style={{ flex: rack.blocked }} />}
         {rack.free > 0 && <span className="bg-[#e7eef4]" style={{ flex: rack.free }} />}
       </span>
