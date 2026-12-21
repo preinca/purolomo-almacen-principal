@@ -669,12 +669,12 @@ export async function getAvisosPasillo(): Promise<AvisoPasillo[]> {
   const db = await readDb();
   const products = productMap(db);
   const lots = new Map(db.lots.map((lot) => [lot.id, lot]));
-  const grupos = new Map<string, { pasillos: Set<string>; paletas: number }>();
+  const grupos = new Map<string, { pasillos: Set<string>; paletas: Set<string> }>();
   for (const stock of db.stocks) {
     if (stock.units <= 0 || !esPasillo(stock.locationId)) continue;
-    const grupo = grupos.get(stock.lotId) ?? { pasillos: new Set<string>(), paletas: 0 };
+    const grupo = grupos.get(stock.lotId) ?? { pasillos: new Set<string>(), paletas: new Set<string>() };
     grupo.pasillos.add(etiquetaPasillo(stock.locationId));
-    grupo.paletas += 1;
+    grupo.paletas.add(clavePaletaFisica(stock));
     grupos.set(stock.lotId, grupo);
   }
   return [...grupos.entries()]
@@ -686,7 +686,7 @@ export async function getAvisosPasillo(): Promise<AvisoPasillo[]> {
         productCode: product?.code ?? "",
         productName: product?.name ?? "",
         pasillos: [...grupo.pasillos].sort((a, b) => a.localeCompare(b, "es", { numeric: true })),
-        paletas: grupo.paletas,
+        paletas: grupo.paletas.size,
         retenido: loteRetenido(lot),
       };
     })
@@ -2323,6 +2323,7 @@ export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack
     if (!stock) fail("Ese saldo ya no está disponible.");
     exigirMovible(db, stock);
     if (!esPasillo(stock.locationId)) fail("Solo se reubican lotes que están en el pasillo.");
+    for (const item of companerasDe(db, stock, stock.locationId)) exigirMovible(db, item);
     const occupied = occupiedSet(db);
     const blocked = blockedSet(db);
     let target: string | null;
@@ -2339,6 +2340,7 @@ export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack
     const from = stock.locationId;
     const lot = db.lots.find((item) => item.id === stock.lotId);
     if (!lot) fail("No se encontró el lote.");
+    const now = new Date().toISOString();
     stock.locationId = target;
     stock.temporary = false;
     pushMovement(db, {
@@ -2348,18 +2350,61 @@ export function relocate(input: { stockId: string; mode: "auto" | "manual"; rack
       units: stock.units,
       weight: round3(stock.units * kgPerUnit(stock, lot)),
       note: `${from} → ${target}`,
-      createdAt: new Date().toISOString(),
+      createdAt: now,
     });
     avisarMovimiento(db, input.actor, from, target);
+    moverCompaneras(db, stock, from, target, now);
     return { lotId: lot.id, locationId: target };
   });
 }
 
+function companerasDe(db: Database, stock: Stock, from: string) {
+  if (!stock.grupoId) return [];
+  return db.stocks.filter((item) => item.id !== stock.id && item.units > 0 && item.shared !== true && item.grupoId === stock.grupoId && item.locationId === from);
+}
+
+function clavePaletaFisica(stock: Stock) {
+  return stock.grupoId && stock.shared !== true ? `${stock.grupoId}|${stock.locationId}` : stock.id;
+}
+
 function paletasEnPasillo(db: Database, lotId: string) {
   const key = lotId.trim().toUpperCase();
+  const vistas = new Set<string>();
   return db.stocks
     .filter((stock) => stock.units > 0 && stock.shared !== true && stock.lotId.toUpperCase() === key && esPasillo(stock.locationId))
-    .sort((a, b) => (a.pallet ?? Number.MAX_SAFE_INTEGER) - (b.pallet ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id));
+    .sort((a, b) => (a.pallet ?? Number.MAX_SAFE_INTEGER) - (b.pallet ?? Number.MAX_SAFE_INTEGER) || a.id.localeCompare(b.id))
+    .filter((stock) => {
+      const clave = clavePaletaFisica(stock);
+      if (vistas.has(clave)) return false;
+      vistas.add(clave);
+      return true;
+    });
+}
+
+function moverCompaneras(db: Database, stock: Stock, from: string, target: string, now: string, llevados?: Set<string>) {
+  for (const item of companerasDe(db, stock, from)) {
+    if (llevados?.has(item.id)) continue;
+    const lot = db.lots.find((entry) => entry.id === item.lotId);
+    item.locationId = target;
+    item.temporary = false;
+    llevados?.add(item.id);
+    for (const label of db.labels) {
+      if (label.lotId === item.lotId && label.pallet != null && label.pallet === item.pallet) label.locationId = target;
+    }
+    for (const request of db.exitRequests) {
+      if (request.stockId === item.id && request.status === "pendiente") request.locationId = target;
+    }
+    if (!lot) continue;
+    pushMovement(db, {
+      type: "reubicacion",
+      lotId: item.lotId,
+      locationId: target,
+      units: item.units,
+      weight: round3(item.units * kgPerUnit(item, lot)),
+      note: `${from} → ${target} · misma paleta`,
+      createdAt: now,
+    });
+  }
 }
 
 export async function contextoOrdenPasillo(lotId: string) {
@@ -2373,7 +2418,10 @@ export function ordenarDesdePasillo(input: { lotId: string; locations: string[];
   return update((db) => {
     const hosts = paletasEnPasillo(db, input.lotId);
     if (hosts.length === 0) fail("Ese lote ya no está en el pasillo.");
-    for (const host of hosts) exigirMovible(db, host);
+    for (const host of hosts) {
+      exigirMovible(db, host);
+      for (const item of companerasDe(db, host, host.locationId)) exigirMovible(db, item);
+    }
     const locations = (input.locations ?? []).map((id) => id.trim().toUpperCase()).filter((id) => id.length > 0);
     if (locations.length === 0) fail("Elige al menos un casillero.");
     if (locations.length > hosts.length) fail("Hay más casilleros que paletas en el pasillo.");
@@ -2416,6 +2464,7 @@ export function ordenarDesdePasillo(input: { lotId: string; locations: string[];
         createdAt: now,
       });
       avisarMovimiento(db, input.actor, from, target);
+      moverCompaneras(db, stock, from, target, now, llevados);
       for (const rider of riders) {
         const riderLot = db.lots.find((item) => item.id === rider.lotId);
         rider.locationId = target;
@@ -2835,11 +2884,13 @@ export function recibirConMateriales(input: {
     ficha.set(hostLot.id, { codigo: hostProduct.code, nombre: hostProduct.name });
 
     let hostLocation = "";
+    let hostTemporal = false;
     const paletasRecepcion: { locationId: string; temporary: boolean }[] = [];
     if (input.host.arreglos.length > 0) {
       const slots = assignChosen(occupied, blocked, input.host.locations.slice(0, 1));
-      if (slots.length !== 1 || slots[0].temporary) fail("Elige un casillero del rack para la paleta.");
+      if (slots.length !== 1) fail("Elige el casillero o el pasillo de la paleta.");
       hostLocation = slots[0].locationId;
+      hostTemporal = slots[0].temporary;
       paletasRecepcion.push(slots[0]);
       for (const arreglo of input.host.arreglos) {
         indice += 1;
@@ -2849,6 +2900,7 @@ export function recibirConMateriales(input: {
           product: hostProduct,
           arreglo,
           locationId: hostLocation,
+          temporary: hostTemporal,
           grupoId,
           ahora,
           planillas,
@@ -2872,8 +2924,8 @@ export function recibirConMateriales(input: {
       if (slots.length !== plan.pallets.length) fail("Elige un casillero para cada paleta.");
       exigirParciales(slots.map((slot) => slot.locationId), inicioArregloParcial(plan));
       paletasRecepcion.push(...slots);
-      if (algunaMisma && slots[0].temporary) fail("Para compartir la paleta elige un casillero del rack.");
       hostLocation = slots[0].locationId;
+      hostTemporal = slots[0].temporary;
       if (!hostLot.weightPerUnit) hostLot.weightPerUnit = input.host.weightPerUnit ?? plan.pallets[0].weightPerUnit;
       hostLot.unitsReceived = round3(hostLot.unitsReceived + plan.totalUnits);
       hostLot.palletCount = contarPaletas(db, hostLot.id) + plan.pallets.length;
@@ -2964,12 +3016,12 @@ export function recibirConMateriales(input: {
       if (loteEsAlergeno(lot, product)) allergen = true;
       if (!ficha.has(lot.id)) ficha.set(lot.id, { codigo: product.code, nombre: product.name });
       if (material.donde === "misma") {
-        if (!hostLocation || esPasillo(hostLocation)) fail("Para compartir la paleta elige un casillero del rack.");
+        if (!hostLocation) fail("Elige el casillero o el pasillo de la paleta.");
         if (material.arreglos.length === 0) fail(`Agrega el arreglo de ${product.code}.`);
         for (const arreglo of material.arreglos) {
           indice += 1;
           if (indice > 40) fail("Son demasiados arreglos para una sola recepción.");
-          anotarArreglo(db, { lot, product, arreglo, locationId: hostLocation, grupoId, ahora, planillas });
+          anotarArreglo(db, { lot, product, arreglo, locationId: hostLocation, temporary: hostTemporal, grupoId, ahora, planillas });
         }
         continue;
       }
@@ -3109,6 +3161,7 @@ function anotarArreglo(
     product: Product;
     arreglo: ArregloRecepcion;
     locationId: string;
+    temporary?: boolean;
     grupoId?: string;
     ahora: string;
     planillas: { lotId: string; locationId: string; pallet: number | null; loteVisible: string }[];
@@ -3142,7 +3195,7 @@ function anotarArreglo(
     lotId: args.lot.id,
     locationId: args.locationId,
     units,
-    temporary: false,
+    temporary: args.temporary === true,
     pallet,
     weightPerUnit: round3(weightPerUnit),
     grupoId: args.grupoId,

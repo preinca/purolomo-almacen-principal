@@ -335,13 +335,13 @@ export function ReceiveForm({
   const palletTotal = enLineas ? 1 : plan.ok ? plan.pallets.length : 0;
   const full = freeSlots === 0;
   const slotsNeeded = full ? 0 : Math.min(palletTotal, freeSlots);
-  const enPasillo = !enLineas && locations.length > 0 && locations.every((id) => {
+  const enPasillo = locations.length > 0 && locations.every((id) => {
     const numero = parsePasillo(id);
     return numero != null && numero > 0;
   });
   const chosen = enPasillo ? locations.slice(0, palletTotal) : locations.slice(0, slotsNeeded);
   const classicPlaced = enPasillo ? chosen : full ? [] : chosen;
-  const casilleroHost = locations.find((id) => /^(\d{2}[ABCD]\d{2})$/.test(id)) ?? "";
+  const casilleroHost = locations.find((id) => /^(\d{2}[ABCD]\d{2})$/.test(id) || (parsePasillo(id) ?? 0) > 0) ?? "";
   const placed = enLineas ? (casilleroHost ? [casilleroHost] : []) : classicPlaced;
   const rider = !enLineas && plan.ok ? plan.rider : null;
   const deEsta = [...new Set(placed)];
@@ -893,9 +893,9 @@ export function ReceiveForm({
       <fieldset className="rounded-lg border border-line p-4">
         <legend className="px-1 text-sm font-semibold">Ubicación</legend>
         {enLineas ? (
-          <p className="text-sm leading-6">Elige el casillero de la paleta. Cada arreglo imprime su planilla en ese lugar.</p>
+          <p className="text-sm leading-6">Elige el casillero o el pasillo de la paleta. Todos los materiales de esta paleta quedan juntos en ese lugar.</p>
         ) : algunaMisma ? (
-          <p className="text-sm leading-6">Elige un casillero por paleta. Los materiales en esta misma paleta quedan en el casillero de la paleta 1.</p>
+          <p className="text-sm leading-6">Elige un casillero por paleta, o un pasillo. Los materiales en esta misma paleta quedan donde va la paleta 1.</p>
         ) : ubicarPorMaterial ? (
           <p className="text-sm leading-6">
             Cada materia prima se ubica por separado. Al elegir la ubicación, primero seleccionas cuál vas a ordenar. Los casilleros de una que ya ordenaste no aparecen para las demás.
@@ -989,8 +989,6 @@ export function ReceiveForm({
         unavailable={[...unavailable, ...(objetivo === "host" ? materiales.flatMap((item) => item.locations) : [...locations, ...materiales.filter((item) => item.key !== objetivo).flatMap((item) => item.locations)])]}
         value={objetivo === "host" ? (enLineas ? placed : chosen) : (materiales.find((item) => item.key === objetivo)?.locations ?? [])}
         notice={objetivo === "host" ? placementNote : null}
-        single={objetivo === "host" && enLineas}
-        sinPasillo={objetivo === "host" && (enLineas || algunaMisma)}
         numeroDe={(index) => numeroPaleta(index, previasDe(objetivo, palletTotal, materiales, products), numeroInicial, paletasReservadas, siguienteLibre)}
         parcialDesde={objetivo === "host" ? parcialDesde : inicioArregloParcial(planDeMaterial(materiales.find((item) => item.key === objetivo), products.find((item) => item.id === materiales.find((material) => material.key === objetivo)?.productId)))}
         onChange={(next) => {
@@ -1349,9 +1347,6 @@ function cierreRecepcion(args: {
     }
     const mala = ubicacionParcialInvalida(args.placed, inicioArregloParcial(args.plan) ?? args.placed.length);
     if (mala) aviso = aviso ?? avisoUbicacionParcial(mala);
-  }
-  if (args.materiales.some((item) => item.donde === "misma") && args.placed.some((id) => esPasillo(id))) {
-    aviso = aviso ?? "Para compartir la paleta elige un casillero del rack.";
   }
   for (const material of args.materiales) {
     const product = args.productos.find((item) => item.id === material.productId);

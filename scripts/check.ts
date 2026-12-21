@@ -771,6 +771,78 @@ async function main() {
   const detalleOtroPasillo = await store.getLotDetail("LT-CINTA-RECH2");
   assert.equal(detalleOtroPasillo?.stocks.some((stock) => stock.shared === true && stock.locationId === "PASILLO-9"), true);
   assert.equal(detalleOtroPasillo?.stocks.some((stock) => stock.shared !== true && stock.locationId === "PASILLO-1"), true);
+  const mismaEnPasillo = await store.recibirConMateriales({
+    supplierId: proveedorSobrante.id,
+    receivedAt: today,
+    host: {
+      productId: tape.id,
+      lotId: "LT-MISMA-PAS-A",
+      expiresAt: "N/A",
+      totalKg: null,
+      palletCount: null,
+      unitsPerPallet: null,
+      weightPerUnit: null,
+      exceptions: [],
+      locations: ["PASILLO-7"],
+      riderLocation: null,
+      arreglos: [{ paquetes: 2, rollos: 5, cada: 1, total: null, confirmar: false }],
+    },
+    materiales: [
+      {
+        productId: tape.id,
+        lotId: "LT-MISMA-PAS-B",
+        expiresAt: "N/A",
+        donde: "misma",
+        totalKg: null,
+        palletCount: null,
+        unitsPerPallet: null,
+        weightPerUnit: null,
+        exceptions: [],
+        locations: [],
+        riderLocation: null,
+        arreglos: [{ paquetes: 1, rollos: 4, cada: 2, total: null, confirmar: false }],
+      },
+      {
+        productId: tape.id,
+        lotId: "LT-MISMA-PAS-C",
+        expiresAt: "N/A",
+        donde: "misma",
+        totalKg: null,
+        palletCount: null,
+        unitsPerPallet: null,
+        weightPerUnit: null,
+        exceptions: [],
+        locations: [],
+        riderLocation: null,
+        arreglos: [{ paquetes: 1, rollos: 3, cada: 1, total: null, confirmar: false }],
+      },
+    ],
+  });
+  assert.deepEqual([...mismaEnPasillo.lotIds].sort(), ["LT-MISMA-PAS-A", "LT-MISMA-PAS-B", "LT-MISMA-PAS-C"]);
+  for (const lote of ["LT-MISMA-PAS-A", "LT-MISMA-PAS-B", "LT-MISMA-PAS-C"]) {
+    const puestos = (await store.getLotDetail(lote))?.stocks ?? [];
+    assert.equal(puestos.length, 1);
+    assert.equal(puestos[0]?.locationId, "PASILLO-7");
+    assert.equal(puestos[0]?.temporary, true);
+    assert.equal((await store.getAvisosPasillo()).find((aviso) => aviso.lotId === lote)?.paletas, 1);
+  }
+  await store.unblockSlots(["14A40"]);
+  await assert.rejects(
+    () => store.ordenarDesdePasillo({ lotId: "LT-MISMA-PAS-A", locations: ["14A40"] }),
+    (error: unknown) => error instanceof store.StoreError && /retenido/i.test(error.message),
+  );
+  for (const lote of ["LT-MISMA-PAS-A", "LT-MISMA-PAS-B", "LT-MISMA-PAS-C"]) {
+    if ((await store.getLotDetail(lote))?.lot.liberado === false) await store.liberarLote(lote);
+  }
+  const mismaOrdenada = await store.ordenarDesdePasillo({ lotId: "LT-MISMA-PAS-B", locations: ["14A40"] });
+  assert.equal(mismaOrdenada.moved, 1);
+  assert.equal(mismaOrdenada.left, 0);
+  for (const lote of ["LT-MISMA-PAS-A", "LT-MISMA-PAS-B", "LT-MISMA-PAS-C"]) {
+    const puestos = (await store.getLotDetail(lote))?.stocks ?? [];
+    assert.equal(puestos[0]?.locationId, "14A40");
+    assert.equal(puestos[0]?.temporary, false);
+    assert.equal((await store.getAvisosPasillo()).some((aviso) => aviso.lotId === lote), false);
+  }
   await store.deleteSupplier(proveedorSobrante.id);
   await assert.rejects(
     () => store.receive({
