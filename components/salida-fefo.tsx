@@ -5,8 +5,9 @@ import Link from "next/link";
 import { AllergenMark } from "@/components/allergen-mark";
 import { FefoExit } from "@/components/fefo-exit";
 import { StatusPill } from "@/components/status-pill";
-import { expiryPhrase, formatDate, formatLocation, formatPiezas, formatQty } from "@/lib/format";
+import { cifrasPaleta, expiryPhrase, formatDate, formatInt, formatLocation, formatPiezas, formatQty } from "@/lib/format";
 import type { LotStatus, Measure } from "@/lib/types";
+import { esPasillo, etiquetaPasillo } from "@/lib/warehouse";
 
 const POR_PAGINA = 10;
 
@@ -31,6 +32,8 @@ export type PaletaSalida = {
   measure: Measure;
   retenido?: boolean;
   recommended: boolean;
+  pallet?: number | null;
+  grupoId?: string | null;
 };
 
 export function SalidaFefo({
@@ -93,7 +96,7 @@ export function SalidaFefo({
       <section className="panel grid gap-3 lg:sticky lg:top-16 lg:col-start-2 lg:row-start-1">
         <div>
           <h2 className="font-semibold">Buscar paleta por casillero</h2>
-          <p className="mt-1 text-sm text-stone-600">Escribe el código del casillero, por ejemplo 14C08, y desde aquí envías la salida.</p>
+          <p className="mt-1 text-sm text-stone-600">Escribe el código del casillero, por ejemplo 14C08, o el pasillo, por ejemplo Pasillo 9, y desde aquí envías la salida.</p>
         </div>
         <form
           className="flex flex-wrap items-end gap-2"
@@ -108,7 +111,7 @@ export function SalidaFefo({
               className="field font-mono uppercase"
               value={codigo}
               onChange={(event) => setCodigo(event.target.value.toUpperCase())}
-              placeholder="14C08"
+              placeholder="14C08 o PASILLO 9"
               aria-label="Código del casillero"
               autoComplete="off"
             />
@@ -119,6 +122,8 @@ export function SalidaFefo({
         </form>
         {consulta.trim() === "" ? null : encontradas.length === 0 ? (
           <p className="text-sm text-stone-700">No hay una paleta en {normalizarCasillero(consulta)}.</p>
+        ) : esPasillo(normalizarCasillero(consulta)) ? (
+          <PasilloSalida key={normalizarCasillero(consulta)} filas={encontradas} destino={destino} opera={opera} />
         ) : (
           encontradas.map((row) => (
             <div key={row.stockId} className="grid gap-2 rounded-lg border border-line bg-paper p-3">
@@ -151,6 +156,7 @@ function Tarjeta({ row, anidada = false }: { row: PaletaSalida; anidada?: boolea
           {row.lotId}
         </Link>
         <span className="font-mono font-semibold">{row.locationId}</span>
+        {row.pallet != null ? <span className="font-mono text-stone-600">Paleta {cifrasPaleta(row.pallet)}</span> : null}
       </p>
       <p className="mt-0.5 text-xs text-stone-600">
         {row.shared ? "Sobrante · comparte casillero. " : ""}
@@ -197,9 +203,105 @@ function buscarCasillero(filas: PaletaSalida[], consulta: string) {
   return filas.filter((fila) => fila.locationId.toUpperCase() === codigo);
 }
 
+function PasilloSalida({ filas, destino, opera }: { filas: PaletaSalida[]; destino: string; opera: boolean }) {
+  const [filtro, setFiltro] = useState("");
+  const [abierta, setAbierta] = useState<string | null>(null);
+  const consulta = fold(filtro.trim());
+  const visibles = consulta
+    ? filas.filter((fila) => {
+        const numero = fila.pallet != null ? `${cifrasPaleta(fila.pallet)} ${fila.pallet}` : fila.shared ? "sobrante" : "";
+        return fold(`${fila.lotId} ${fila.productCode} ${fila.productName} ${numero}`).includes(consulta);
+      })
+    : filas;
+  const lotes: { lotId: string; filas: PaletaSalida[] }[] = [];
+  for (const fila of visibles) {
+    const grupo = lotes.find((item) => item.lotId === fila.lotId);
+    if (grupo) grupo.filas.push(fila);
+    else lotes.push({ lotId: fila.lotId, filas: [fila] });
+  }
+  const companeras = (fila: PaletaSalida) =>
+    fila.grupoId ? filas.filter((otra) => otra.stockId !== fila.stockId && otra.grupoId === fila.grupoId) : [];
+
+  return (
+    <div className="grid gap-3">
+      <p className="text-sm text-stone-700">
+        {formatInt(filas.length)} {filas.length === 1 ? "paleta" : "paletas"} en {etiquetaPasillo(filas[0]?.locationId ?? "")}, agrupadas por lote en orden FEFO. Elige la paleta que sale.
+      </p>
+      <label className="text-sm font-medium">
+        Filtrar
+        <input
+          className="field"
+          value={filtro}
+          onChange={(event) => setFiltro(event.target.value)}
+          placeholder="Lote, código, nombre o número de paleta"
+          autoComplete="off"
+        />
+      </label>
+      {lotes.length === 0 ? <p className="text-sm text-stone-700">Ninguna paleta del pasillo coincide.</p> : null}
+      {lotes.map((lote) => {
+        const primera = lote.filas[0];
+        return (
+          <section key={lote.lotId} className="grid gap-2 rounded-lg border border-line bg-paper p-3">
+            <div>
+              <p className="text-sm font-semibold leading-snug">
+                {primera.productCode} · {primera.productName}
+                {primera.allergen ? <span className="ml-2 align-middle"><AllergenMark /></span> : null}
+              </p>
+              <p className="mt-0.5 text-xs text-stone-600">
+                Lote <span className="font-mono font-semibold text-ink">{lote.lotId}</span> · vence {formatDate(primera.expiresAt)} · {formatInt(lote.filas.length)} {lote.filas.length === 1 ? "paleta" : "paletas"}
+              </p>
+            </div>
+            <div className="grid gap-1.5">
+              {lote.filas.map((fila) => {
+                const elegida = abierta === fila.stockId;
+                const juntas = companeras(fila);
+                return (
+                  <div key={fila.stockId} className={`grid gap-2 rounded-md ${elegida ? "border border-copper bg-white p-2" : ""}`}>
+                    <button
+                      type="button"
+                      aria-expanded={elegida}
+                      className={`flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-md px-3 py-2 text-left text-sm ${elegida ? "bg-copper text-white" : "bg-[#e7eef4] text-ink hover:bg-[#d5e3ef]"}`}
+                      onClick={() => setAbierta(elegida ? null : fila.stockId)}
+                    >
+                      <span className="font-mono font-semibold">
+                        {fila.shared ? "Sobrante" : fila.pallet != null ? `Paleta ${cifrasPaleta(fila.pallet)}` : "Paleta"}
+                        {fila.priority != null ? <span className="ml-2 font-sans text-xs font-normal">{fila.priority === 1 ? "Primero FEFO" : `${fila.priority}° FEFO`}</span> : null}
+                      </span>
+                      <span className="tabular-nums">
+                        {formatPiezas(fila.units)} {fila.unit} · {formatQty(fila.weight, fila.measure)}
+                      </span>
+                    </button>
+                    {juntas.length > 0 ? (
+                      <p className="px-1 text-xs text-stone-600">
+                        Va en la misma paleta con {juntas.map((otra) => `${otra.productCode} lote ${otra.lotId}`).join(", ")}.
+                      </p>
+                    ) : null}
+                    {elegida ? (
+                      <div className="grid gap-2 px-1">
+                        <Tarjeta row={fila} anidada />
+                        {opera ? <SalidaDe row={fila} destino={destino} /> : null}
+                      </div>
+                    ) : null}
+                  </div>
+                );
+              })}
+            </div>
+          </section>
+        );
+      })}
+    </div>
+  );
+}
+
+function fold(value: string) {
+  return value.normalize("NFD").replace(/\p{M}/gu, "").toLocaleLowerCase("es");
+}
+
 function normalizarCasillero(value: string) {
   const limpio = value.trim().toUpperCase().replace(/\s+/g, "");
   if (limpio === "PASILLO" || /^PASILLO-[1-9]$/.test(limpio)) return limpio;
+  const pasillo = /^(?:PASILLO|P)-?([1-9])$/.exec(limpio);
+  if (pasillo) return `PASILLO-${pasillo[1]}`;
   const match = /^(\d{1,2})([ABCD])(\d{1,2})$/.exec(limpio);
   if (!match) return limpio;
   return `${match[1].padStart(2, "0")}${match[2]}${match[3].padStart(2, "0")}`;

@@ -1003,7 +1003,7 @@ export async function getDispatch(productId: string | null) {
 function dispatchRows(db: Database, productId: string | null) {
   const today = todayISO();
   const products = productMap(db);
-  const meta = new Map<string, { productId: string; productCode: string; productName: string; unit: string; allergen: boolean; shared: boolean; measure: Measure; retenido: boolean }>();
+  const meta = new Map<string, { productId: string; productCode: string; productName: string; unit: string; allergen: boolean; shared: boolean; measure: Measure; retenido: boolean; pallet: number | null; grupoId: string | null }>();
   const inputs: FefoInput[] = [];
   for (const stock of db.stocks) {
     if (stock.units <= 0) continue;
@@ -1020,6 +1020,8 @@ function dispatchRows(db: Database, productId: string | null) {
       shared: stock.shared === true,
       measure: medidaDe(product),
       retenido: loteRetenido(lot),
+      pallet: stock.shared === true ? null : (stock.pallet ?? null),
+      grupoId: stock.shared === true ? null : (stock.grupoId ?? null),
     });
     inputs.push({
       stockId: stock.id,
@@ -1069,6 +1071,8 @@ function dispatchRows(db: Database, productId: string | null) {
       measure: product?.measure ?? "kg",
       retenido: product?.retenido ?? false,
       recommended: primera.has(row.stockId),
+      pallet: product?.pallet ?? null,
+      grupoId: product?.grupoId ?? null,
     };
   });
 }
