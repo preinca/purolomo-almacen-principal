@@ -26,6 +26,12 @@ export default async function SalidasPage({ searchParams }: { searchParams: Prom
   const busqueda = params.producto && destino && destino !== "descarte" ? await getDispatch(null) : data;
   const active = data.rows.filter((row) => !row.expired);
   const expired = data.rows.filter((row) => row.expired);
+  const materialesFefo = new Map<string, { id: string; code: string; name: string }>();
+  for (const row of busqueda.rows) {
+    if (row.expired || materialesFefo.has(row.productId)) continue;
+    materialesFefo.set(row.productId, { id: row.productId, code: row.productCode, name: row.productName });
+  }
+  if (data.product && !materialesFefo.has(data.product.id)) materialesFefo.set(data.product.id, { id: data.product.id, code: data.product.code, name: data.product.name });
   return (
     <div className="mx-auto grid w-full min-w-0 max-w-6xl grid-cols-[minmax(0,1fr)] gap-4 sm:gap-6">
       <PageHeader title="Salidas" lede="Elige el destino y escribe los kilos, metros o unidades que salen. El sistema muestra a cuántos sacos equivalen. Si sacas toda la paleta, el casillero queda libre." />
@@ -36,7 +42,7 @@ export default async function SalidasPage({ searchParams }: { searchParams: Prom
         opera ? <ExitScanner destination="descarte" /> : <p className="panel text-sm text-stone-700">Puedes ver el descarte. Marcar la salida corresponde al almacenista.</p>
       ) : destino ? (
         <>
-          <DispatchPicker products={data.products} selected={data.product?.id ?? ""} destino={destino} />
+          <DispatchPicker products={[...materialesFefo.values()]} selected={data.product?.id ?? ""} destino={destino} />
           {opera ? <ExitScanner destination={destino} /> : <p className="text-sm text-stone-700">Puedes consultar las salidas. Marcarlas corresponde al almacenista, y Calidad las aprueba en la bandeja.</p>}
           <SalidaFefo
             destino={destino}
