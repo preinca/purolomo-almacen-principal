@@ -12,7 +12,8 @@ import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation, formatW
 import { BotonPlanilla } from "@/components/boton-planilla";
 import { enlacePlanilla } from "@/lib/planilla-enlace";
 import { lotQrPayload } from "@/lib/qr";
-import { getLotDetail, listOcupacion } from "@/lib/store";
+import { getLotDetail, getResumenEliminacionLote, listOcupacion } from "@/lib/store";
+import { EliminarLote } from "@/components/eliminar-lote";
 import { exigirSesion } from "@/lib/usuarios";
 import type { LotStatus } from "@/lib/types";
 
@@ -28,6 +29,7 @@ export default async function LotPage({
   const query = await searchParams;
   const detail = await getLotDetail(decodeURIComponent(id));
   if (!detail) notFound();
+  const resumenEliminacion = sesion.rango === "administrador" ? await getResumenEliminacionLote(detail.lot.id) : null;
   const measure = medidaDe(detail.product);
   const labels = detail.stocks.length
     ? await Promise.all(
@@ -75,6 +77,12 @@ export default async function LotPage({
           <p className="mt-1 text-sm text-stone-600">
             Lote asignado <span className="break-all font-mono text-lg font-semibold text-stone-900">{detail.lot.impreso ?? detail.lot.id}</span>
           </p>
+          {detail.lot.numerosRecepcion?.length ? (
+            <p className="mt-1 text-sm text-stone-600">
+              {detail.lot.numerosRecepcion.length === 1 ? "Número de Recepción" : "Números de Recepción"}{" "}
+              <span className="font-mono text-lg font-semibold tabular-nums text-stone-900">{detail.lot.numerosRecepcion.join(", ")}</span>
+            </p>
+          ) : null}
           {detail.lot.lotesReales?.length ? (
             <div className="mt-1 text-sm text-stone-600">
               <p>{detail.lot.lotesReales.length === 1 ? "Lote real" : "Lotes reales"}</p>
@@ -132,6 +140,7 @@ export default async function LotPage({
             Editar Recepción
           </Link>
         ) : null}
+        {resumenEliminacion ? <EliminarLote resumen={resumenEliminacion} /> : null}
         {detail.stocks.length > 0 ? <PrintButton modo="lista" label="Imprimir lista de ubicación" className="w-full sm:w-auto" /> : null}
       </div>
       <p className="no-print text-sm text-stone-600">Cada paleta sale en su hoja del formulario 22-LIF-018, con el QR. Se abre la impresión para mandarla a la impresora.</p>

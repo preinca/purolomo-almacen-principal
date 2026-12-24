@@ -38,6 +38,7 @@ function freshDraft(products: Product[], today: string): ReceptionDraft {
     kgEach: "25",
     exceptions: [],
     nextKey: 1,
+    numeroRecepcion: "",
     lotId: "",
     lotesReales: [""],
     receivedAt: today,
@@ -90,6 +91,7 @@ function draftFrom(raw: unknown, products: Product[], today: string): ReceptionD
     kgEach: clip(data.kgEach, 16),
     exceptions,
     nextKey: Math.max(storedKey, nextFromRows),
+    numeroRecepcion: clip(data.numeroRecepcion, 6).replace(/\D/g, ""),
     lotId: clip(data.lotId, 40).toUpperCase(),
     lotesReales: leerListaLotes(data.lotesReales, data.loteReal),
     receivedAt: receivedAt > today ? today : receivedAt,
@@ -262,6 +264,8 @@ export function ReceiveForm({
   const exceptions = draft?.exceptions ?? [];
   const nextKey = draft?.nextKey ?? 1;
   const lotId = draft?.lotId ?? "";
+  const numeroRecepcion = draft?.numeroRecepcion ?? "";
+  const numeroRecepcionOk = /^\d{6}$/.test(numeroRecepcion);
   const lotesReales = draft?.lotesReales?.length ? draft.lotesReales : [""];
   const receivedAt = draft?.receivedAt ?? today;
   const expiresAt = draft?.expiresAt ?? "";
@@ -271,7 +275,7 @@ export function ReceiveForm({
   const arreglosEnPaleta = draft?.arreglosEnPaleta ?? [];
   const algunaMisma = !edition && materiales.some((item) => item.donde === "misma");
   const enLineas = algunaMisma;
-  const ubicarPorMaterial = !edition && !enLineas && materiales.length > 0 && materiales.every((item) => item.donde === "propia");
+  const ubicarPorMaterial = !enLineas && materiales.length > 0 && materiales.every((item) => item.donde === "propia");
   useEffect(() => {
     if (!enLineas || arreglosEnPaleta.length > 0) return;
     setDraft((current) => {
@@ -280,7 +284,7 @@ export function ReceiveForm({
       return { ...current, arreglosEnPaleta: [arregloVacio(key)], nextKey: key + 1 };
     });
   }, [enLineas, arreglosEnPaleta.length]);
-  const usaGrupo = !edition && (materiales.length > 0 || enLineas);
+  const usaGrupo = materiales.length > 0 || enLineas;
   const state = usaGrupo ? grupoState : lotState;
   const pending = usaGrupo ? grupoPending : lotPending;
   const action = usaGrupo ? grupoAction : lotAction;
@@ -399,7 +403,9 @@ export function ReceiveForm({
     return (
       <div className="panel">
         <p role="status" className="max-w-xl text-sm leading-6">
-          Entrada registrada. Los lotes quedan retenidos hasta que el administrador los libere. Imprime las planillas de todos los materiales, una hoja por paleta.
+          {edition
+            ? "Recepción actualizada. El material nuevo queda retenido hasta que el administrador lo libere. Imprime de nuevo las planillas de todos los materiales, una hoja por paleta."
+            : "Entrada registrada. Los lotes quedan retenidos hasta que el administrador los libere. Imprime las planillas de todos los materiales, una hoja por paleta."}
         </p>
         <BotonPlanilla pedidos={pedidos} className="btn mt-4">
           Imprimir todas las planillas
@@ -467,6 +473,29 @@ export function ReceiveForm({
         </p>
       ) : null}
       <div className="grid gap-4 md:grid-cols-2">
+        <label className="block text-sm font-medium">
+          Número de Recepción
+          <input
+            className="field font-mono tabular-nums"
+            name="numeroRecepcion"
+            required
+            inputMode="numeric"
+            pattern="\d{6}"
+            minLength={6}
+            maxLength={6}
+            autoComplete="off"
+            placeholder="6 dígitos"
+            aria-describedby="numero-recepcion-ayuda"
+            value={numeroRecepcion}
+            onChange={(event) => update({ numeroRecepcion: event.target.value.replace(/\D/g, "").slice(0, 6) })}
+          />
+          <span id="numero-recepcion-ayuda" className="mt-1 block font-normal text-stone-600">
+            {edition && !edition.draft.numeroRecepcion
+              ? "Esta recepción se registró sin número. Escríbelo para poder guardar."
+              : "No se repite en otra recepción y no sale en las planillas."}
+          </span>
+        </label>
+        <div className="hidden md:block" aria-hidden="true" />
         <ProductoCampo
           products={products}
           value={productId}
@@ -677,8 +706,7 @@ export function ReceiveForm({
           </button>
         </fieldset>
       )}
-      {!edition ? (
-        <>
+      <>
           {materiales.map((material, index) => {
             const materialProduct = products.find((item) => item.id === material.productId);
             const materialMeasure = materialProduct?.measure ?? "kg";
@@ -713,6 +741,9 @@ export function ReceiveForm({
                     ) : null}
                   </div>
                 </div>
+                {edition ? (
+                  <p className="mt-3 text-sm leading-6 text-stone-700">Este material nuevo va en sus propias paletas y queda retenido hasta que lo liberes.</p>
+                ) : (
                 <div className="mt-3 flex flex-wrap gap-2">
                   <button
                     className={material.donde === "propia" ? "btn" : "btn-quiet"}
@@ -741,6 +772,7 @@ export function ReceiveForm({
                     Misma Paleta
                   </button>
                 </div>
+                )}
                 {material.donde === "misma" ? (
                   <div className="mt-3">
                     <p className="text-sm leading-6 text-stone-700">Cada arreglo imprime su planilla en el casillero de la primera paleta.</p>
@@ -866,7 +898,9 @@ export function ReceiveForm({
               Agregar otro material
             </button>
             <p className="mt-2 max-w-2xl text-sm leading-6 text-stone-700">
-              Si en el mismo camión llega otro material, agrégalo aquí. En su propia paleta lleva sus kilos y su arreglo. La ubicación de todas se elige al final.
+              {edition
+                ? "Si en esta recepción faltó cargar un material, agrégalo aquí con sus kilos y su arreglo. Se guarda como un lote nuevo con el mismo proveedor y la misma fecha de recepción."
+                : "Si en el mismo camión llega otro material, agrégalo aquí. En su propia paleta lleva sus kilos y su arreglo. La ubicación de todas se elige al final."}
             </p>
           </div>
           {cierre ? (
@@ -885,8 +919,7 @@ export function ReceiveForm({
               {cierre.aviso ? <p className="mt-1 text-red-900">{cierre.aviso}</p> : null}
             </div>
           ) : null}
-        </>
-      ) : null}
+      </>
       {expiredAlready ? (
         <p className="rounded-md bg-amber-50 px-3 py-2 text-sm text-amber-950">Este lote ya está vencido. Se puede registrar, y el despacho normal lo va a bloquear.</p>
       ) : null}
@@ -1050,7 +1083,7 @@ export function ReceiveForm({
         <p className="text-sm leading-6 text-stone-600">Esta recepción queda guardada en este equipo. Sale de la pantalla y, al volver, sigue como la dejaste.</p>
       )}
       <div className="flex flex-wrap gap-2">
-        <button className="btn" type="submit" disabled={pending || lotId.trim() === "" || supplierId === "" || productId === "" || (usaGrupo ? cierre == null || !cierre.ok : summaryError != null || !locationsReady)}>
+        <button className="btn" type="submit" disabled={pending || !numeroRecepcionOk || lotId.trim() === "" || supplierId === "" || productId === "" || (usaGrupo ? cierre == null || !cierre.ok : summaryError != null || !locationsReady)}>
           {pending
             ? "Guardando…"
             : edition
@@ -1062,8 +1095,8 @@ export function ReceiveForm({
                   : "Registrar entrada"}
         </button>
         {edition ? (
-          <Link className="btn-quiet" href={`/inventario/${encodeURIComponent(edition.lotId)}`}>
-            Volver al lote
+          <Link className="btn-danger" href={`/inventario/${encodeURIComponent(edition.lotId)}`}>
+            Cancelar edición
           </Link>
         ) : (
           <button className="btn-danger" type="button" disabled={pending} onClick={() => setConfirmCancel(true)}>

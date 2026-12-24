@@ -15,7 +15,7 @@ const PARTE: Record<Measure, string> = {
   u: "unidades sobre lo recibido",
 };
 
-export default async function InventarioPage({ searchParams }: { searchParams: Promise<{ q?: string }> }) {
+export default async function InventarioPage({ searchParams }: { searchParams: Promise<{ q?: string; eliminado?: string }> }) {
   const params = await searchParams;
   const query = params.q ?? "";
   const { rows, balance, opciones } = await getInventario(query);
@@ -33,6 +33,11 @@ export default async function InventarioPage({ searchParams }: { searchParams: P
               : "Este lote conserva su identidad. El porcentaje es el saldo que sigue disponible sobre lo recibido."
         }
       />
+      {params.eliminado ? (
+        <p role="status" className="rounded-md border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-950">
+          El lote {params.eliminado} se eliminó. Quedó registrado en los movimientos con el motivo.
+        </p>
+      ) : null}
       <BusquedaInventario query={query} opciones={opciones} />
       {balance ? (
         <p>

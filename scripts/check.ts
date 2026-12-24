@@ -1069,6 +1069,88 @@ async function main() {
   assert.equal(completoKilos.freed, true);
   assert.equal((await store.getLotDetail(porKilos.lotId))?.stocks.length, 0);
 
+  const proveedorEdicion = await store.createSupplier({ name: "Proveedor edición" });
+  await assert.rejects(
+    () => store.receive({ ...reception(4, 25, { lotId: "LT-NUM-MAL", palletCount: 2, unitsPerPallet: 2, mode: "slots", locations: ["PASILLO-8", "PASILLO-8"] }), supplierId: proveedorEdicion.id, numeroRecepcion: "12345" }),
+    (error: unknown) => error instanceof store.StoreError && /6 dígitos/i.test(error.message),
+  );
+  const aEditar = await store.receive({ ...reception(4, 25, { lotId: "LT-EDIT-HOST", palletCount: 2, unitsPerPallet: 2, mode: "slots", locations: ["PASILLO-8", "PASILLO-8"] }), supplierId: proveedorEdicion.id, numeroRecepcion: "100001" });
+  assert.deepEqual((await store.getLotDetail(aEditar.lotId))?.lot.numerosRecepcion, ["100001"]);
+  await assert.rejects(
+    () => store.receive({ ...reception(4, 25, { lotId: "LT-NUM-REPETIDO", palletCount: 2, unitsPerPallet: 2, mode: "slots", locations: ["PASILLO-8", "PASILLO-8"] }), supplierId: proveedorEdicion.id, numeroRecepcion: "100001" }),
+    (error: unknown) => error instanceof store.StoreError && /100001 ya está registrado en el lote LT-EDIT-HOST/.test(error.message),
+  );
+  assert.equal(await store.getLotDetail("LT-NUM-REPETIDO"), null);
+  const paletasAntes = ((await store.getLotDetail(aEditar.lotId))?.stocks ?? []).map((stock) => stock.pallet).sort();
+  const edicionBase = { ...reception(4, 25, { lotId: "LT-EDIT-HOST", palletCount: 2, unitsPerPallet: 2, mode: "slots", locations: ["PASILLO-6", "PASILLO-6"] }), supplierId: proveedorEdicion.id, reemplaza: "LT-EDIT-HOST", numeroRecepcion: "100001" };
+  const nuevoMaterial = {
+    productId: tape.id,
+    lotId: "LT-EDIT-NUEVO",
+    expiresAt: "N/A",
+    donde: "propia" as const,
+    totalKg: 10,
+    palletCount: 1,
+    unitsPerPallet: 10,
+    weightPerUnit: 1,
+    exceptions: [],
+    locations: ["PASILLO-6"],
+    riderLocation: null,
+    arreglos: [],
+  };
+  await assert.rejects(
+    () => store.editarRecepcionConMateriales({ host: edicionBase, materiales: [{ ...nuevoMaterial, donde: "misma" }] }),
+    (error: unknown) => error instanceof store.StoreError && /propias paletas/i.test(error.message),
+  );
+  const editadoConMaterial = await store.editarRecepcionConMateriales({ host: edicionBase, materiales: [nuevoMaterial] });
+  assert.deepEqual(editadoConMaterial.lineas.map((linea) => linea.lotId), ["LT-EDIT-HOST", "LT-EDIT-NUEVO"]);
+  const hostEditado = await store.getLotDetail("LT-EDIT-HOST");
+  assert.deepEqual(hostEditado?.stocks.map((stock) => stock.pallet).sort(), paletasAntes);
+  assert.equal(hostEditado?.stocks.every((stock) => stock.locationId === "PASILLO-6"), true);
+  const loteNuevo = await store.getLotDetail("LT-EDIT-NUEVO");
+  assert.equal(loteNuevo?.stocks.length, 1);
+  assert.equal(loteNuevo?.lot.liberado, false);
+  assert.equal(loteNuevo?.lot.proveedor, proveedorEdicion.name);
+  assert.deepEqual(hostEditado?.lot.numerosRecepcion, ["100001"]);
+  assert.deepEqual(loteNuevo?.lot.numerosRecepcion, ["100001"]);
+  await assert.rejects(
+    () => store.recibirConMateriales({ supplierId: proveedorEdicion.id, receivedAt: edicionBase.receivedAt, numeroRecepcion: "100001", host: { ...nuevoMaterial, lotId: "LT-NUM-GRUPO", locations: ["PASILLO-6"] }, materiales: [{ ...nuevoMaterial, lotId: "LT-NUM-GRUPO-2" }] }),
+    (error: unknown) => error instanceof store.StoreError && /ya está registrado/.test(error.message),
+  );
+  assert.equal(await store.getLotDetail("LT-NUM-GRUPO"), null);
+  const renumerado = await store.receive({ ...edicionBase, numeroRecepcion: "100002" });
+  assert.deepEqual((await store.getLotDetail(renumerado.lotId))?.lot.numerosRecepcion, ["100002"]);
+
+  const borrable = await store.receive(reception(4, 25, { lotId: "LT-BORRAR", palletCount: 2, unitsPerPallet: 2, documentRef: "BORRAR" }));
+  const stocksBorrable = (await store.getLotDetail(borrable.lotId))?.stocks ?? [];
+  assert.equal(stocksBorrable.length, 2);
+  await store.requestExit({ stockId: stocksBorrable[0]!.stockId, units: 1, destination: "produccion", requestedBy: "Prueba", observation: "Pendiente." });
+  const resumenBorrar = await store.getResumenEliminacionLote("lt-borrar");
+  assert.equal(resumenBorrar?.paletas, 2);
+  assert.equal(resumenBorrar?.salidasPendientes, 1);
+  const admin = { nombre: "Admin Prueba", rango: "administrador" };
+  await assert.rejects(
+    () => store.eliminarLote({ lotId: "LT-BORRAR", confirmacion: "LT-OTRO", motivo: "Cargado por error", actor: admin }),
+    (error: unknown) => error instanceof store.StoreError && /número de lote exacto/i.test(error.message),
+  );
+  await assert.rejects(
+    () => store.eliminarLote({ lotId: "LT-BORRAR", confirmacion: "LT-BORRAR", motivo: " ", actor: admin }),
+    (error: unknown) => error instanceof store.StoreError && /motivo/i.test(error.message),
+  );
+  await assert.rejects(
+    () => store.eliminarLote({ lotId: "LT-BORRAR", confirmacion: "LT-BORRAR", motivo: "Cargado por error", actor: { nombre: "Pesador", rango: "pesador" } }),
+    (error: unknown) => error instanceof store.StoreError && /administrador/i.test(error.message),
+  );
+  const borrado = await store.eliminarLote({ lotId: "lt-borrar", confirmacion: "lt-borrar", motivo: "Cargado por error", actor: admin });
+  assert.equal(borrado.paletas, 2);
+  assert.equal(await store.getLotDetail("LT-BORRAR"), null);
+  assert.equal((await store.getExitTray()).pending.some((item) => item.lotId === "LT-BORRAR"), false);
+  const ocupadas = new Set((await store.listOcupacion()).occupied);
+  assert.equal(borrado.ubicaciones.some((id) => ocupadas.has(id)), false);
+  const registro = (await store.getDashboard()).movements.find((movement) => movement.type === "eliminacion");
+  assert.ok(registro);
+  assert.equal(registro.lotId, null);
+  assert.match(registro.note, /LT-BORRAR.*Admin Prueba.*Motivo: Cargado por error/);
+
   delete process.env.ALMACEN_EMPTY;
   process.env.ALMACEN_DATA_PATH = path.join(dir, "semilla.json");
   const dash = (await store.getDashboard());

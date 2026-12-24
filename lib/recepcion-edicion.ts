@@ -38,6 +38,7 @@ export type BorradorRecepcion = {
   kgEach: string;
   exceptions: { key: number; count: string; units: string; kg: string; ubicacion?: string }[];
   nextKey: number;
+  numeroRecepcion?: string;
   lotId: string;
   lotesReales?: string[];
   receivedAt: string;
@@ -64,7 +65,7 @@ function cantidad(value: number) {
 
 export function borradorDeRecepcion(
   input: {
-    lot: { id: string; productId: string; receivedAt: string; expiresAt: string; proveedor?: string; documentRef: string; lotesReales?: string[] };
+    lot: { id: string; productId: string; receivedAt: string; expiresAt: string; proveedor?: string; documentRef: string; lotesReales?: string[]; numerosRecepcion?: string[] };
     stocks: Paleta[];
   },
   suppliers: { id: string; name: string }[],
@@ -117,6 +118,7 @@ export function borradorDeRecepcion(
     kgEach: cantidad(standard[0]?.weightPerUnit ?? pallets[0].weightPerUnit),
     exceptions,
     nextKey: key,
+    numeroRecepcion: input.lot.numerosRecepcion?.at(-1) ?? "",
     lotId: input.lot.id,
     lotesReales: input.lot.lotesReales?.length ? input.lot.lotesReales : [""],
     receivedAt: input.lot.receivedAt,

@@ -3,7 +3,7 @@
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { esDestino } from "@/lib/destinos";
-import { StoreError, blockSlots as blockSlotsInStore, buscarEtiquetas as buscarEtiquetasEnStore, contextoOrdenPasillo, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, liberarLote as liberarLoteEnStore, movePallet as movePalletInStore, ordenarDesdePasillo, previewQrDispatch as previewQrDispatchInStore, receive, recibirConMateriales as recibirConMaterialesEnStore, recibirGrupo as recibirGrupoEnStore, registrarImpresion as registrarImpresionEnStore, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
+import { StoreError, blockSlots as blockSlotsInStore, buscarEtiquetas as buscarEtiquetasEnStore, contextoOrdenPasillo, createProduct as createProductInStore, createSupplier as createSupplierInStore, decideExit, deleteProduct as deleteProductInStore, deleteSupplier as deleteSupplierInStore, editarRecepcionConMateriales as editarRecepcionConMaterialesEnStore, eliminarLote as eliminarLoteEnStore, liberarLote as liberarLoteEnStore, movePallet as movePalletInStore, ordenarDesdePasillo, previewQrDispatch as previewQrDispatchInStore, receive, recibirConMateriales as recibirConMaterialesEnStore, recibirGrupo as recibirGrupoEnStore, registrarImpresion as registrarImpresionEnStore, relocate as relocateInStore, requestExit, requestExitByQr, unblockSlots as unblockSlotsInStore, updateSupplier as updateSupplierInStore } from "@/lib/store";
 import type { ExitDestination, Level, LocationMode } from "@/lib/types";
 import { exigirRango, exigirSesion } from "@/lib/usuarios";
 
@@ -41,9 +41,17 @@ function fieldList(formData: FormData, key: string) {
   return formData.getAll(key).map((value) => (typeof value === "string" ? value.trim() : ""));
 }
 
+function numeroRecepcion(formData: FormData): { error: string } | { numero: string } {
+  const numero = str(formData, "numeroRecepcion");
+  if (!numero) return { error: "Indica el número de recepción." };
+  if (!/^\d{6}$/.test(numero)) return { error: "El número de recepción tiene que tener 6 dígitos." };
+  return { numero };
+}
+
 export async function receiveLot(_: ActionState, formData: FormData): Promise<ActionState> {
-  if (str(formData, "reemplaza")) await exigirRango(["administrador"]);
-  else await exigirRango(["administrador"]);
+  await exigirRango(["administrador"]);
+  const recepcion = numeroRecepcion(formData);
+  if ("error" in recepcion) return recepcion;
   const totalKg = num(formData, "totalKg");
   const palletCount = int(formData, "palletCount");
   const unitsPerPallet = int(formData, "unitsPerPallet");
@@ -106,6 +114,7 @@ export async function receiveLot(_: ActionState, formData: FormData): Promise<Ac
       riderLocation: str(formData, "riderLocation") || null,
       reemplaza: str(formData, "reemplaza") || null,
       lotesReales: fieldList(formData, "loteReal"),
+      numeroRecepcion: recepcion.numero,
     });
     lotId = created.lotId;
   } catch (error) {
@@ -179,6 +188,8 @@ export async function recibirGrupo(_: ActionState, formData: FormData): Promise<
 
 export async function recibirConMateriales(_: ActionState, formData: FormData): Promise<ActionState> {
   await exigirRango(["administrador"]);
+  const recepcion = numeroRecepcion(formData);
+  if ("error" in recepcion) return recepcion;
   let datos: unknown;
   try {
     datos = JSON.parse(str(formData, "recepcion"));
@@ -198,10 +209,44 @@ export async function recibirConMateriales(_: ActionState, formData: FormData): 
     if ("error" in material) return material;
     materiales.push(material);
   }
+  const reemplaza = str(formData, "reemplaza");
   try {
+    if (reemplaza) {
+      if (host.totalKg == null || host.palletCount == null || host.unitsPerPallet == null || host.weightPerUnit == null) {
+        return { error: "Revisa el total y el arreglo de paletas." };
+      }
+      const editado = await editarRecepcionConMaterialesEnStore({
+        host: {
+          lotId: host.lotId,
+          productId: host.productId,
+          totalKg: host.totalKg,
+          palletCount: host.palletCount,
+          unitsPerPallet: host.unitsPerPallet,
+          weightPerUnit: host.weightPerUnit,
+          exceptions: host.exceptions,
+          receivedAt: fila.receivedAt,
+          expiresAt: host.expiresAt,
+          documentRef: "",
+          supplierId: fila.supplierId,
+          mode: "slots",
+          rack: null,
+          level: null,
+          depth: null,
+          locations: host.locations,
+          riderLocation: host.riderLocation,
+          reemplaza,
+          lotesReales: host.lotesReales,
+          numeroRecepcion: recepcion.numero,
+        },
+        materiales,
+      });
+      refresh();
+      return { saved: true, allergen: editado.allergen, lotId: editado.lotIds[0], planillas: editado.planillas, lineas: editado.lineas };
+    }
     const created = await recibirConMaterialesEnStore({
       supplierId: fila.supplierId,
       receivedAt: fila.receivedAt,
+      numeroRecepcion: recepcion.numero,
       host,
       materiales,
     });
@@ -521,6 +566,25 @@ export async function movePallet(formData: FormData) {
   }
   refresh();
   redirect(message ? `${back}?error=${encodeURIComponent(message)}` : `${back}?ok=cambio`);
+}
+
+export async function eliminarLote(_: { error: string } | null, formData: FormData): Promise<{ error: string } | null> {
+  const sesion = await exigirRango(["administrador"]);
+  let visible = "";
+  try {
+    const result = await eliminarLoteEnStore({
+      lotId: str(formData, "lotId"),
+      confirmacion: str(formData, "confirmacion"),
+      motivo: str(formData, "motivo"),
+      actor: { nombre: sesion.nombre, rango: sesion.rango },
+    });
+    visible = result.loteVisible;
+  } catch (error) {
+    if (!(error instanceof StoreError)) throw error;
+    return { error: error.message };
+  }
+  refresh();
+  redirect(`/inventario?eliminado=${encodeURIComponent(visible)}`);
 }
 
 export async function liberarLote(formData: FormData) {

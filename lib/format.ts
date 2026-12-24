@@ -185,6 +185,8 @@ export function movementLabel(type: MovementType) {
       return "Bloqueo";
     case "desbloqueo":
       return "Desbloqueo";
+    case "eliminacion":
+      return "Lote eliminado";
   }
 }
 

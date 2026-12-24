@@ -125,10 +125,12 @@ export default async function HomePage() {
                   {movement.productCode ? ` · ${movement.productCode}` : ""}
                   {movement.lotId ? ` · ${movement.lotId}` : ""}
                 </p>
-                <p className="break-words text-stone-600">
-                  {formatLocation(movement.locationId)}
-                  {movement.units > 0 && movement.type !== "bloqueo" && movement.type !== "desbloqueo" ? ` · ${formatInt(movement.units)} · ${formatQty(movement.weight, movement.measure)}` : ""}
-                </p>
+                {movement.locationId ? (
+                  <p className="break-words text-stone-600">
+                    {formatLocation(movement.locationId)}
+                    {movement.units > 0 && movement.type !== "bloqueo" && movement.type !== "desbloqueo" ? ` · ${formatInt(movement.units)} · ${formatQty(movement.weight, movement.measure)}` : ""}
+                  </p>
+                ) : null}
                 <p className="break-words text-xs text-stone-500">
                   {formatWhen(movement.createdAt)}
                   {movement.note ? ` · ${movement.note}` : ""}

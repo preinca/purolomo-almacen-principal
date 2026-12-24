@@ -85,6 +85,7 @@ export type ReceiveInput = {
   riderLocation?: string | null;
   reemplaza?: string | null;
   lotesReales?: string[] | null;
+  numeroRecepcion?: string | null;
   /** Solo lo usa la prueba. En recepción real el lote nace retenido. */
   liberado?: boolean;
 };
@@ -425,6 +426,21 @@ function validarNuevoLot(db: Database, raw: string, excepto?: string) {
   const propio = excepto?.trim().toUpperCase();
   if (db.lots.some((lot) => lot.id.toUpperCase() === key && lot.id.toUpperCase() !== propio)) fail("Ya existe un lote con ese número.");
   return key;
+}
+
+function validarNumeroRecepcion(db: Database, raw: string | null | undefined, previo?: Lot) {
+  const numero = (raw ?? "").trim();
+  if (!numero) return null;
+  if (!/^\d{6}$/.test(numero)) fail("El número de recepción tiene que tener 6 dígitos.");
+  if (previo?.numerosRecepcion?.includes(numero)) return numero;
+  const otro = db.lots.find((lot) => lot.id !== previo?.id && lot.numerosRecepcion?.includes(numero));
+  if (otro) fail(`El número de recepción ${numero} ya está registrado en el lote ${otro.impreso ?? otro.id}.`);
+  return numero;
+}
+
+function anotarNumeroRecepcion(lot: Lot, numero: string | null) {
+  if (!numero) return;
+  if (!lot.numerosRecepcion?.includes(numero)) lot.numerosRecepcion = [...(lot.numerosRecepcion ?? []), numero];
 }
 
 function occupiedSet(db: Database) {
@@ -1682,6 +1698,94 @@ export function purgarLote(rawId: string) {
   });
 }
 
+function alcanceEliminacion(db: Database, lot: Lot) {
+  const stocks = db.stocks.filter((stock) => stock.lotId === lot.id && stock.units > 0);
+  const locations = [...new Set(stocks.map((stock) => stock.locationId))].sort();
+  const stockIds = new Set(db.stocks.filter((stock) => stock.lotId === lot.id).map((stock) => stock.id));
+  const grupos = new Set(stocks.flatMap((stock) => (stock.grupoId ? [stock.grupoId] : [])));
+  const lots = new Map(db.lots.map((item) => [item.id, item]));
+  const products = productMap(db);
+  const otros = new Map<string, Set<string>>();
+  for (const stock of db.stocks) {
+    if (stock.lotId === lot.id || stock.units <= 0) continue;
+    const mismoCasillero = !esPasillo(stock.locationId) && locations.includes(stock.locationId);
+    if (!mismoCasillero && !(stock.grupoId && grupos.has(stock.grupoId))) continue;
+    const otro = lots.get(stock.lotId);
+    const product = otro ? products.get(otro.productId) : undefined;
+    const nombre = `${otro?.impreso ?? stock.lotId}${product ? ` · ${product.code} ${product.name}` : ""}`;
+    if (!otros.has(nombre)) otros.set(nombre, new Set());
+    otros.get(nombre)!.add(stock.locationId);
+  }
+  return {
+    stocks,
+    stockIds,
+    locations,
+    racks: locations.filter((id) => !esPasillo(id)),
+    pasillo: stocks.filter((stock) => esPasillo(stock.locationId)).length,
+    salidasPendientes: db.exitRequests.filter((item) => item.status === "pendiente" && (item.lotId === lot.id || stockIds.has(item.stockId))).length,
+    etiquetasParciales: db.partialLabels.filter((item) => item.lotId === lot.id).length,
+    movimientos: db.movements.filter((movement) => movement.lotId === lot.id).length,
+    impresiones: (db.impresiones ?? []).filter((item) => item.lotId === lot.id).length,
+    otrosLotes: [...otros].map(([nombre, lugares]) => ({ nombre, ubicaciones: [...lugares].sort() })),
+  };
+}
+
+export async function getResumenEliminacionLote(rawId: string) {
+  const key = rawId.trim().toUpperCase();
+  const db = await readDb();
+  const lot = db.lots.find((item) => item.id.toUpperCase() === key);
+  if (!lot) return null;
+  const alcance = alcanceEliminacion(db, lot);
+  return {
+    lotId: lot.id,
+    loteVisible: lot.impreso ?? lot.id,
+    paletas: alcance.stocks.length,
+    ubicaciones: alcance.locations,
+    casilleros: alcance.racks.length,
+    paletasPasillo: alcance.pasillo,
+    salidasPendientes: alcance.salidasPendientes,
+    etiquetasParciales: alcance.etiquetasParciales,
+    movimientos: alcance.movimientos,
+    impresiones: alcance.impresiones,
+    otrosLotes: alcance.otrosLotes,
+  };
+}
+
+export function eliminarLote(input: { lotId: string; confirmacion: string; motivo: string; actor: { nombre: string; rango: string } }) {
+  const key = input.lotId.trim().toUpperCase();
+  const motivo = input.motivo.trim().replace(/\s+/g, " ");
+  return update((db) => {
+    if (input.actor.rango !== "administrador") fail("Solo el administrador puede eliminar un lote.");
+    const lot = db.lots.find((item) => item.id.toUpperCase() === key);
+    if (!lot) fail(`No se encontró el lote ${key}.`);
+    const visible = lot.impreso ?? lot.id;
+    const escrito = input.confirmacion.trim().toUpperCase();
+    if (escrito !== visible.toUpperCase() && escrito !== lot.id.toUpperCase()) fail(`Escribe el número de lote exacto (${visible}) para confirmar.`);
+    if (motivo.length < 5) fail("Escribe el motivo de la eliminación.");
+    const alcance = alcanceEliminacion(db, lot);
+    const product = db.products.find((item) => item.id === lot.productId);
+    db.stocks = db.stocks.filter((stock) => stock.lotId !== lot.id);
+    db.exitRequests = db.exitRequests.filter((item) => item.lotId !== lot.id && !alcance.stockIds.has(item.stockId));
+    db.partialLabels = db.partialLabels.filter((item) => item.lotId !== lot.id);
+    db.labels = db.labels.filter((label) => label.lotId !== lot.id);
+    db.movements = db.movements.filter((movement) => movement.lotId !== lot.id);
+    db.impresiones = (db.impresiones ?? []).filter((item) => item.lotId !== lot.id);
+    db.lots = db.lots.filter((item) => item.id !== lot.id);
+    const actor = input.actor.nombre.trim().replace(/\s+/g, " ") || "Administrador";
+    const paletas = alcance.stocks.length === 1 ? "1 paleta" : `${alcance.stocks.length} paletas`;
+    pushMovement(db, {
+      type: "eliminacion",
+      lotId: null,
+      locationId: "",
+      units: 0,
+      weight: 0,
+      note: `Lote ${visible}${product ? ` (${product.code} ${product.name})` : ""} eliminado por ${actor}. ${paletas}${alcance.locations.length ? ` en ${alcance.locations.map((id) => (esPasillo(id) ? etiquetaPasillo(id) : id)).join(", ")}` : ""}. Motivo: ${motivo.slice(0, 300)}`,
+      createdAt: new Date().toISOString(),
+    });
+    return { lotId: lot.id, loteVisible: visible, paletas: alcance.stocks.length, ubicaciones: alcance.locations };
+  });
+}
+
 const DEMO_MATERIA_PRIMA = /^MP-\d{4}$/;
 
 export function sincronizarCatalogoCodigosGp(filas: FilaCodigoGp[]) {
@@ -1860,186 +1964,195 @@ function assignPallets(occupied: Set<string>, blocked: Set<string>, count: numbe
 }
 
 export function receive(input: ReceiveInput) {
-  return update((db) => {
-    const product = db.products.find((item) => item.id === input.productId);
-    if (!product) fail("Elige un producto del catálogo.");
-    const measure = medidaDe(product);
-    if (!(input.totalKg > 0) || input.totalKg > 100000000) {
-      fail(
-        measure === "m"
-          ? "Los metros totales tienen que ser mayores que cero."
-          : measure === "u"
-            ? "Las unidades totales tienen que ser mayores que cero."
-            : "Los kilos totales tienen que ser mayores que cero.",
-      );
-    }
-    const plan = planReception({
-      palletCount: input.palletCount,
-      unitsPerPallet: input.unitsPerPallet,
-      weightPerUnit: input.weightPerUnit,
-      packaging: product.packaging === true,
-      measure,
-      exceptions: input.exceptions ?? [],
-    });
-    if (!plan.ok) fail(plan.error);
-    if (!sameWeight(plan.totalKg, input.totalKg)) fail(weightGapMessage(plan.totalKg, input.totalKg, measure));
-    const sinVence = sinVencimiento(input.expiresAt);
-    if (!isISODate(input.receivedAt) || (!sinVence && !isISODate(input.expiresAt))) fail("Revisa las fechas de recepción y vencimiento.");
-    if (sinVence && product.packaging !== true) fail("Solo el material de empaque puede registrarse sin fecha de vencimiento.");
-    const today = todayISO();
-    if (input.receivedAt > today) fail("La fecha de recepción no puede ser futura.");
-    if (!sinVence && input.expiresAt < input.receivedAt) fail("El vencimiento es anterior a la recepción.");
-    const documentRef = input.documentRef.trim();
-    let proveedor = "";
-    if (input.supplierId) {
-      const supplier = db.suppliers.find((item) => item.id === input.supplierId);
-      if (!supplier) fail("Elige un proveedor del catálogo.");
-      proveedor = supplier.name;
-    } else if (documentRef) proveedor = documentRef;
-    const referencia = proveedor || documentRef;
-    if (referencia.length > 120) fail("El nombre del proveedor es demasiado largo.");
-    if (input.mode !== "auto" && input.mode !== "manual" && input.mode !== "pasillo" && input.mode !== "slots") fail("No se indicó cómo ubicar el lote.");
+  return update((db) => receiveEnDb(db, input));
+}
 
-    const previo = input.reemplaza?.trim()
-      ? db.lots.find((item) => item.id.toUpperCase() === input.reemplaza!.trim().toUpperCase())
-      : undefined;
-    if (input.reemplaza?.trim() && !previo) fail("No se encontró la recepción que quieres editar.");
-    if (previo) {
-      if (db.movements.some((movement) => movement.lotId === previo.id && movement.type === "salida")) {
-        fail("Esta recepción ya tiene salidas. No se puede editar.");
-      }
-      if (db.exitRequests.some((item) => item.lotId === previo.id && item.status === "pendiente")) {
-        fail("Hay una salida de este lote en la bandeja. Resuélvela antes de editar.");
-      }
-      if (db.partialLabels.some((item) => item.lotId === previo.id)) fail("Esta recepción ya tiene una salida parcial. No se puede editar.");
-      if (!db.stocks.some((stock) => stock.lotId === previo.id && stock.units > 0 && stock.shared !== true)) {
-        fail("Esta recepción ya no tiene paletas.");
-      }
+function receiveEnDb(db: Database, input: ReceiveInput) {
+  const product = db.products.find((item) => item.id === input.productId);
+  if (!product) fail("Elige un producto del catálogo.");
+  const measure = medidaDe(product);
+  if (!(input.totalKg > 0) || input.totalKg > 100000000) {
+    fail(
+      measure === "m"
+        ? "Los metros totales tienen que ser mayores que cero."
+        : measure === "u"
+          ? "Las unidades totales tienen que ser mayores que cero."
+          : "Los kilos totales tienen que ser mayores que cero.",
+    );
+  }
+  const plan = planReception({
+    palletCount: input.palletCount,
+    unitsPerPallet: input.unitsPerPallet,
+    weightPerUnit: input.weightPerUnit,
+    packaging: product.packaging === true,
+    measure,
+    exceptions: input.exceptions ?? [],
+  });
+  if (!plan.ok) fail(plan.error);
+  if (!sameWeight(plan.totalKg, input.totalKg)) fail(weightGapMessage(plan.totalKg, input.totalKg, measure));
+  const sinVence = sinVencimiento(input.expiresAt);
+  if (!isISODate(input.receivedAt) || (!sinVence && !isISODate(input.expiresAt))) fail("Revisa las fechas de recepción y vencimiento.");
+  if (sinVence && product.packaging !== true) fail("Solo el material de empaque puede registrarse sin fecha de vencimiento.");
+  const today = todayISO();
+  if (input.receivedAt > today) fail("La fecha de recepción no puede ser futura.");
+  if (!sinVence && input.expiresAt < input.receivedAt) fail("El vencimiento es anterior a la recepción.");
+  const documentRef = input.documentRef.trim();
+  let proveedor = "";
+  if (input.supplierId) {
+    const supplier = db.suppliers.find((item) => item.id === input.supplierId);
+    if (!supplier) fail("Elige un proveedor del catálogo.");
+    proveedor = supplier.name;
+  } else if (documentRef) proveedor = documentRef;
+  const referencia = proveedor || documentRef;
+  if (referencia.length > 120) fail("El nombre del proveedor es demasiado largo.");
+  if (input.mode !== "auto" && input.mode !== "manual" && input.mode !== "pasillo" && input.mode !== "slots") fail("No se indicó cómo ubicar el lote.");
+
+  const previo = input.reemplaza?.trim()
+    ? db.lots.find((item) => item.id.toUpperCase() === input.reemplaza!.trim().toUpperCase())
+    : undefined;
+  if (input.reemplaza?.trim() && !previo) fail("No se encontró la recepción que quieres editar.");
+  if (previo) {
+    if (db.movements.some((movement) => movement.lotId === previo.id && movement.type === "salida")) {
+      fail("Esta recepción ya tiene salidas. No se puede editar.");
     }
-    const occupied = new Set(occupiedSet(db));
-    if (previo) {
-      for (const stock of db.stocks) {
-        if (stock.lotId === previo.id && stock.units > 0 && parseLocation(stock.locationId)) occupied.delete(stock.locationId);
-      }
+    if (db.exitRequests.some((item) => item.lotId === previo.id && item.status === "pendiente")) {
+      fail("Hay una salida de este lote en la bandeja. Resuélvela antes de editar.");
     }
-    const blocked = blockedSet(db);
-    let slots: { locationId: string; temporary: boolean }[];
-    if (input.mode === "slots") {
-      const locations = input.locations ?? [];
-      if (locations.length !== plan.pallets.length) fail("Elige un casillero para cada paleta.");
-      slots = assignChosen(occupied, blocked, locations);
-    } else {
-      let requestedId: string | null = null;
-      if (input.mode === "pasillo") requestedId = PASILLO;
-      if (input.mode === "manual") {
-        if (!input.level || input.rack == null || input.depth == null) fail("Completa rack, nivel y profundidad.");
-        requestedId = locationId(input.rack, input.level, input.depth);
-      }
-      slots = assignPallets(occupied, blocked, plan.pallets.length, requestedId, inicioArregloParcial(plan));
+    if (db.partialLabels.some((item) => item.lotId === previo.id)) fail("Esta recepción ya tiene una salida parcial. No se puede editar.");
+    if (!db.stocks.some((stock) => stock.lotId === previo.id && stock.units > 0 && stock.shared !== true)) {
+      fail("Esta recepción ya no tiene paletas.");
     }
-    exigirParciales(slots.map((slot) => slot.locationId), inicioArregloParcial(plan));
-    const lotId = validarNuevoLot(db, input.lotId, previo?.id);
-    const now = new Date().toISOString();
-    const paletasPrevias = previo
-      ? db.stocks
-          .filter((stock) => stock.lotId === previo.id && stock.pallet != null && stock.shared !== true)
-          .map((stock) => stock.pallet as number)
-          .sort((a, b) => a - b)
-      : [];
-    if (previo) {
-      const stockIds = new Set(db.stocks.filter((stock) => stock.lotId === previo.id).map((stock) => stock.id));
-      db.stocks = db.stocks.filter((stock) => stock.lotId !== previo.id);
-      db.labels = db.labels.filter((label) => label.lotId !== previo.id);
-      db.movements = db.movements.filter((movement) => movement.lotId !== previo.id);
-      db.exitRequests = db.exitRequests.filter((item) => item.lotId !== previo.id && !stockIds.has(item.stockId));
-      db.partialLabels = db.partialLabels.filter((item) => item.lotId !== previo.id);
-      db.lots = db.lots.filter((item) => item.id !== previo.id);
+  }
+  const numeroRecepcion = validarNumeroRecepcion(db, input.numeroRecepcion, previo);
+  const numerosRecepcion = [...(previo?.numerosRecepcion ?? [])];
+  if (numeroRecepcion && !numerosRecepcion.includes(numeroRecepcion)) {
+    if (numerosRecepcion.length > 0) numerosRecepcion[numerosRecepcion.length - 1] = numeroRecepcion;
+    else numerosRecepcion.push(numeroRecepcion);
+  }
+  const occupied = new Set(occupiedSet(db));
+  if (previo) {
+    for (const stock of db.stocks) {
+      if (stock.lotId === previo.id && stock.units > 0 && parseLocation(stock.locationId)) occupied.delete(stock.locationId);
     }
-    const palletCount = plan.pallets.length;
-    const allergen = productoEsAlergeno(product);
-    db.lots.push({
-      id: lotId,
-      productId: product.id,
-      unitsReceived: plan.totalUnits,
-      weightPerUnit: input.weightPerUnit,
-      palletCount,
-      receivedAt: input.receivedAt,
-      expiresAt: sinVence ? "N/A" : input.expiresAt,
-      documentRef: referencia,
-      proveedor: proveedor || undefined,
-      lotesReales: lotesRealesDe(input.lotesReales),
-      createdAt: previo?.createdAt ?? now,
-      allergen,
-      measure,
-      liberado: previo ? previo.liberado !== false : input.liberado === true,
+  }
+  const blocked = blockedSet(db);
+  let slots: { locationId: string; temporary: boolean }[];
+  if (input.mode === "slots") {
+    const locations = input.locations ?? [];
+    if (locations.length !== plan.pallets.length) fail("Elige un casillero para cada paleta.");
+    slots = assignChosen(occupied, blocked, locations);
+  } else {
+    let requestedId: string | null = null;
+    if (input.mode === "pasillo") requestedId = PASILLO;
+    if (input.mode === "manual") {
+      if (!input.level || input.rack == null || input.depth == null) fail("Completa rack, nivel y profundidad.");
+      requestedId = locationId(input.rack, input.level, input.depth);
+    }
+    slots = assignPallets(occupied, blocked, plan.pallets.length, requestedId, inicioArregloParcial(plan));
+  }
+  exigirParciales(slots.map((slot) => slot.locationId), inicioArregloParcial(plan));
+  const lotId = validarNuevoLot(db, input.lotId, previo?.id);
+  const now = new Date().toISOString();
+  const paletasPrevias = previo
+    ? db.stocks
+        .filter((stock) => stock.lotId === previo.id && stock.pallet != null && stock.shared !== true)
+        .map((stock) => stock.pallet as number)
+        .sort((a, b) => a - b)
+    : [];
+  if (previo) {
+    const stockIds = new Set(db.stocks.filter((stock) => stock.lotId === previo.id).map((stock) => stock.id));
+    db.stocks = db.stocks.filter((stock) => stock.lotId !== previo.id);
+    db.labels = db.labels.filter((label) => label.lotId !== previo.id);
+    db.movements = db.movements.filter((movement) => movement.lotId !== previo.id);
+    db.exitRequests = db.exitRequests.filter((item) => item.lotId !== previo.id && !stockIds.has(item.stockId));
+    db.partialLabels = db.partialLabels.filter((item) => item.lotId !== previo.id);
+    db.lots = db.lots.filter((item) => item.id !== previo.id);
+  }
+  const palletCount = plan.pallets.length;
+  const allergen = productoEsAlergeno(product);
+  db.lots.push({
+    id: lotId,
+    productId: product.id,
+    unitsReceived: plan.totalUnits,
+    weightPerUnit: input.weightPerUnit,
+    palletCount,
+    receivedAt: input.receivedAt,
+    expiresAt: sinVence ? "N/A" : input.expiresAt,
+    documentRef: referencia,
+    proveedor: proveedor || undefined,
+    lotesReales: lotesRealesDe(input.lotesReales),
+    numerosRecepcion: numerosRecepcion.length > 0 ? numerosRecepcion : undefined,
+    createdAt: previo?.createdAt ?? now,
+    allergen,
+    measure,
+    liberado: previo ? previo.liberado !== false : input.liberado === true,
+  });
+  const reservadas = new Set(paletasPrevias);
+  plan.pallets.forEach((pallet, index) => {
+    const slot = slots[index];
+    const number = index < paletasPrevias.length ? paletasPrevias[index] : tomarNumeroPaleta(db, reservadas);
+    reservadas.add(number);
+    db.stocks.push({
+      id: nextId(db, "ST"),
+      lotId,
+      locationId: slot.locationId,
+      units: pallet.units,
+      temporary: slot.temporary,
+      pallet: number,
+      weightPerUnit: pallet.weightPerUnit,
     });
-    const reservadas = new Set(paletasPrevias);
-    plan.pallets.forEach((pallet, index) => {
-      const slot = slots[index];
-      const number = index < paletasPrevias.length ? paletasPrevias[index] : tomarNumeroPaleta(db, reservadas);
-      reservadas.add(number);
+    pushMovement(db, {
+      type: "entrada",
+      lotId,
+      locationId: slot.locationId,
+      units: pallet.units,
+      weight: pallet.weight,
+      note: `${previo ? "Corrección · " : ""}${allergen ? `Paleta ${number}/${palletCount} · Alérgeno` : `Paleta ${number}/${palletCount}`}`,
+      createdAt: now,
+    });
+    rememberLabel(db, {
+      lotId,
+      locationId: slot.locationId,
+      createdAt: now,
+      pallet: number,
+      palletCount,
+      units: pallet.units,
+      weightPerUnit: pallet.weightPerUnit,
+    });
+  });
+  if (plan.riders.length > 0) {
+    if (!product.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
+    const lugares = lugaresDeSobrantes(plan.riders, input.exceptions ?? [], input.riderLocation, slots, occupied, blocked);
+    for (const sobrante of lugares) {
       db.stocks.push({
         id: nextId(db, "ST"),
         lotId,
-        locationId: slot.locationId,
-        units: pallet.units,
-        temporary: slot.temporary,
-        pallet: number,
-        weightPerUnit: pallet.weightPerUnit,
+        locationId: sobrante.locationId,
+        units: sobrante.units,
+        temporary: sobrante.temporary,
+        shared: true,
+        weightPerUnit: sobrante.weightPerUnit,
       });
       pushMovement(db, {
         type: "entrada",
         lotId,
-        locationId: slot.locationId,
-        units: pallet.units,
-        weight: pallet.weight,
-        note: `${previo ? "Corrección · " : ""}${allergen ? `Paleta ${number}/${palletCount} · Alérgeno` : `Paleta ${number}/${palletCount}`}`,
+        locationId: sobrante.locationId,
+        units: sobrante.units,
+        weight: sobrante.weight,
+        note: "Sobrante de empaque",
         createdAt: now,
       });
       rememberLabel(db, {
         lotId,
-        locationId: slot.locationId,
+        locationId: sobrante.locationId,
         createdAt: now,
-        pallet: number,
-        palletCount,
-        units: pallet.units,
-        weightPerUnit: pallet.weightPerUnit,
+        units: sobrante.units,
+        weightPerUnit: sobrante.weightPerUnit,
+        shared: true,
       });
-    });
-    if (plan.riders.length > 0) {
-      if (!product.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
-      const lugares = lugaresDeSobrantes(plan.riders, input.exceptions ?? [], input.riderLocation, slots, occupied, blocked);
-      for (const sobrante of lugares) {
-        db.stocks.push({
-          id: nextId(db, "ST"),
-          lotId,
-          locationId: sobrante.locationId,
-          units: sobrante.units,
-          temporary: sobrante.temporary,
-          shared: true,
-          weightPerUnit: sobrante.weightPerUnit,
-        });
-        pushMovement(db, {
-          type: "entrada",
-          lotId,
-          locationId: sobrante.locationId,
-          units: sobrante.units,
-          weight: sobrante.weight,
-          note: "Sobrante de empaque",
-          createdAt: now,
-        });
-        rememberLabel(db, {
-          lotId,
-          locationId: sobrante.locationId,
-          createdAt: now,
-          units: sobrante.units,
-          weightPerUnit: sobrante.weightPerUnit,
-          shared: true,
-        });
-      }
     }
-    return { lotId, locationId: slots[0].locationId, temporary: slots[0].temporary, pallets: palletCount };
-  });
+  }
+  return { lotId, locationId: slots[0].locationId, temporary: slots[0].temporary, pallets: palletCount, allergen };
 }
 
 function resolveQrStock(db: Database, qr: string) {
@@ -2816,9 +2929,10 @@ function asegurarLote(
   return lot;
 }
 
-export function recibirConMateriales(input: {
+type RecepcionConMateriales = {
   supplierId: string;
   receivedAt: string;
+  numeroRecepcion?: string | null;
   host: {
     productId: string;
     lotId: string;
@@ -2848,26 +2962,76 @@ export function recibirConMateriales(input: {
     arreglos: ArregloRecepcion[];
     lotesReales?: string[] | null;
   }[];
-}) {
-  return update((db) => {
-    if (!isISODate(input.receivedAt)) fail("Revisa la fecha de recepción.");
-    const today = todayISO();
-    if (input.receivedAt > today) fail("La fecha de recepción no puede ser futura.");
-    const supplier = db.suppliers.find((item) => item.id === input.supplierId);
-    if (!supplier) fail("Elige un proveedor del catálogo.");
-    if (supplier.name.length > 120) fail("El nombre del proveedor es demasiado largo.");
-    const materiales = input.materiales ?? [];
-    if (materiales.length > 11) fail("Son demasiadas líneas para una sola recepción.");
-    if (materiales.length === 0 && input.host.arreglos.length < 2) fail("Agrega otro material o otro arreglo de esta paleta.");
-    const algunaMisma = materiales.some((item) => item.donde === "misma");
-    const grupoId = algunaMisma || input.host.arreglos.length > 1 ? nextId(db, "GRP") : undefined;
-    const occupied = new Set(occupiedSet(db));
-    const blocked = blockedSet(db);
-    const ahora = new Date().toISOString();
-    const planillas: { lotId: string; locationId: string; pallet: number | null; loteVisible: string }[] = [];
-    let allergen = false;
-    let indice = 0;
+};
 
+type HostEditado = {
+  lotId: string;
+  codigo: string;
+  nombre: string;
+  allergen: boolean;
+  slots: { locationId: string; temporary: boolean }[];
+  planillas: { lotId: string; locationId: string; pallet: number | null; loteVisible: string }[];
+};
+
+export function recibirConMateriales(input: RecepcionConMateriales) {
+  return update((db) => recibirConMaterialesEnDb(db, input));
+}
+
+export function editarRecepcionConMateriales(input: { host: ReceiveInput; materiales: RecepcionConMateriales["materiales"] }) {
+  return update((db) => {
+    if (!input.host.reemplaza?.trim()) fail("No se indicó la recepción que quieres editar.");
+    if (input.materiales.length === 0) fail("Agrega el material nuevo.");
+    if (input.materiales.some((item) => item.donde !== "propia")) fail("Al editar, cada material nuevo va en sus propias paletas.");
+    const editado = receiveEnDb(db, input.host);
+    const product = db.products.find((item) => item.id === input.host.productId)!;
+    const lot = db.lots.find((item) => item.id === editado.lotId)!;
+    const stocks = db.stocks.filter((stock) => stock.lotId === lot.id && stock.units > 0);
+    const host: HostEditado = {
+      lotId: lot.id,
+      codigo: product.code,
+      nombre: product.name,
+      allergen: editado.allergen,
+      slots: stocks.filter((stock) => stock.shared !== true).map((stock) => ({ locationId: stock.locationId, temporary: stock.temporary })),
+      planillas: stocks.map((stock) => ({ lotId: lot.id, locationId: stock.locationId, pallet: stock.shared ? null : (stock.pallet ?? null), loteVisible: lot.impreso ?? lot.id })),
+    };
+    return recibirConMaterialesEnDb(
+      db,
+      { supplierId: input.host.supplierId ?? "", receivedAt: input.host.receivedAt, numeroRecepcion: input.host.numeroRecepcion, host: { productId: product.id, lotId: lot.id, expiresAt: lot.expiresAt, totalKg: null, palletCount: null, unitsPerPallet: null, weightPerUnit: null, exceptions: [], locations: [], riderLocation: null, arreglos: [] }, materiales: input.materiales },
+      host,
+    );
+  });
+}
+
+function recibirConMaterialesEnDb(db: Database, input: RecepcionConMateriales, hostEditado?: HostEditado) {
+  if (!isISODate(input.receivedAt)) fail("Revisa la fecha de recepción.");
+  const today = todayISO();
+  if (input.receivedAt > today) fail("La fecha de recepción no puede ser futura.");
+  const supplier = db.suppliers.find((item) => item.id === input.supplierId);
+  if (!supplier) fail("Elige un proveedor del catálogo.");
+  if (supplier.name.length > 120) fail("El nombre del proveedor es demasiado largo.");
+  const materiales = input.materiales ?? [];
+  if (materiales.length > 11) fail("Son demasiadas líneas para una sola recepción.");
+  if (materiales.length === 0 && input.host.arreglos.length < 2) fail("Agrega otro material o otro arreglo de esta paleta.");
+  const numeroRecepcion = hostEditado ? input.numeroRecepcion?.trim() || null : validarNumeroRecepcion(db, input.numeroRecepcion);
+  const algunaMisma = materiales.some((item) => item.donde === "misma");
+  const grupoId = algunaMisma || input.host.arreglos.length > 1 ? nextId(db, "GRP") : undefined;
+  const occupied = new Set(occupiedSet(db));
+  const blocked = blockedSet(db);
+  const ahora = new Date().toISOString();
+  const planillas: { lotId: string; locationId: string; pallet: number | null; loteVisible: string }[] = [];
+  let allergen = false;
+  let indice = 0;
+  const ficha = new Map<string, { codigo: string; nombre: string }>();
+  let hostLocation = "";
+  let hostTemporal = false;
+  const paletasRecepcion: { locationId: string; temporary: boolean }[] = [];
+
+  if (hostEditado) {
+    ficha.set(hostEditado.lotId, { codigo: hostEditado.codigo, nombre: hostEditado.nombre });
+    if (hostEditado.allergen) allergen = true;
+    paletasRecepcion.push(...hostEditado.slots);
+    planillas.push(...hostEditado.planillas);
+  } else {
     const hostProduct = db.products.find((item) => item.id === input.host.productId);
     if (!hostProduct) fail("Elige un producto del catálogo.");
     const hostMeasure = medidaDe(hostProduct);
@@ -2883,13 +3047,10 @@ export function recibirConMateriales(input: {
       measure: hostMeasure,
       lotesReales: input.host.lotesReales,
     });
+    anotarNumeroRecepcion(hostLot, numeroRecepcion);
     if (loteEsAlergeno(hostLot, hostProduct)) allergen = true;
-    const ficha = new Map<string, { codigo: string; nombre: string }>();
     ficha.set(hostLot.id, { codigo: hostProduct.code, nombre: hostProduct.name });
 
-    let hostLocation = "";
-    let hostTemporal = false;
-    const paletasRecepcion: { locationId: string; temporary: boolean }[] = [];
     if (input.host.arreglos.length > 0) {
       const slots = assignChosen(occupied, blocked, input.host.locations.slice(0, 1));
       if (slots.length !== 1) fail("Elige el casillero o el pasillo de la paleta.");
@@ -3000,135 +3161,136 @@ export function recibirConMateriales(input: {
         }
       }
     }
+  }
 
-    for (const material of materiales) {
-      const product = db.products.find((item) => item.id === material.productId);
-      if (!product) fail("Elige un producto del catálogo.");
-      const measure = medidaDe(product);
-      const sinVence = sinVencimiento(material.expiresAt);
-      if (sinVence && product.packaging !== true) fail("Solo el material de empaque puede registrarse sin fecha de vencimiento.");
-      if (!sinVence && !isISODate(material.expiresAt)) fail(`Revisa el vencimiento de ${product.code}.`);
-      if (!sinVence && material.expiresAt < input.receivedAt) fail(`El vencimiento de ${product.code} es anterior a la recepción.`);
-      const lot = asegurarLote(db, material.lotId, product, {
-        receivedAt: input.receivedAt,
-        expiresAt: sinVence ? "N/A" : material.expiresAt,
-        proveedor: supplier.name,
-        ahora,
-        measure,
-        lotesReales: material.lotesReales,
-      });
-      if (loteEsAlergeno(lot, product)) allergen = true;
-      if (!ficha.has(lot.id)) ficha.set(lot.id, { codigo: product.code, nombre: product.name });
-      if (material.donde === "misma") {
-        if (!hostLocation) fail("Elige el casillero o el pasillo de la paleta.");
-        if (material.arreglos.length === 0) fail(`Agrega el arreglo de ${product.code}.`);
-        for (const arreglo of material.arreglos) {
-          indice += 1;
-          if (indice > 40) fail("Son demasiados arreglos para una sola recepción.");
-          anotarArreglo(db, { lot, product, arreglo, locationId: hostLocation, temporary: hostTemporal, grupoId, ahora, planillas });
-        }
-        continue;
+  for (const material of materiales) {
+    const product = db.products.find((item) => item.id === material.productId);
+    if (!product) fail("Elige un producto del catálogo.");
+    const measure = medidaDe(product);
+    const sinVence = sinVencimiento(material.expiresAt);
+    if (sinVence && product.packaging !== true) fail("Solo el material de empaque puede registrarse sin fecha de vencimiento.");
+    if (!sinVence && !isISODate(material.expiresAt)) fail(`Revisa el vencimiento de ${product.code}.`);
+    if (!sinVence && material.expiresAt < input.receivedAt) fail(`El vencimiento de ${product.code} es anterior a la recepción.`);
+    const lot = asegurarLote(db, material.lotId, product, {
+      receivedAt: input.receivedAt,
+      expiresAt: sinVence ? "N/A" : material.expiresAt,
+      proveedor: supplier.name,
+      ahora,
+      measure,
+      lotesReales: material.lotesReales,
+    });
+    anotarNumeroRecepcion(lot, numeroRecepcion);
+    if (loteEsAlergeno(lot, product)) allergen = true;
+    if (!ficha.has(lot.id)) ficha.set(lot.id, { codigo: product.code, nombre: product.name });
+    if (material.donde === "misma") {
+      if (!hostLocation) fail("Elige el casillero o el pasillo de la paleta.");
+      if (material.arreglos.length === 0) fail(`Agrega el arreglo de ${product.code}.`);
+      for (const arreglo of material.arreglos) {
+        indice += 1;
+        if (indice > 40) fail("Son demasiados arreglos para una sola recepción.");
+        anotarArreglo(db, { lot, product, arreglo, locationId: hostLocation, temporary: hostTemporal, grupoId, ahora, planillas });
       }
-      if (material.donde !== "propia") fail("Indica si el material va en su paleta o en la misma.");
-      const plan = planReception({
-        palletCount: material.palletCount,
-        unitsPerPallet: material.unitsPerPallet,
-        weightPerUnit: material.weightPerUnit,
-        packaging: product.packaging === true,
-        measure,
-        exceptions: material.exceptions ?? [],
+      continue;
+    }
+    if (material.donde !== "propia") fail("Indica si el material va en su paleta o en la misma.");
+    const plan = planReception({
+      palletCount: material.palletCount,
+      unitsPerPallet: material.unitsPerPallet,
+      weightPerUnit: material.weightPerUnit,
+      packaging: product.packaging === true,
+      measure,
+      exceptions: material.exceptions ?? [],
+    });
+    if (!plan.ok) fail(plan.error);
+    if (material.totalKg == null) {
+      fail(measure === "m" ? `Indica los metros totales de ${product.code}.` : measure === "u" ? `Indica las unidades totales de ${product.code}.` : `Indica los kilos totales de ${product.code}.`);
+    }
+    if (!sameWeight(plan.totalKg, material.totalKg)) fail(weightGapMessage(plan.totalKg, material.totalKg, measure));
+    const slots = assignChosen(occupied, blocked, material.locations);
+    if (slots.length !== plan.pallets.length) fail(`Elige un casillero para cada paleta de ${product.code}.`);
+    exigirParciales(slots.map((slot) => slot.locationId), inicioArregloParcial(plan));
+    if (!lot.weightPerUnit) lot.weightPerUnit = material.weightPerUnit ?? plan.pallets[0]?.weightPerUnit ?? plan.riders[0]?.weightPerUnit ?? 0;
+    lot.unitsReceived = round3(lot.unitsReceived + plan.totalUnits);
+    lot.palletCount = contarPaletas(db, lot.id) + plan.pallets.length;
+    for (let index = 0; index < plan.pallets.length; index += 1) {
+      const pallet = plan.pallets[index];
+      const slot = slots[index];
+      const number = siguientePaleta(db, lot.id);
+      db.stocks.push({
+        id: nextId(db, "ST"),
+        lotId: lot.id,
+        locationId: slot.locationId,
+        units: pallet.units,
+        temporary: slot.temporary,
+        pallet: number,
+        weightPerUnit: pallet.weightPerUnit,
       });
-      if (!plan.ok) fail(plan.error);
-      if (material.totalKg == null) {
-        fail(measure === "m" ? `Indica los metros totales de ${product.code}.` : measure === "u" ? `Indica las unidades totales de ${product.code}.` : `Indica los kilos totales de ${product.code}.`);
-      }
-      if (!sameWeight(plan.totalKg, material.totalKg)) fail(weightGapMessage(plan.totalKg, material.totalKg, measure));
-      const slots = assignChosen(occupied, blocked, material.locations);
-      if (slots.length !== plan.pallets.length) fail(`Elige un casillero para cada paleta de ${product.code}.`);
-      exigirParciales(slots.map((slot) => slot.locationId), inicioArregloParcial(plan));
-      if (!lot.weightPerUnit) lot.weightPerUnit = material.weightPerUnit ?? plan.pallets[0]?.weightPerUnit ?? plan.riders[0]?.weightPerUnit ?? 0;
-      lot.unitsReceived = round3(lot.unitsReceived + plan.totalUnits);
-      lot.palletCount = contarPaletas(db, lot.id) + plan.pallets.length;
-      for (let index = 0; index < plan.pallets.length; index += 1) {
-        const pallet = plan.pallets[index];
-        const slot = slots[index];
-        const number = siguientePaleta(db, lot.id);
+      pushMovement(db, {
+        type: "entrada",
+        lotId: lot.id,
+        locationId: slot.locationId,
+        units: pallet.units,
+        weight: pallet.weight,
+        note: `Paleta ${number}/${lot.palletCount}`,
+        createdAt: ahora,
+      });
+      rememberLabel(db, {
+        lotId: lot.id,
+        locationId: slot.locationId,
+        createdAt: ahora,
+        pallet: number,
+        palletCount: lot.palletCount,
+        units: pallet.units,
+        weightPerUnit: pallet.weightPerUnit,
+      });
+      planillas.push({ lotId: lot.id, locationId: slot.locationId, pallet: number, loteVisible: lot.impreso ?? lot.id });
+    }
+    paletasRecepcion.push(...slots);
+    if (plan.riders.length > 0) {
+      if (!product.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
+      const lugares = lugaresDeSobrantes(plan.riders, material.exceptions ?? [], material.riderLocation, paletasRecepcion, occupied, blocked);
+      for (const sobrante of lugares) {
         db.stocks.push({
           id: nextId(db, "ST"),
           lotId: lot.id,
-          locationId: slot.locationId,
-          units: pallet.units,
-          temporary: slot.temporary,
-          pallet: number,
-          weightPerUnit: pallet.weightPerUnit,
+          locationId: sobrante.locationId,
+          units: sobrante.units,
+          temporary: sobrante.temporary,
+          shared: true,
+          weightPerUnit: sobrante.weightPerUnit,
         });
         pushMovement(db, {
           type: "entrada",
           lotId: lot.id,
-          locationId: slot.locationId,
-          units: pallet.units,
-          weight: pallet.weight,
-          note: `Paleta ${number}/${lot.palletCount}`,
+          locationId: sobrante.locationId,
+          units: sobrante.units,
+          weight: sobrante.weight,
+          note: "Sobrante de empaque",
           createdAt: ahora,
         });
         rememberLabel(db, {
           lotId: lot.id,
-          locationId: slot.locationId,
+          locationId: sobrante.locationId,
           createdAt: ahora,
-          pallet: number,
-          palletCount: lot.palletCount,
-          units: pallet.units,
-          weightPerUnit: pallet.weightPerUnit,
+          units: sobrante.units,
+          weightPerUnit: sobrante.weightPerUnit,
+          shared: true,
         });
-        planillas.push({ lotId: lot.id, locationId: slot.locationId, pallet: number, loteVisible: lot.impreso ?? lot.id });
-      }
-      paletasRecepcion.push(...slots);
-      if (plan.riders.length > 0) {
-        if (!product.packaging) fail("Solo el material de empaque puede registrar un sobrante sin paleta.");
-        const lugares = lugaresDeSobrantes(plan.riders, material.exceptions ?? [], material.riderLocation, paletasRecepcion, occupied, blocked);
-        for (const sobrante of lugares) {
-          db.stocks.push({
-            id: nextId(db, "ST"),
-            lotId: lot.id,
-            locationId: sobrante.locationId,
-            units: sobrante.units,
-            temporary: sobrante.temporary,
-            shared: true,
-            weightPerUnit: sobrante.weightPerUnit,
-          });
-          pushMovement(db, {
-            type: "entrada",
-            lotId: lot.id,
-            locationId: sobrante.locationId,
-            units: sobrante.units,
-            weight: sobrante.weight,
-            note: "Sobrante de empaque",
-            createdAt: ahora,
-          });
-          rememberLabel(db, {
-            lotId: lot.id,
-            locationId: sobrante.locationId,
-            createdAt: ahora,
-            units: sobrante.units,
-            weightPerUnit: sobrante.weightPerUnit,
-            shared: true,
-          });
-          planillas.push({ lotId: lot.id, locationId: sobrante.locationId, pallet: null, loteVisible: lot.impreso ?? lot.id });
-        }
+        planillas.push({ lotId: lot.id, locationId: sobrante.locationId, pallet: null, loteVisible: lot.impreso ?? lot.id });
       }
     }
+  }
 
-    if (indice > 40) fail("Son demasiados arreglos para una sola recepción.");
-    const hojas = new Map<string, number>();
-    for (const item of planillas) hojas.set(item.lotId, (hojas.get(item.lotId) ?? 0) + 1);
-    const lineas = [...ficha.keys()].flatMap((id) => {
-      const datos = ficha.get(id);
-      const cuenta = hojas.get(id) ?? 0;
-      if (!datos || cuenta === 0) return [];
-      return [{ lotId: id, lote: planillas.find((item) => item.lotId === id)?.loteVisible ?? id, codigo: datos.codigo, nombre: datos.nombre, hojas: cuenta }];
-    });
-    return { lotIds: [...new Set(planillas.map((item) => item.lotId))], planillas, lineas, allergen };
+  if (indice > 40) fail("Son demasiados arreglos para una sola recepción.");
+  const hojas = new Map<string, number>();
+  for (const item of planillas) hojas.set(item.lotId, (hojas.get(item.lotId) ?? 0) + 1);
+  const lineas = [...ficha.keys()].flatMap((id) => {
+    const datos = ficha.get(id);
+    const cuenta = hojas.get(id) ?? 0;
+    if (!datos || cuenta === 0) return [];
+    return [{ lotId: id, lote: planillas.find((item) => item.lotId === id)?.loteVisible ?? id, codigo: datos.codigo, nombre: datos.nombre, hojas: cuenta }];
   });
+  return { lotIds: [...new Set(planillas.map((item) => item.lotId))], planillas, lineas, allergen };
 }
 
 function contarPaletas(db: Database, lotId: string) {

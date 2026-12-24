@@ -28,6 +28,8 @@ export type Lot = {
   impreso?: string;
   /** Números con los que llegó el material. No salen en la planilla. */
   lotesReales?: string[];
+  /** Números de recepción de 6 dígitos. Cada uno pertenece a una sola recepción. No salen en la planilla. */
+  numerosRecepcion?: string[];
   createdAt: string;
   allergen?: boolean;
   measure?: Measure;
@@ -49,7 +51,7 @@ export type Stock = {
   composicion?: string;
 };
 
-export type MovementType = "entrada" | "salida" | "reubicacion" | "bloqueo" | "desbloqueo";
+export type MovementType = "entrada" | "salida" | "reubicacion" | "bloqueo" | "desbloqueo" | "eliminacion";
 
 export type ExitDestination = "produccion" | "prestamo" | "venta" | "descarte";
 
