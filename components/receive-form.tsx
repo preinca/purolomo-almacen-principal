@@ -280,10 +280,11 @@ export function ReceiveForm({
     if (!enLineas || arreglosEnPaleta.length > 0) return;
     setDraft((current) => {
       if (!current || (current.arreglosEnPaleta?.length ?? 0) > 0) return current;
-      const key = current.nextKey ?? 1;
-      return { ...current, arreglosEnPaleta: [arregloVacio(key)], nextKey: key + 1 };
+      const primero = products.find((item) => item.id === current.productId);
+      const pasado = arreglosDelPrimerMaterial(current, primero?.packaging === true, current.nextKey ?? 1);
+      return { ...current, arreglosEnPaleta: pasado.arreglos, nextKey: pasado.nextKey };
     });
-  }, [enLineas, arreglosEnPaleta.length]);
+  }, [enLineas, arreglosEnPaleta.length, products]);
   const usaGrupo = materiales.length > 0 || enLineas;
   const state = usaGrupo ? grupoState : lotState;
   const pending = usaGrupo ? grupoPending : lotPending;
@@ -294,7 +295,7 @@ export function ReceiveForm({
   }
   const product = products.find((item) => item.id === productId);
   const sinVence = product?.packaging === true && draft?.sinVencimiento === true;
-  const unitName = product?.unit || "unidad";
+  const unitName = nombreUnidad(product);
   const measure = product?.measure ?? "kg";
   const qty = (value: number) => formatQty(value, measure);
   const totalCantidad =
@@ -507,7 +508,7 @@ export function ReceiveForm({
         {product?.packaging ? (
           <p className="rounded-md border border-line bg-paper px-3 py-2 text-sm leading-6 md:col-span-2">
             {measure === "m"
-              ? "Cinta de embalar. Cada rollo se registra en metros. Si el sobrante no alcanza para una paleta, pon 0 en la variación. Ese sobrante se guarda encima de una paleta y comparte su casillero. Esa ubicación se elige a mano."
+              ? "Cinta de embalar. Cada bulto se registra en metros. Si el sobrante no alcanza para una paleta, pon 0 en la variación. Ese sobrante se guarda encima de una paleta y comparte su casillero. Esa ubicación se elige a mano."
               : measure === "u"
                 ? "Material de empaque que se cuenta en unidades. Si el sobrante no alcanza para una paleta, pon 0 en la variación. Ese sobrante se guarda encima de una paleta y comparte su casillero. Esa ubicación se elige a mano."
                 : "Material de empaque. Si el sobrante no alcanza para una paleta, pon 0 en la variación. Ese sobrante se guarda encima de una paleta y comparte su casillero. Esa ubicación se elige a mano."}
@@ -580,7 +581,7 @@ export function ReceiveForm({
         <legend className="px-1 text-sm font-semibold">Arreglo del lote</legend>
         <p className="text-sm leading-6 text-stone-700">
           {measure === "m"
-            ? "Paletas, rollos en cada paleta y metros de cada rollo. Con eso se calcula cuántos metros lleva cada paleta."
+            ? "Paletas, bultos en cada paleta y metros de cada bulto. Con eso se calcula cuántos metros lleva cada paleta."
             : measure === "u"
               ? "Paletas, bultos en cada paleta y unidades de cada bulto. Con eso se calcula cuántas unidades lleva cada paleta."
               : "Paletas, unidades en cada paleta y kilos de cada unidad. Con eso se calcula el peso de cada paleta."}
@@ -710,7 +711,7 @@ export function ReceiveForm({
           {materiales.map((material, index) => {
             const materialProduct = products.find((item) => item.id === material.productId);
             const materialMeasure = materialProduct?.measure ?? "kg";
-            const materialUnit = materialProduct?.unit || "unidad";
+            const materialUnit = nombreUnidad(materialProduct);
             const materialEmpaque = materialProduct?.packaging === true;
             const materialPlan = material.donde === "propia" ? planDeMaterial(material, materialProduct) : null;
             const materialEntered = toNumber(material.totalKg);
@@ -762,10 +763,10 @@ export function ReceiveForm({
                     className={material.donde === "misma" ? "btn" : "btn-quiet"}
                     type="button"
                     onClick={() => {
-                      const semilla = arreglosEnPaleta.length === 0 ? [arregloVacio(nextKey)] : null;
+                      const semilla = arreglosEnPaleta.length === 0 && draft ? arreglosDelPrimerMaterial(draft, product?.packaging === true, nextKey) : null;
                       update({
                         materiales: materiales.map((item) => (item.key === material.key ? { ...item, donde: "misma" } : item)),
-                        ...(semilla ? { arreglosEnPaleta: semilla, nextKey: nextKey + 1 } : {}),
+                        ...(semilla ? { arreglosEnPaleta: semilla.arreglos, nextKey: semilla.nextKey } : {}),
                       });
                     }}
                   >
@@ -1160,6 +1161,35 @@ function materialVacio(key: number, productId: string): MaterialRecepcion {
   };
 }
 
+/** Pasa el arreglo ya escrito del primer material a las líneas de "Etiqueta 1", para no volver a escribirlo. */
+function arreglosDelPrimerMaterial(
+  datos: { palletCount: string; unitsPerPallet: string; kgEach: string; exceptions: { count: string; units: string; kg: string }[] },
+  empaque: boolean,
+  desde: number,
+) {
+  let key = desde;
+  const linea = (unidades: string, cada: string): ArregloBorrador => {
+    const row = empaque
+      ? { key, paquetes: "", rollos: unidades, cada, total: "", confirmar: false }
+      : { key, paquetes: unidades, rollos: "", cada, total: "", confirmar: false };
+    key += 1;
+    return row;
+  };
+  const arreglos = [linea(datos.unitsPerPallet, datos.kgEach)];
+  for (const extra of datos.exceptions) {
+    const cuenta = entero(extra.count);
+    if (cuenta == null || (cuenta === 0 && !empaque)) continue;
+    arreglos.push(linea(extra.units, extra.kg));
+  }
+  return { arreglos, nextKey: key };
+}
+
+/** En recepción, el material de empaque que el catálogo llama "rollo" se muestra como bulto. La materia prima conserva su unidad. */
+function nombreUnidad(product: Product | undefined) {
+  const unit = product?.unit || "unidad";
+  return product?.packaging === true && unit.trim().toLowerCase() === "rollo" ? "bulto" : unit;
+}
+
 function entero(raw: string) {
   if (!/^\d+$/.test(raw.trim())) return null;
   return Number(raw.trim());
@@ -1314,11 +1344,11 @@ function describirArreglo(arreglo: ArregloBorrador, medida: Measure, empaque: bo
     ? `${paquetes} sacos × ${cada} kg`
     : suelto
       ? rollos === 1
-        ? `1 rollo × ${cada}`
-        : `${rollos} rollos × ${cada}`
+        ? `1 bulto × ${cada}`
+        : `${rollos} bultos × ${cada}`
       : paquetes === 1 && rollos === 1
-        ? `1 rollo × ${cada}`
-        : `${paquetes} paquetes × ${rollos} rollos × ${cada}`;
+        ? `1 bulto × ${cada}`
+        : `${paquetes} paquetes × ${rollos} bultos × ${cada}`;
   const unidad = medida === "kg" ? "kg" : medida === "m" ? "m" : "unidades";
   return { texto: `${base} = ${medida === "u" ? formatInt(total) : total} ${unidad}`, aviso, total, bultos: suelto ? rollos : paquetes, medida };
 }
@@ -1558,7 +1588,7 @@ function EditorArreglos({
   const unidad = medida === "u" ? "unidades" : medida === "m" ? "m" : "kg";
   return (
     <div className="mt-3 grid gap-3">
-      {kilos ? null : <p className="text-sm leading-6 text-stone-600">Si el rollo llegó sin paquete, deja Paquetes vacío.</p>}
+      {kilos ? null : <p className="text-sm leading-6 text-stone-600">Si el bulto llegó sin paquete, deja Paquetes vacío.</p>}
       {arreglos.map((arreglo) => (
         <div key={arreglo.key} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
           <label className="block text-sm font-medium">
@@ -1567,12 +1597,12 @@ function EditorArreglos({
           </label>
           {kilos ? null : (
             <label className="block text-sm font-medium">
-              {arreglo.paquetes.trim() === "" ? "Rollos" : "Rollos por paquete"}
+              {arreglo.paquetes.trim() === "" ? "Bultos" : "Bultos por paquete"}
               <input className="field" inputMode="numeric" value={arreglo.rollos} onChange={(event) => onChange(arreglos.map((item) => (item.key === arreglo.key ? { ...item, rollos: event.target.value } : item)))} />
             </label>
           )}
           <label className="block text-sm font-medium">
-            {kilos ? "Kilos por saco" : medida === "m" ? "Metros por rollo" : "Unidades por rollo"}
+            {kilos ? "Kilos por saco" : medida === "m" ? "Metros por bulto" : "Unidades por bulto"}
             <input className="field" inputMode="decimal" value={arreglo.cada} onChange={(event) => onChange(arreglos.map((item) => (item.key === arreglo.key ? { ...item, cada: event.target.value } : item)))} />
           </label>
           {arreglos.length > 1 ? (

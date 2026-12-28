@@ -74,7 +74,7 @@ export function planReception(input: {
   if (unitsError) return { ok: false, error: unitsError };
   const kgError = kilos(
     input.weightPerUnit,
-    meters ? "Indica los metros de cada rollo en el arreglo." : unidades ? "Indica las unidades de cada bulto en el arreglo." : "Indica los kilos de cada unidad en el arreglo.",
+    meters ? "Indica los metros de cada bulto en el arreglo." : unidades ? "Indica las unidades de cada bulto en el arreglo." : "Indica los kilos de cada unidad en el arreglo.",
   );
   if (kgError) return { ok: false, error: kgError };
 
@@ -96,12 +96,12 @@ export function planReception(input: {
       row.weightPerUnit,
       row.count === 0
         ? meters
-          ? "Indica los metros de cada rollo del sobrante."
+          ? "Indica los metros de cada bulto del sobrante."
           : unidades
             ? "Indica las unidades de cada bulto del sobrante."
             : "Indica los kilos de cada unidad del sobrante."
         : meters
-          ? "Indica los metros de cada rollo en el arreglo que se añade."
+          ? "Indica los metros de cada bulto en el arreglo que se añade."
           : unidades
             ? "Indica las unidades de cada bulto en el arreglo que se añade."
             : "Indica los kilos de cada unidad en el arreglo que se añade.",

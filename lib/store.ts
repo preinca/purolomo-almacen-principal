@@ -2867,17 +2867,17 @@ function piezasDe(arreglo: ArregloRecepcion, modo: "empaque" | "materias") {
   if (!suelto && (!Number.isInteger(arreglo.paquetes) || arreglo.paquetes <= 0 || arreglo.paquetes > 10000)) {
     fail(modo === "materias" ? "Indica los sacos del arreglo." : "Indica los paquetes del arreglo.");
   }
-  if (!Number.isInteger(arreglo.rollos) || arreglo.rollos <= 0 || arreglo.rollos > 10000) fail("Indica los rollos del arreglo.");
-  if (!(arreglo.cada > 0) || arreglo.cada > 100000000) fail(modo === "materias" ? "Indica los kilos de cada saco." : "Indica las unidades de cada rollo.");
+  if (!Number.isInteger(arreglo.rollos) || arreglo.rollos <= 0 || arreglo.rollos > 10000) fail(modo === "materias" ? "Indica los sacos del arreglo." : "Indica los bultos del arreglo.");
+  if (!(arreglo.cada > 0) || arreglo.cada > 100000000) fail(modo === "materias" ? "Indica los kilos de cada saco." : "Indica las unidades de cada bulto.");
   return suelto ? arreglo.rollos : arreglo.paquetes * arreglo.rollos;
 }
 
 function textoArreglo(modo: "empaque" | "materias", paquetes: number, rollos: number, cada: number) {
   const cuenta = (cantidad: number, uno: string, varios: string) => `${cantidad} ${cantidad === 1 ? uno : varios}`;
   if (modo === "materias") return `${cuenta(paquetes, "saco", "sacos")} × ${cada} kg`;
-  if (paquetes <= 0) return rollos === 1 ? `1 rollo × ${cada}` : `${cuenta(rollos, "rollo", "rollos")} × ${cada}`;
-  if (paquetes === 1 && rollos === 1) return `1 rollo × ${cada}`;
-  return `${cuenta(paquetes, "paquete", "paquetes")} × ${cuenta(rollos, "rollo", "rollos")} × ${cada}`;
+  if (paquetes <= 0) return rollos === 1 ? `1 bulto × ${cada}` : `${cuenta(rollos, "bulto", "bultos")} × ${cada}`;
+  if (paquetes === 1 && rollos === 1) return `1 bulto × ${cada}`;
+  return `${cuenta(paquetes, "paquete", "paquetes")} × ${cuenta(rollos, "bulto", "bultos")} × ${cada}`;
 }
 
 function casilleroLibre(db: Database, raw: string) {
