@@ -76,7 +76,7 @@ export function SlotHistory({ stays, notices }: { stays: SlotStay[]; notices: Sl
                   {step.kind === "reubicacion"
                     ? ` · Se reubicó en ${step.toLocation ? formatLocation(step.toLocation) : "otro casillero"} · ${formatPiezas(step.units)} ${stay.unit} · ${formatQty(step.weight, stay.measure)}.`
                     : step.freed
-                      ? ` · Salió el saldo y el casillero quedó libre · ${formatPiezas(step.units)} ${stay.unit} · ${formatQty(step.weight, stay.measure)}.`
+                      ? ` · ${step.sigueOcupada ? "Salió el saldo y el casillero siguió ocupado por otro material" : "Salió el saldo y el casillero quedó libre"} · ${formatPiezas(step.units)} ${stay.unit} · ${formatQty(step.weight, stay.measure)}.`
                       : ` · Salida parcial · ${formatPiezas(step.units)} ${stay.unit} · ${formatQty(step.weight, stay.measure)}. Quedó saldo.`}
                 </p>
               ))}
@@ -85,7 +85,9 @@ export function SlotHistory({ stays, notices }: { stays: SlotStay[]; notices: Sl
                   ? "Sigue en este casillero."
                   : stay.status === "reubicada"
                     ? `Quedó reubicado${stay.leftTo ? ` en ${formatLocation(stay.leftTo)}` : ""}.`
-                    : "La materia prima salió y el casillero quedó libre."}
+                    : stay.steps.at(-1)?.sigueOcupada
+                      ? "El material salió y el casillero siguió ocupado por otro material."
+                      : "La materia prima salió y el casillero quedó libre."}
               </p>
             </article>
           ))}

@@ -243,6 +243,7 @@ export type SlotStayStep = {
   units: number;
   weight: number;
   freed: boolean;
+  sigueOcupada?: boolean;
   toLocation: string | null;
 };
 

@@ -3,7 +3,7 @@ import { AvailabilitySummary, measureAvailability, RemainingMeter } from "@/comp
 import { AllergenMark } from "@/components/allergen-mark";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status-pill";
-import { expiryPhrase, formatDate, formatInt, formatPct, formatQty } from "@/lib/format";
+import { expiryPhrase, formatDate, formatInt, formatPct, formatPiezas, formatQty } from "@/lib/format";
 import { ALERT_DAYS } from "@/lib/warehouse";
 import { getExpirations } from "@/lib/store";
 import type { LotRow } from "@/lib/types";
@@ -96,7 +96,7 @@ function LotTable({
                 <td className="tabular-nums">
                   <RemainingMeter available={row.unitsAvailable} received={row.unitsReceived} status={row.status} />
                   <span className="mt-1 block text-xs text-stone-700">
-                    {formatInt(row.unitsAvailable)} de {formatInt(row.unitsReceived)} {row.unit}
+                    {formatPiezas(row.unitsAvailable)} de {formatPiezas(row.unitsReceived)} {row.unit}
                   </span>
                   <span className="block text-xs text-stone-600">{formatQty(row.weightAvailable, row.measure)}</span>
                 </td>

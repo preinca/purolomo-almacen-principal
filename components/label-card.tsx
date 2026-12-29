@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { cifrasPaleta, formatDate, formatInt, formatQty, formatLocation } from "@/lib/format";
+import { cifrasPaleta, formatDate, formatPiezas, formatQty, formatLocation } from "@/lib/format";
 import { esPasillo } from "@/lib/warehouse";
 import { BotonPlanilla } from "@/components/boton-planilla";
 import { enlacePlanilla } from "@/lib/planilla-enlace";
@@ -71,7 +71,7 @@ export function LabelCard({ label }: { label: EtiquetaVista }) {
           <Dato etiqueta="Ubicación" valor={esPasillo(label.locationId) ? formatLocation(label.locationId) : label.locationId} />
           <Dato etiqueta="Casillero" valor={formatLocation(label.locationId)} />
           <Dato etiqueta="Paleta" valor={paleta} />
-          <Dato etiqueta="Unidades" valor={`${formatInt(label.units)} ${label.unit}`} />
+          <Dato etiqueta="Unidades" valor={`${formatPiezas(label.units)} ${label.unit}`} />
           <Dato
             etiqueta={measure === "m" ? `Mts por ${label.unit}` : measure === "u" ? `Und por ${label.unit}` : "Kg por unidad"}
             valor={formatQty(label.weightPerUnit, measure)}

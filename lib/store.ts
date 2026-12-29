@@ -1066,6 +1066,10 @@ function dispatchRows(db: Database, productId: string | null) {
     });
   }
   const reserved = pendingByStock(db);
+  const porCasillero = new Map<string, number>();
+  for (const stock of db.stocks) {
+    if (stock.units > 0 && !esPasillo(stock.locationId)) porCasillero.set(stock.locationId, (porCasillero.get(stock.locationId) ?? 0) + 1);
+  }
   const ranked = sinBandeja(rankFefo(inputs, today), reserved);
   const primera = new Set<string>();
   const vista = new Set<string>();
@@ -1109,6 +1113,7 @@ function dispatchRows(db: Database, productId: string | null) {
       recommended: primera.has(row.stockId),
       pallet: product?.pallet ?? null,
       grupoId: product?.grupoId ?? null,
+      comparteCasillero: (porCasillero.get(row.locationId) ?? 0) > 1,
     };
   });
 }
@@ -1416,13 +1421,15 @@ export async function getSlotHistory(rawId: string) {
     const ends = moved ? relocationEnds(movement.note) : null;
     const sent = stay.steps.reduce((sum, step) => sum + step.units, 0);
     const remaining = stay.units - sent - movement.units;
-    const freed = !moved && (remaining <= 0 || /liberada/i.test(movement.note));
+    const sigueOcupada = !moved && movement.note.includes(NOTA_SIGUE_OCUPADA);
+    const freed = !moved && (remaining <= 0 || sigueOcupada || /liberada/i.test(movement.note));
     stay.steps.push({
       createdAt: movement.createdAt,
       kind: moved ? "reubicacion" : "salida",
       units: movement.units,
       weight: movement.weight,
       freed,
+      ...(sigueOcupada ? { sigueOcupada } : {}),
       toLocation: moved ? (ends?.to ?? movement.locationId) : null,
     });
     const month = localMonth(movement.createdAt);
@@ -2213,6 +2220,8 @@ function resolveQrStock(db: Database, qr: string) {
   fail("Hay varias paletas de este lote. Escanea la etiqueta de la paleta.");
 }
 
+const NOTA_SIGUE_OCUPADA = "Salió todo el saldo. La ubicación sigue ocupada por otro material.";
+
 function applyDispatch(db: Database, stock: Stock, units: number, destination: ExitDestination | null, observation?: string) {
   const lot = db.lots.find((item) => item.id === stock.lotId);
   if (!lot) fail("No se encontró el lote.");
@@ -2252,20 +2261,21 @@ function applyDispatch(db: Database, stock: Stock, units: number, destination: E
     db.partialLabels.push(partial);
   }
   const motivo = observation?.trim();
+  const cierre = freed && !esPasillo(location) && db.stocks.some((item) => item.locationId === location && item.units > 0) ? NOTA_SIGUE_OCUPADA : "Ubicación liberada.";
   const note = !destination
     ? freed
-      ? "Salida confirmada. Ubicación liberada."
+      ? `Salida confirmada. ${cierre}`
       : "Salida confirmada"
     : discard
       ? freed
-        ? "Descarte. Ubicación liberada."
+        ? `Descarte. ${cierre}`
         : lot.measure === "m"
           ? "Descarte. Metros descontados de la paleta."
           : lot.measure === "u"
             ? "Descarte. Unidades descontadas de la paleta."
             : "Descarte. Kilos descontados de la paleta."
       : freed
-        ? `${label}. Ubicación liberada.`
+        ? `${label}. ${cierre}`
         : partialLabelId
           ? `${label}. Etiqueta ${partialLabelId} de salida parcial de la paleta ${pallet ? cifrasPaleta(pallet) + " · " : ""}${location}.`
           : label;
@@ -2318,6 +2328,7 @@ export async function previewQrDispatch(qr: string) {
     expired: !sinVencimiento(lot.expiresAt) && lot.expiresAt < todayISO(),
     priority: ranked?.priority ?? null,
     fueraDeFefo: fueraDeFefo(db, stock),
+    comparteCasillero: !esPasillo(stock.locationId) && db.stocks.some((item) => item.id !== stock.id && item.locationId === stock.locationId && item.units > 0),
     allergen: loteEsAlergeno(lot, product),
     retenido: loteRetenido(lot),
   };

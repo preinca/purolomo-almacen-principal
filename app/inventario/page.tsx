@@ -4,7 +4,7 @@ import { BusquedaInventario } from "@/components/busqueda-inventario";
 import { AllergenMark } from "@/components/allergen-mark";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status-pill";
-import { cifrasPaleta, describeLocations, expiryPhrase, formatDate, formatInt, formatQty } from "@/lib/format";
+import { cifrasPaleta, describeLocations, expiryPhrase, formatDate, formatInt, formatPiezas, formatQty } from "@/lib/format";
 import { productosPorMedida, type ProductoInventario } from "@/lib/inventario-vista";
 import { getInventario } from "@/lib/store";
 import type { LotRow, Measure } from "@/lib/types";
@@ -220,7 +220,7 @@ function ListaLotes({ rows }: { rows: LotRow[] }) {
                     {formatQty(row.weightAvailable, row.measure)} de {formatQty(row.unitsReceived * row.weightPerUnit, row.measure)}
                   </p>
                   <p className="text-xs text-stone-600">
-                    {formatInt(row.unitsAvailable)} de {formatInt(row.unitsReceived)} {row.unit}
+                    {formatPiezas(row.unitsAvailable)} de {formatPiezas(row.unitsReceived)} {row.unit}
                   </p>
                 </div>
                 <div className="min-w-0">
@@ -277,7 +277,7 @@ function ListaLotes({ rows }: { rows: LotRow[] }) {
                       {formatQty(row.weightAvailable, row.measure)} de {formatQty(row.unitsReceived * row.weightPerUnit, row.measure)}
                     </span>
                     <span className="block text-xs text-stone-600">
-                      {formatInt(row.unitsAvailable)} de {formatInt(row.unitsReceived)} {row.unit}
+                      {formatPiezas(row.unitsAvailable)} de {formatPiezas(row.unitsReceived)} {row.unit}
                     </span>
                   </td>
                   <td>

@@ -18,8 +18,10 @@ export function FefoExit({
   measure,
   fueraDeFefo,
   aviso,
+  comparteCasillero = false,
 }: {
   aviso?: ReactNode;
+  comparteCasillero?: boolean;
   destino: string;
   productId: string;
   stockId: string;
@@ -81,7 +83,9 @@ export function FefoExit({
         <p className="text-sm">
           Equivale a {formatPiezas(piezas)} {nombrePieza(piezas, unit)}.
           {completa
-            ? " Si Calidad aprueba, el casillero queda libre."
+            ? comparteCasillero
+              ? " Si Calidad aprueba, sale todo este saldo y el casillero sigue ocupado por otro material."
+              : " Si Calidad aprueba, el casillero queda libre."
             : ` Si Calidad aprueba, la paleta conserva ${formatPiezas(Math.max(0, maxPiezas - piezas))} ${nombrePieza(Math.max(0, maxPiezas - piezas), unit)}.`}
         </p>
       ) : null}

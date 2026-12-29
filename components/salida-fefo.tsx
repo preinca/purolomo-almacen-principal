@@ -37,6 +37,7 @@ export type PaletaSalida = {
   recommended: boolean;
   pallet?: number | null;
   grupoId?: string | null;
+  comparteCasillero?: boolean;
 };
 
 export function SalidaFefo({
@@ -233,6 +234,7 @@ function SalidaDe({ row, destino }: { row: PaletaSalida; destino: string }) {
         unit={row.unit}
         measure={row.measure}
         fueraDeFefo={!row.recommended}
+        comparteCasillero={row.comparteCasillero}
       />
     </div>
   );

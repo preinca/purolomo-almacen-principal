@@ -604,7 +604,7 @@ export function ReceiveForm({
       <fieldset className="rounded-lg border border-line p-4">
         <legend className="px-1 text-sm font-semibold">Añadir arreglo</legend>
         <p className="text-sm leading-6 text-stone-700">
-          Estas paletas se suman al primer arreglo. Si el primero son 2 paletas de 40 {unitName} × {measure === "m" ? "15 mts" : measure === "u" ? "15 und" : "15 kg"} y aquí pones 1 paleta de 37 × {measure === "m" ? "15" : measure === "u" ? "15" : "15"}, el lote queda en 3 paletas.
+          Estas paletas se suman al primer arreglo. Si el primero son 2 paletas de 40 {cuentaUnidad(40, unitName)} × {measure === "m" ? "15 mts" : measure === "u" ? "15 und" : "15 kg"} y aquí pones 1 paleta de 37 × {measure === "m" ? "15" : measure === "u" ? "15" : "15"}, el lote queda en 3 paletas.
           {product?.packaging ? " En material de empaque puedes poner 0 paletas. Ese sobrante puede ir al pasillo, ocupar un casillero propio o compartir el de una paleta." : ""}
         </p>
         {exceptions.length === 0 ? null : (
@@ -657,15 +657,15 @@ export function ReceiveForm({
               <li key={index}>
                 {line.shared
                   ? measure === "m"
-                    ? `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Mide ${qty(line.totalKg)}.`
+                    ? `Sobrante sin paleta: ${formatInt(line.units)} ${cuentaUnidad(line.units, unitName)} × ${qty(line.weightPerUnit)}. Mide ${qty(line.totalKg)}.`
                     : measure === "u"
-                      ? `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Suma ${qty(line.totalKg)} unidades.`
-                      : `Sobrante sin paleta: ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Pesa ${qty(line.totalKg)}.`
+                      ? `Sobrante sin paleta: ${formatInt(line.units)} ${cuentaUnidad(line.units, unitName)} × ${qty(line.weightPerUnit)}. Suma ${qty(line.totalKg)}.`
+                      : `Sobrante sin paleta: ${formatInt(line.units)} ${cuentaUnidad(line.units, unitName)} × ${qty(line.weightPerUnit)}. Pesa ${qty(line.totalKg)}.`
                   : measure === "m"
-                    ? `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una mide ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`
+                    ? `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${cuentaUnidad(line.units, unitName)} × ${qty(line.weightPerUnit)}. Cada una mide ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`
                     : measure === "u"
-                      ? `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una suma ${qty(line.palletKg)} unidades. Subtotal ${qty(line.totalKg)}.`
-                      : `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${unitName} × ${qty(line.weightPerUnit)}. Cada una pesa ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`}
+                      ? `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${cuentaUnidad(line.units, unitName)} × ${qty(line.weightPerUnit)}. Cada una suma ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`
+                      : `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${cuentaUnidad(line.units, unitName)} × ${qty(line.weightPerUnit)}. Cada una pesa ${qty(line.palletKg)}. Subtotal ${qty(line.totalKg)}.`}
               </li>
             ))}
           </ul>
@@ -871,8 +871,8 @@ export function ReceiveForm({
                           {materialPlan.lines.map((line, lineIndex) => (
                             <li key={lineIndex}>
                               {line.shared
-                                ? `Sobrante sin paleta: ${formatInt(line.units)} ${materialUnit} × ${formatQty(line.weightPerUnit, materialMeasure)}.`
-                                : `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${materialUnit} × ${formatQty(line.weightPerUnit, materialMeasure)}. Subtotal ${formatQty(line.totalKg, materialMeasure)}.`}
+                                ? `Sobrante sin paleta: ${formatInt(line.units)} ${cuentaUnidad(line.units, materialUnit)} × ${formatQty(line.weightPerUnit, materialMeasure)}.`
+                                : `${formatInt(line.count)} ${line.count === 1 ? "paleta" : "paletas"} de ${formatInt(line.units)} ${cuentaUnidad(line.units, materialUnit)} × ${formatQty(line.weightPerUnit, materialMeasure)}. Subtotal ${formatQty(line.totalKg, materialMeasure)}.`}
                             </li>
                           ))}
                         </ul>
@@ -1216,10 +1216,16 @@ function arreglosDelPrimerMaterial(
   return { arreglos, nextKey: key };
 }
 
-/** En recepción, el material de empaque que el catálogo llama "rollo" se muestra como bulto. La materia prima conserva su unidad. */
+/** En recepción, el material de empaque en unidades o metros se cuenta en bultos. La materia prima conserva su unidad. */
 function nombreUnidad(product: Product | undefined) {
   const unit = product?.unit || "unidad";
-  return product?.packaging === true && unit.trim().toLowerCase() === "rollo" ? "bulto" : unit;
+  if (product?.packaging !== true) return unit;
+  const medida = product.measure ?? "kg";
+  return medida !== "kg" || unit.trim().toLowerCase() === "rollo" ? "bulto" : unit;
+}
+
+function cuentaUnidad(cantidad: number, unit: string) {
+  return unit === "bulto" && cantidad !== 1 ? "bultos" : unit;
 }
 
 function entero(raw: string) {

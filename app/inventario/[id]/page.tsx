@@ -8,7 +8,7 @@ import { PlacementList } from "@/components/placement-list";
 import { PrintButton } from "@/components/print-button";
 import { ImpresoPill, StatusPill } from "@/components/status-pill";
 import { StockPlaces } from "@/components/stock-places";
-import { expiryPhrase, formatDate, formatInt, formatQty, formatLocation, formatWhen, medidaDe, movementLabel } from "@/lib/format";
+import { expiryPhrase, formatDate, formatPiezas, formatQty, formatLocation, formatWhen, medidaDe, movementLabel } from "@/lib/format";
 import { BotonPlanilla } from "@/components/boton-planilla";
 import { enlacePlanilla } from "@/lib/planilla-enlace";
 import { lotQrPayload } from "@/lib/qr";
@@ -108,7 +108,7 @@ export default async function LotPage({
         <article className="panel">
           <p className="text-xs uppercase tracking-wide text-stone-500">Disponible</p>
           <p className="mt-1 break-words text-xl font-semibold tabular-nums sm:text-2xl">
-            {formatInt(detail.unitsAvailable)} {detail.product.unit}
+            {formatPiezas(detail.unitsAvailable)} {detail.product.unit}
           </p>
           <p className="text-sm text-stone-600">{formatQty(detail.weightAvailable, measure)}</p>
         </article>
@@ -190,7 +190,7 @@ export default async function LotPage({
                 {movementLabel(movement.type)} · {formatLocation(movement.locationId)}
               </p>
               <p className="text-stone-600">
-                {formatInt(movement.units)} · {formatQty(movement.weight, measure)}
+                {formatPiezas(movement.units)} · {formatQty(movement.weight, measure)}
                 {movement.note ? ` · ${movement.note}` : ""}
               </p>
               <p className="text-xs text-stone-500">{formatWhen(movement.createdAt)}</p>

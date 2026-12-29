@@ -3,7 +3,7 @@ import { AllergenMark } from "@/components/allergen-mark";
 import { LiberarLote } from "@/components/liberar-lote";
 import { PageHeader } from "@/components/page-header";
 import { StatusPill } from "@/components/status-pill";
-import { describeLocations, expiryPhrase, formatDate, formatInt, formatQty } from "@/lib/format";
+import { describeLocations, expiryPhrase, formatDate, formatPiezas, formatQty } from "@/lib/format";
 import { getLotesRetenidos } from "@/lib/store";
 import { exigirRango } from "@/lib/usuarios";
 
@@ -51,7 +51,7 @@ export default async function RetenidosPage({ searchParams }: { searchParams: Pr
                     Recibido {formatDate(lote.receivedAt)} · vence {formatDate(lote.expiresAt)} · {expiryPhrase(lote.expiresAt)}
                   </p>
                   <p className="mt-1 text-sm tabular-nums">
-                    {formatInt(lote.unitsAvailable)} {lote.unit} · {formatQty(lote.weightAvailable, lote.measure)}
+                    {formatPiezas(lote.unitsAvailable)} {lote.unit} · {formatQty(lote.weightAvailable, lote.measure)}
                     {paletas > 0 ? ` · ${paletas} ${paletas === 1 ? "paleta" : "paletas"}` : ""}
                   </p>
                   <p className="mt-1 text-sm font-medium">{lugar.title}</p>

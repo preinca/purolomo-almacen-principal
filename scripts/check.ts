@@ -894,6 +894,11 @@ async function main() {
   const riderQr = await store.previewQrDispatch(`${packed.lotId}|12A01|00`);
   assert.equal(riderQr.locationId, "12A02");
   assert.equal(riderQr.shared, true);
+  assert.equal(riderQr.comparteCasillero, true);
+  const saleRider = await store.dispatchByQr({ qr: `${packed.lotId}|12A01|00`, units: riderQr.units, destination: "produccion" });
+  assert.equal(saleRider.freed, true);
+  const notaRider = (await store.getHistory("salida")).find((row) => row.lotId === packed.lotId)?.note ?? "";
+  assert.match(notaRider, /sigue ocupada/);
   const fromOldQr = await store.dispatchByQr({ qr: `${placed.lotId}|08A07|07`, units: 1, destination: "produccion" });
   assert.equal(fromOldQr.locationId, "08A09");
   assert.equal(fromOldQr.freed, true);

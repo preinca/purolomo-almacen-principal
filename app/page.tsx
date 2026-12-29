@@ -4,7 +4,7 @@ import { AllergenMark } from "@/components/allergen-mark";
 import { PageHeader } from "@/components/page-header";
 import { RackOverview } from "@/components/rack-overview";
 import { StatusPill } from "@/components/status-pill";
-import { describeLocations, expiryPhrase, formatDate, formatInt, formatQty, formatLocation, formatWhen, movementLabel } from "@/lib/format";
+import { describeLocations, expiryPhrase, formatDate, formatInt, formatPiezas, formatQty, formatLocation, formatWhen, movementLabel } from "@/lib/format";
 import { getDashboard } from "@/lib/store";
 import { exigirSesion } from "@/lib/usuarios";
 
@@ -68,7 +68,7 @@ export default async function HomePage() {
                     {item.allergen ? <span className="ml-2 align-middle"><AllergenMark /></span> : null}
                   </p>
                   <p className="text-stone-600">
-                    {formatLocation(item.locationId)} · {formatInt(item.units)} {item.unit} · {formatQty(item.weight, item.measure)} · {expiryPhrase(item.expiresAt)}
+                    {formatLocation(item.locationId)} · {formatPiezas(item.units)} {item.unit} · {formatQty(item.weight, item.measure)} · {expiryPhrase(item.expiresAt)}
                   </p>
                 </div>
                 {item.retenido ? (
@@ -128,7 +128,7 @@ export default async function HomePage() {
                 {movement.locationId ? (
                   <p className="break-words text-stone-600">
                     {formatLocation(movement.locationId)}
-                    {movement.units > 0 && movement.type !== "bloqueo" && movement.type !== "desbloqueo" ? ` · ${formatInt(movement.units)} · ${formatQty(movement.weight, movement.measure)}` : ""}
+                    {movement.units > 0 && movement.type !== "bloqueo" && movement.type !== "desbloqueo" ? ` · ${formatPiezas(movement.units)} · ${formatQty(movement.weight, movement.measure)}` : ""}
                   </p>
                 ) : null}
                 <p className="break-words text-xs text-stone-500">

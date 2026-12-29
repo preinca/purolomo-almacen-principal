@@ -2,7 +2,7 @@ import Link from "next/link";
 import { FiltroHistorial } from "@/components/filtro-historial";
 import { PageHeader } from "@/components/page-header";
 import { destinoLabel } from "@/lib/destinos";
-import { formatInt, formatQty, formatLocation, formatWhen } from "@/lib/format";
+import { formatPiezas, formatQty, formatLocation, formatWhen } from "@/lib/format";
 import { coincideHistorial, filtroActivo, leerFiltroHistorial } from "@/lib/historial-filtro";
 import { getHistory } from "@/lib/store";
 
@@ -58,7 +58,7 @@ export default async function SalidasHistorialPage({
                   </td>
                   <td>{destinoLabel(row.destination) || "—"}</td>
                   <td className="tabular-nums">
-                    {formatInt(row.units)} {row.unit}
+                    {formatPiezas(row.units)} {row.unit}
                     <span className="mt-1 block text-xs text-stone-600">{formatQty(row.weight, row.measure)}</span>
                   </td>
                   <td>{row.note || "—"}</td>

@@ -28,6 +28,7 @@ type Preview = {
   expired: boolean;
   priority: number | null;
   fueraDeFefo: boolean;
+  comparteCasillero?: boolean;
   allergen: boolean;
   retenido?: boolean;
 };
@@ -229,7 +230,9 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
                 <p className="text-sm tabular-nums">
                   Equivale a {formatPiezas(piezas)} {nombrePieza(piezas, preview.unit)} ({formatQty(cantidad, measure)}).
                   {fullExit
-                    ? " Si Calidad aprueba, el casillero queda libre."
+                    ? preview.comparteCasillero
+                      ? " Si Calidad aprueba, sale todo este saldo y el casillero sigue ocupado por otro material."
+                      : " Si Calidad aprueba, el casillero queda libre."
                     : discard
                       ? ` Si Calidad aprueba, quedarían ${formatPiezas(Math.max(0, preview.units - piezas))} ${nombrePieza(Math.max(0, preview.units - piezas), preview.unit)} · ${formatQty(Math.max(0, preview.weight - cantidad), measure)}.`
                       : " Si Calidad aprueba, se imprime un QR de esa salida parcial y la paleta original conserva el resto."}
