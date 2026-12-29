@@ -271,7 +271,7 @@ export function ReceiveForm({
   const expiresAt = draft?.expiresAt ?? "";
   const locations = draft?.locations ?? [];
   const riderLocation = draft?.riderLocation ?? "";
-  const materiales = draft?.materiales ?? [];
+  const materiales = (draft?.materiales ?? []).map((material) => sinPaquetes(material, products.find((item) => item.id === material.productId)));
   const arreglosEnPaleta = draft?.arreglosEnPaleta ?? [];
   const algunaMisma = !edition && materiales.some((item) => item.donde === "misma");
   const enLineas = algunaMisma;
@@ -721,7 +721,19 @@ export function ReceiveForm({
               <fieldset key={material.key} className="rounded-lg border border-line p-4">
                 <legend className="px-1 text-sm font-semibold">Material {index + 2}</legend>
                 <div className="grid gap-3 md:grid-cols-2">
-                  <ProductoCampo products={products} value={material.productId} onChange={(id) => cambiarMaterial(material.key, { productId: id, ...(products.find((item) => item.id === id)?.packaging ? {} : { sinVencimiento: false }) })} />
+                  <ProductoCampo
+                    products={products}
+                    value={material.productId}
+                    onChange={(id) => {
+                      const siguiente = products.find((item) => item.id === id);
+                      const deSacosABultos = usaSacos(materialProduct) && !usaSacos(siguiente);
+                      cambiarMaterial(material.key, {
+                        productId: id,
+                        ...(siguiente?.packaging ? {} : { sinVencimiento: false }),
+                        ...(deSacosABultos ? { arreglos: material.arreglos.map((arreglo) => ({ ...arreglo, paquetes: "", rollos: arreglo.paquetes || arreglo.rollos })) } : {}),
+                      });
+                    }}
+                  />
                   <div className="grid gap-3 md:col-span-2 md:grid-cols-2">
                     <label className="block text-sm font-medium">
                       Lote Asignado
@@ -777,7 +789,7 @@ export function ReceiveForm({
                 {material.donde === "misma" ? (
                   <div className="mt-3">
                     <p className="text-sm leading-6 text-stone-700">Cada arreglo imprime su planilla en el casillero de la primera paleta.</p>
-                    <EditorArreglos medida={materialMeasure} empaque={materialEmpaque} arreglos={material.arreglos} onChange={(rows) => cambiarMaterial(material.key, { arreglos: rows })} />
+                    <EditorArreglos medida={materialMeasure} empaque={materialEmpaque} conPaquetes={false} arreglos={material.arreglos} onChange={(rows) => cambiarMaterial(material.key, { arreglos: rows })} />
                     <button className="btn-quiet mt-3" type="button" onClick={() => cambiarMaterial(material.key, { arreglos: [...material.arreglos, arregloVacio(nextKey)] }, nextKey + 1)}>
                       Otro arreglo
                     </button>
@@ -1141,6 +1153,26 @@ export function ReceiveForm({
 
 function arregloVacio(key: number): ArregloBorrador {
   return { key, paquetes: "", rollos: "", cada: "", total: "", confirmar: false };
+}
+
+function usaSacos(product: Product | undefined) {
+  return product?.packaging !== true && (product?.measure ?? "kg") === "kg";
+}
+
+/** Los materiales agregados a la recepción solo piden bultos y cantidad por bulto. */
+function sinPaquetes(material: MaterialRecepcion, product: Product | undefined): MaterialRecepcion {
+  if (usaSacos(product)) return material;
+  if (material.arreglos.every((arreglo) => arreglo.paquetes === "")) return material;
+  return {
+    ...material,
+    arreglos: material.arreglos.map((arreglo) => {
+      if (arreglo.paquetes === "") return arreglo;
+      const paquetes = entero(arreglo.paquetes);
+      const rollos = entero(arreglo.rollos);
+      const bultos = paquetes != null && paquetes > 0 ? String(rollos != null && rollos > 0 ? paquetes * rollos : paquetes) : arreglo.rollos;
+      return { ...arreglo, paquetes: "", rollos: bultos };
+    }),
+  };
 }
 
 function materialVacio(key: number, productId: string): MaterialRecepcion {
@@ -1572,15 +1604,18 @@ function arregloNumero(arreglo: ArregloBorrador, product: Product | undefined) {
 function EditorArreglos({
   medida,
   empaque,
+  conPaquetes = true,
   arreglos,
   onChange,
 }: {
   medida: Measure;
   empaque: boolean;
+  conPaquetes?: boolean;
   arreglos: ArregloBorrador[];
   onChange: (rows: ArregloBorrador[]) => void;
 }) {
   const kilos = !empaque && medida === "kg";
+  const soloBultos = !kilos && !conPaquetes;
   const suma = arreglos.reduce((total, arreglo) => {
     const linea = describirArreglo({ ...arreglo, total: "", confirmar: false }, medida, empaque);
     return linea ? total + linea.total : total;
@@ -1588,13 +1623,15 @@ function EditorArreglos({
   const unidad = medida === "u" ? "unidades" : medida === "m" ? "m" : "kg";
   return (
     <div className="mt-3 grid gap-3">
-      {kilos ? null : <p className="text-sm leading-6 text-stone-600">Si el bulto llegó sin paquete, deja Paquetes vacío.</p>}
+      {kilos || soloBultos ? null : <p className="text-sm leading-6 text-stone-600">Si el bulto llegó sin paquete, deja Paquetes vacío.</p>}
       {arreglos.map((arreglo) => (
-        <div key={arreglo.key} className="grid gap-2 sm:grid-cols-[1fr_1fr_1fr_auto] sm:items-end">
-          <label className="block text-sm font-medium">
-            {kilos ? "Sacos" : "Paquetes"}
-            <input className="field" inputMode="numeric" placeholder={kilos ? undefined : "opcional"} value={arreglo.paquetes} onChange={(event) => onChange(arreglos.map((item) => (item.key === arreglo.key ? { ...item, paquetes: event.target.value } : item)))} />
-          </label>
+        <div key={arreglo.key} className={`grid gap-2 sm:items-end ${soloBultos ? "sm:grid-cols-[1fr_1fr_auto]" : "sm:grid-cols-[1fr_1fr_1fr_auto]"}`}>
+          {soloBultos ? null : (
+            <label className="block text-sm font-medium">
+              {kilos ? "Sacos" : "Paquetes"}
+              <input className="field" inputMode="numeric" placeholder={kilos ? undefined : "opcional"} value={arreglo.paquetes} onChange={(event) => onChange(arreglos.map((item) => (item.key === arreglo.key ? { ...item, paquetes: event.target.value } : item)))} />
+            </label>
+          )}
           {kilos ? null : (
             <label className="block text-sm font-medium">
               {arreglo.paquetes.trim() === "" ? "Bultos" : "Bultos por paquete"}
