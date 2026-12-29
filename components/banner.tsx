@@ -13,7 +13,7 @@ const messages: Record<string, string> = {
   proveedor: "El proveedor quedó guardado.",
   "proveedor-eliminado": "El proveedor se eliminó. Las recepciones anteriores conservan su nombre.",
   bandeja: "La salida quedó en la bandeja. La paleta sigue en su casillero hasta que Calidad la apruebe.",
-  rechazada: "La salida se rechazó y quedó registrada como descarte.",
+  rechazada: "La salida se rechazó y la paleta volvió al inventario.",
 };
 
 export function Banner({ code, error }: { code?: string; error?: string }) {

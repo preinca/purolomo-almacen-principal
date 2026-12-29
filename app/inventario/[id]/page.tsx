@@ -120,7 +120,7 @@ export default async function LotPage({
         <article className="panel">
           <p className="text-xs uppercase tracking-wide text-stone-500">FEFO</p>
           <p className="mt-1 text-xl font-semibold sm:text-2xl">{detail.fefoPriority === 1 ? "Primero" : detail.fefoPriority ? `${detail.fefoPriority}°` : "—"}</p>
-          <p className="text-sm text-stone-600">{fefoText(detail.status, detail.fefoPriority)}</p>
+          <p className="text-sm text-stone-600">{detail.enBandeja && detail.fefoPriority == null ? "Se encuentra en la bandeja de salida." : fefoText(detail.status, detail.fefoPriority)}</p>
         </article>
       </section>
       {detail.stocks.length === 0 ? (

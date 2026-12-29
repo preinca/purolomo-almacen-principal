@@ -20,7 +20,7 @@ export function TrayActions({ id, blocked }: { id: string; blocked: boolean }) {
   }
   return (
     <div className="grid gap-2">
-      {blocked ? <p className="text-sm text-blocked">El saldo de esta paleta cambió. Aprobar ya no aplica. Rechazar descarta lo que todavía queda.</p> : null}
+      {blocked ? <p className="text-sm text-blocked">El saldo de esta paleta cambió. Aprobar ya no aplica. Recházala para quitarla de la bandeja.</p> : null}
       {state && "error" in state ? (
         <p role="alert" className="text-sm text-blocked">
           {state.error}
@@ -40,7 +40,7 @@ export function TrayActions({ id, blocked }: { id: string; blocked: boolean }) {
           <input type="hidden" name="id" value={id} />
           <input type="hidden" name="decision" value="rechazada" />
           <button className="btn-quiet" type="submit" disabled={pending}>
-            {pending ? "Guardando…" : "Rechazar y descartar"}
+            {pending ? "Guardando…" : "Rechazar"}
           </button>
         </form>
       </div>

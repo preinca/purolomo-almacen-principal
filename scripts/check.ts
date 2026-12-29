@@ -911,17 +911,28 @@ async function main() {
   });
   assert.equal((await store.getDispatch(null)).rows.find((row) => row.stockId === target.stockId)?.units, before - 1);
   assert.equal((await store.getLotDetail(target.lotId))?.stocks.find((stock) => stock.stockId === target.stockId)?.units, before);
+  const conBandeja = (await store.getDispatch(target.productId)).rows.filter((row) => !row.expired);
+  assert.equal(conBandeja.find((row) => row.stockId === target.stockId)?.priority, null);
+  const siguiente = conBandeja.find((row) => !row.reserved && !row.retenido);
+  if (siguiente) {
+    assert.equal(siguiente.recommended, true);
+    assert.equal(conBandeja.find((row) => !row.reserved)?.priority, 1);
+  }
   await assert.rejects(
     () => store.requestExit({ stockId: target.stockId, units: before, destination: "venta", requestedBy: "Pesador" }),
     (error: unknown) => error instanceof store.StoreError && /bandeja|saldo/i.test(error.message),
   );
+  const salidasAntes = (await store.getHistory("salida")).length;
   await store.decideExit({ id: pedido.id, decision: "rechazada", decidedBy: "Calidad" });
-  assert.equal((await store.getDispatch(null)).rows.find((row) => row.stockId === target.stockId)?.units, before - 1);
-  assert.equal((await store.getLotDetail(target.lotId))?.stocks.find((stock) => stock.stockId === target.stockId)?.units, before - 1);
+  const devuelta = (await store.getDispatch(null)).rows.find((row) => row.stockId === target.stockId);
+  assert.equal(devuelta?.units, before);
+  assert.equal(devuelta?.reserved, false);
+  assert.equal(devuelta?.priority, target.priority);
+  assert.equal((await store.getLotDetail(target.lotId))?.stocks.find((stock) => stock.stockId === target.stockId)?.units, before);
   const rechazada = (await store.getExitTray()).recent.find((item) => item.id === pedido.id);
-  assert.equal(rechazada?.destination, "descarte");
-  const descarte = (await store.getHistory("salida")).find((row) => row.lotId === target.lotId && row.destination === "descarte" && row.units === 1);
-  assert.ok(descarte);
+  assert.equal(rechazada?.destination, "venta");
+  assert.equal(rechazada?.devuelta, true);
+  assert.equal((await store.getHistory("salida")).length, salidasAntes);
   const pedidoOk = await store.requestExit({
     stockId: target.stockId,
     units: 1,
@@ -931,7 +942,7 @@ async function main() {
   });
   const approved = await store.decideExit({ id: pedidoOk.id, decision: "aprobada", decidedBy: "Calidad" });
   assert.ok(approved.partialLabelId);
-  assert.equal((await store.getLotDetail(target.lotId))?.stocks.find((stock) => stock.stockId === target.stockId)?.units, before - 2);
+  assert.equal((await store.getLotDetail(target.lotId))?.stocks.find((stock) => stock.stockId === target.stockId)?.units, before - 1);
   assert.equal((await store.getExitTray()).pending.length, 0);
   const otra = (await store.getDispatch(null)).rows.find((row) => !row.expired && row.recommended === false && row.units > 0);
   assert.ok(otra);

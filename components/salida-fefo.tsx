@@ -10,6 +10,9 @@ import type { LotStatus, Measure } from "@/lib/types";
 import { esPasillo, etiquetaPasillo } from "@/lib/warehouse";
 
 const POR_PAGINA = 10;
+const PAGINAS_VISIBLES = 3;
+const botonPagina = "inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-sm font-semibold";
+const botonPaginaLibre = `${botonPagina} border border-line bg-white text-ink hover:bg-[#f4f4f4] disabled:cursor-default disabled:opacity-40 disabled:hover:bg-white`;
 
 export type PaletaSalida = {
   stockId: string;
@@ -57,6 +60,8 @@ export function SalidaFefo({
   const desde = (actual - 1) * POR_PAGINA;
   const visibles = lista.slice(desde, desde + POR_PAGINA);
   const encontradas = useMemo(() => buscarCasillero(casilleros, consulta), [casilleros, consulta]);
+  const primeraPagina = Math.max(1, Math.min(actual - 1, paginas - PAGINAS_VISIBLES + 1));
+  const numerosPagina = Array.from({ length: Math.min(PAGINAS_VISIBLES, paginas) }, (_, index) => primeraPagina + index);
 
   const hasta = desde + visibles.length;
   return (
@@ -78,18 +83,27 @@ export function SalidaFefo({
           visibles.map((row) => <Tarjeta key={row.stockId} row={row} />)
         )}
         {paginas > 1 ? (
-          <nav aria-label="Páginas de la lista FEFO" className="flex flex-wrap gap-1">
-            {Array.from({ length: paginas }, (_, index) => index + 1).map((numero) => (
+          <nav aria-label="Páginas de la lista FEFO" className="flex flex-wrap items-center gap-1">
+            <button type="button" aria-label="Página anterior" className={botonPaginaLibre} disabled={actual === 1} onClick={() => setPagina(actual - 1)}>
+              <Flecha atras />
+            </button>
+            {numerosPagina.map((numero) => (
               <button
                 key={numero}
                 type="button"
                 aria-current={numero === actual ? "page" : undefined}
-                className={`inline-flex h-8 min-w-8 items-center justify-center rounded-lg px-2 text-sm font-semibold ${numero === actual ? "bg-copper text-white" : "border border-line bg-white text-ink hover:bg-[#f4f4f4]"}`}
+                className={numero === actual ? `${botonPagina} bg-copper text-white` : botonPaginaLibre}
                 onClick={() => setPagina(numero)}
               >
                 {numero}
               </button>
             ))}
+            <button type="button" aria-label="Página siguiente" className={botonPaginaLibre} disabled={actual === paginas} onClick={() => setPagina(actual + 1)}>
+              <Flecha />
+            </button>
+            <span className="ml-2 text-sm tabular-nums text-stone-600">
+              Página {formatInt(actual)} de {formatInt(paginas)}
+            </span>
           </nav>
         ) : null}
       </section>
@@ -126,7 +140,7 @@ export function SalidaFefo({
           <PasilloSalida key={normalizarCasillero(consulta)} filas={encontradas} destino={destino} opera={opera} />
         ) : (
           encontradas.map((row) => (
-            <div key={row.stockId} className="grid gap-2 rounded-lg border border-line bg-paper p-3">
+            <div key={row.stockId} className={`grid gap-2 rounded-lg border border-line p-3 ${enBandeja(row) ? "bg-stone-200" : "bg-paper"}`}>
               <Tarjeta row={row} anidada />
               {opera ? <SalidaDe row={row} destino={destino} /> : null}
             </div>
@@ -137,11 +151,34 @@ export function SalidaFefo({
   );
 }
 
-function Tarjeta({ row, anidada = false }: { row: PaletaSalida; anidada?: boolean }) {
+function Flecha({ atras = false }: { atras?: boolean }) {
   return (
-    <article className={anidada ? "grid gap-0.5" : `rounded-xl border border-line bg-card px-3 py-2.5 ${row.priority === 1 ? "ring-2 ring-orange-300" : ""}`}>
+    <svg aria-hidden="true" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" className="h-4 w-4">
+      <path d={atras ? "M12 4l-6 6 6 6" : "M8 4l6 6-6 6"} />
+    </svg>
+  );
+}
+
+function enBandeja(row: PaletaSalida) {
+  return row.reserved && !row.expired;
+}
+
+function Tarjeta({ row, anidada = false }: { row: PaletaSalida; anidada?: boolean }) {
+  const bandeja = enBandeja(row);
+  return (
+    <article
+      className={
+        anidada
+          ? `grid gap-0.5 ${bandeja ? "text-stone-600" : ""}`
+          : bandeja
+            ? "rounded-xl border border-stone-300 bg-stone-200 px-3 py-2.5 text-stone-600"
+            : `rounded-xl border border-line bg-card px-3 py-2.5 ${row.priority === 1 ? "ring-2 ring-orange-300" : ""}`
+      }
+    >
       <div className="flex items-start justify-between gap-2">
-        <p className="text-xs font-semibold uppercase tracking-wide text-orange-800">{row.priority === 1 ? "Primero" : row.priority ? `${row.priority}°` : "Vencida"}</p>
+        <p className={`text-xs font-semibold uppercase tracking-wide ${bandeja ? "text-stone-600" : "text-orange-800"}`}>
+          {bandeja ? "En bandeja" : row.priority === 1 ? "Primero" : row.priority ? `${row.priority}°` : "Vencida"}
+        </p>
         <p className="text-right text-xs tabular-nums">
           {formatPiezas(row.units)} {row.unit}
           <span className="mt-0.5 block text-stone-600">{formatQty(row.weight, row.measure)}</span>
@@ -149,10 +186,10 @@ function Tarjeta({ row, anidada = false }: { row: PaletaSalida; anidada?: boolea
       </div>
       <p className="mt-1 text-sm font-semibold leading-snug">
         {row.productCode} · {row.productName}
-        {row.allergen ? <span className="ml-2 align-middle"><AllergenMark /></span> : null}
+        {row.allergen ? <span className={`ml-2 align-middle ${bandeja ? "grayscale" : ""}`}><AllergenMark /></span> : null}
       </p>
       <p className="mt-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-sm">
-        <Link className="font-mono font-semibold text-copper hover:underline" href={`/inventario/${row.lotId}`}>
+        <Link className={`font-mono font-semibold hover:underline ${bandeja ? "text-stone-600" : "text-copper"}`} href={`/inventario/${row.lotId}`}>
           {row.lotId}
         </Link>
         <span className="font-mono font-semibold">{row.locationId}</span>
@@ -162,6 +199,7 @@ function Tarjeta({ row, anidada = false }: { row: PaletaSalida; anidada?: boolea
         {row.shared ? "Sobrante · comparte casillero. " : ""}
         {formatLocation(row.locationId)} · vence {formatDate(row.expiresAt)} · {expiryPhrase(row.expiresAt)}
       </p>
+      {bandeja ? <p className="mt-1 text-sm font-medium text-stone-600">Se encuentra en la bandeja de salida.</p> : null}
     </article>
   );
 }
@@ -176,12 +214,15 @@ function SalidaDe({ row, destino }: { row: PaletaSalida; destino: string }) {
       </p>
     );
   }
-  if (row.units <= 0) return <p className="text-sm text-stone-600">Esta paleta espera en la bandeja de salida.</p>;
   return (
     <div className="grid gap-2">
-      {!row.recommended ? <p className="text-sm text-[#8a6a10]">FEFO recomienda otra paleta de esta materia prima antes. Explica por qué se despacha esta.</p> : null}
-      {row.reserved ? <p className="text-sm text-stone-600">Parte de esta paleta ya espera en la bandeja.</p> : null}
       <FefoExit
+        aviso={
+          <>
+            {!row.recommended ? <p className="text-sm text-[#8a6a10]">FEFO recomienda otra paleta de esta materia prima antes. Explica por qué se despacha esta.</p> : null}
+            {row.reserved ? <p className="text-sm text-stone-600">Parte de esta paleta ya espera en la bandeja. Puedes enviar el saldo que queda.</p> : null}
+          </>
+        }
         destino={destino}
         productId={row.productId}
         stockId={row.stockId}
@@ -260,12 +301,13 @@ function PasilloSalida({ filas, destino, opera }: { filas: PaletaSalida[]; desti
                     <button
                       type="button"
                       aria-expanded={elegida}
-                      className={`flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-md px-3 py-2 text-left text-sm ${elegida ? "bg-copper text-white" : "bg-[#e7eef4] text-ink hover:bg-[#d5e3ef]"}`}
+                      className={`flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 rounded-md px-3 py-2 text-left text-sm ${elegida ? "bg-copper text-white" : enBandeja(fila) ? "bg-stone-200 text-stone-600 hover:bg-stone-300" : "bg-[#e7eef4] text-ink hover:bg-[#d5e3ef]"}`}
                       onClick={() => setAbierta(elegida ? null : fila.stockId)}
                     >
                       <span className="font-mono font-semibold">
                         {fila.shared ? "Sobrante" : fila.pallet != null ? `Paleta ${cifrasPaleta(fila.pallet)}` : "Paleta"}
                         {fila.priority != null ? <span className="ml-2 font-sans text-xs font-normal">{fila.priority === 1 ? "Primero FEFO" : `${fila.priority}° FEFO`}</span> : null}
+                        {enBandeja(fila) ? <span className="ml-2 font-sans text-xs font-normal">En bandeja de salida</span> : null}
                       </span>
                       <span className="tabular-nums">
                         {formatPiezas(fila.units)} {fila.unit} · {formatQty(fila.weight, fila.measure)}

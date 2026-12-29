@@ -342,11 +342,25 @@ function assertQr(stock: Stock, lotId: string, qr: string) {
   if (parsed.locationId && parsed.locationId !== stock.locationId.toUpperCase() && !samePallet) fail("El QR corresponde a otra ubicación.");
 }
 
+/** Las paletas que esperan en la bandeja de salida no ocupan puesto FEFO. */
+function sinBandeja<T extends { stockId: string; priority: number | null }>(rows: T[], reserved: Map<string, number>): T[] {
+  let priority = 0;
+  return rows.map((row) => {
+    if (row.priority == null) return row;
+    if ((reserved.get(row.stockId) ?? 0) > 0) return { ...row, priority: null };
+    priority += 1;
+    return { ...row, priority };
+  });
+}
+
 function fueraDeFefo(db: Database, stock: Stock) {
   const lot = db.lots.find((item) => item.id === stock.lotId);
   if (!lot) return true;
-  const puesto = fefoForProduct(db, lot.productId).find((row) => row.stockId === stock.id);
-  return puesto?.priority !== 1;
+  for (const row of fefoForProduct(db, lot.productId)) {
+    if (row.stockId === stock.id) return row.expired;
+    if (row.priority != null) return true;
+  }
+  return true;
 }
 
 function unidadesDesdeCantidad(stock: Stock, lot: Lot, cantidad: number, libre: number) {
@@ -566,7 +580,7 @@ function fefoForProduct(db: Database, productId: string): FefoRow[] {
       temporary: stock.temporary,
     });
   }
-  return rankFefo(inputs, today).map((row) => ({
+  return sinBandeja(rankFefo(inputs, today), pendingByStock(db)).map((row) => ({
     stockId: row.stockId,
     lotId: row.lotId,
     locationId: row.locationId,
@@ -895,7 +909,8 @@ export async function getLotDetail(id: string): Promise<LotDetail | null> {
     weightAvailable,
     stocks,
     movements: db.movements.filter((movement) => movement.lotId === lot.id).sort((a, b) => b.createdAt.localeCompare(a.createdAt)),
-    fefoPriority: ranked.find((row) => row.lotId === lot.id)?.priority ?? null,
+    fefoPriority: ranked.find((row) => row.lotId === lot.id && row.priority != null)?.priority ?? null,
+    enBandeja: ranked.some((row) => row.lotId === lot.id && row.priority == null),
     suggestion: firstFree(occupiedSet(db), blockedSet(db)),
     impresiones: db.impresiones.filter((item) => item.lotId === lot.id).length,
   };
@@ -1051,11 +1066,16 @@ function dispatchRows(db: Database, productId: string | null) {
     });
   }
   const reserved = pendingByStock(db);
-  const ranked = rankFefo(inputs, today);
+  const ranked = sinBandeja(rankFefo(inputs, today), reserved);
   const primera = new Set<string>();
   const vista = new Set<string>();
   for (const row of ranked) {
     if (row.expired || meta.get(row.stockId)?.retenido) continue;
+    if ((reserved.get(row.stockId) ?? 0) > 0) {
+      // El saldo que queda en una paleta ya enviada a la bandeja se puede despachar si no hay otra disponible antes.
+      if (!vista.has(meta.get(row.stockId)?.productId ?? "")) primera.add(row.stockId);
+      continue;
+    }
     const productId = meta.get(row.stockId)?.productId ?? "";
     if (vista.has(productId)) continue;
     vista.add(productId);
@@ -2297,6 +2317,7 @@ export async function previewQrDispatch(qr: string) {
     expiresAt: lot.expiresAt,
     expired: !sinVencimiento(lot.expiresAt) && lot.expiresAt < todayISO(),
     priority: ranked?.priority ?? null,
+    fueraDeFefo: fueraDeFefo(db, stock),
     allergen: loteEsAlergeno(lot, product),
     retenido: loteRetenido(lot),
   };
@@ -2366,24 +2387,15 @@ export function decideExit(input: { id: string; decision: "aprobada" | "rechazad
     if (!request) fail("Esa salida ya no está pendiente.");
     const decidedAt = new Date().toISOString();
     const decidedBy = input.decidedBy.trim() || "Calidad";
+    const stock = db.stocks.find((item) => item.id === request.stockId && item.units > 0);
     if (input.decision === "rechazada") {
-      const stock = db.stocks.find((item) => item.id === request.stockId && item.units > 0);
-      const units = stock ? Math.min(request.units, stock.units) : 0;
-      request.destination = "descarte";
       request.status = "rechazada";
       request.decidedBy = decidedBy;
       request.decidedAt = decidedAt;
-      if (!stock || units <= 0) {
-        return { decision: "rechazada" as const, freed: false, partialLabelId: null as string | null, destination: "descarte" as const, discardedUnits: 0 };
-      }
-      const originalUnits = request.units;
-      request.units = units;
-      request.weight = originalUnits > 0 ? round3((request.weight / originalUnits) * units) : 0;
-      const result = applyDispatch(db, stock, units, "descarte", request.observation);
-      return { decision: "rechazada" as const, freed: result.freed, partialLabelId: null as string | null, destination: "descarte" as const, discardedUnits: units };
+      request.devuelta = true;
+      return { decision: "rechazada" as const, freed: false, partialLabelId: null as string | null, destination: request.destination, enInventario: stock != null };
     }
-    const stock = db.stocks.find((item) => item.id === request.stockId && item.units > 0);
-    if (!stock || request.units > stock.units + 0.0005) fail("El saldo de esa paleta cambió. Rechaza la solicitud para descartar lo que queda.");
+    if (!stock || request.units > stock.units + 0.0005) fail("El saldo de esa paleta cambió. Rechaza la solicitud para quitarla de la bandeja.");
     request.status = "aprobada";
     request.decidedBy = decidedBy;
     request.decidedAt = decidedAt;
@@ -2410,6 +2422,7 @@ export async function getExitTray() {
       requestedBy: item.requestedBy,
       requestedAt: item.requestedAt,
       status: item.status,
+      devuelta: item.devuelta === true,
       decidedBy: item.decidedBy,
       decidedAt: item.decidedAt,
       productCode: product?.code ?? "",

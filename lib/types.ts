@@ -114,6 +114,8 @@ export type ExitRequest = {
   status: "pendiente" | "aprobada" | "rechazada";
   decidedBy: string | null;
   decidedAt: string | null;
+  /** true: al rechazarse, el saldo volvió al inventario. Ausente en rechazos antiguos, que salían como descarte. */
+  devuelta?: boolean;
 };
 
 export type Supplier = {
@@ -316,6 +318,7 @@ export type LotDetail = {
   stocks: Array<LotLocation & { weight: number }>;
   movements: Movement[];
   fefoPriority: number | null;
+  enBandeja: boolean;
   suggestion: string | null;
   impresiones: number;
 };

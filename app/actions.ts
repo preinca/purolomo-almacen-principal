@@ -454,6 +454,7 @@ export async function dispatchStock(_state: TrayState, formData: FormData): Prom
   if (cantidad == null || !(cantidad > 0)) return { error: errorCantidad(formData, destino) };
   try {
     await requestExit({ stockId: str(formData, "stockId"), cantidad, qr: str(formData, "qr"), destination: destino, requestedBy: sesion.nombre, observation: str(formData, "observacion") });
+    refresh();
     return { saved: true, message: "Quedó en la bandeja. La paleta sigue en su casillero hasta que Calidad la apruebe." };
   } catch (error) {
     return { error: error instanceof StoreError ? error.message : "No se pudo enviar a la bandeja. Inténtalo de nuevo." };
@@ -468,6 +469,7 @@ export async function dispatchScanned(_state: TrayState, formData: FormData): Pr
   if (cantidad == null || !(cantidad > 0)) return { error: errorCantidad(formData, destino) };
   try {
     await requestExitByQr({ qr: str(formData, "qr"), cantidad, destination: destino, requestedBy: sesion.nombre, observation: str(formData, "observacion") });
+    refresh();
     return { saved: true, message: "Quedó en la bandeja. La paleta sigue en su casillero hasta que Calidad la apruebe." };
   } catch (error) {
     return { error: error instanceof StoreError ? error.message : "No se pudo enviar a la bandeja. Inténtalo de nuevo." };
@@ -478,16 +480,15 @@ export async function resolverSalida(_state: TrayState, formData: FormData): Pro
   const sesion = await exigirRango(["calidad", "administrador"]);
   const id = str(formData, "id");
   const decision = str(formData, "decision");
-  if (decision !== "aprobada" && decision !== "rechazada") return { error: "No se indicó si la salida se aprueba o se descarta." };
+  if (decision !== "aprobada" && decision !== "rechazada") return { error: "No se indicó si la salida se aprueba o se rechaza." };
   try {
     const result = await decideExit({ id, decision, decidedBy: sesion.nombre });
     if (result.decision === "rechazada") {
-      if (result.discardedUnits <= 0) return { saved: true, message: "La salida se rechazó. Esa paleta ya no tenía saldo, así que no se descontó nada." };
       return {
         saved: true,
-        message: result.freed
-          ? "La salida se rechazó. Quedó registrada como descarte y la ubicación se liberó."
-          : "La salida se rechazó. Esas unidades quedaron registradas como descarte.",
+        message: result.enInventario
+          ? "La salida se rechazó. La paleta volvió al inventario."
+          : "La salida se rechazó. Esa paleta ya no tenía saldo en el inventario.",
       };
     }
     return {

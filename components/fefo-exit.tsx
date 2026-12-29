@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { dispatchStock, type TrayState } from "@/app/actions";
 import { etiquetaSalida, formatPiezas, formatQty, nombrePieza } from "@/lib/format";
@@ -17,7 +17,9 @@ export function FefoExit({
   unit,
   measure,
   fueraDeFefo,
+  aviso,
 }: {
+  aviso?: ReactNode;
   destino: string;
   productId: string;
   stockId: string;
@@ -47,8 +49,10 @@ export function FefoExit({
       </p>
     );
   }
+  if (maxPiezas <= 0) return null;
   return (
     <form action={action} className="grid gap-2">
+      {aviso}
       <input type="hidden" name="destino" value={destino} />
       <input type="hidden" name="medida" value={measure} />
       <input type="hidden" name="productId" value={productId} />

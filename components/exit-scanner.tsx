@@ -27,6 +27,7 @@ type Preview = {
   expiresAt: string;
   expired: boolean;
   priority: number | null;
+  fueraDeFefo: boolean;
   allergen: boolean;
   retenido?: boolean;
 };
@@ -96,7 +97,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
   const valida = preview != null && Number.isFinite(cantidad) && cantidad > 0 && cada > 0 && cantidad <= tope + 0.0005;
   const fullExit = valida && Math.abs(cantidad - tope) <= 0.0005;
   const piezas = valida ? (fullExit ? preview.units : cantidad / cada) : 0;
-  const fueraDeFefo = !discard && preview != null && preview.priority != null && preview.priority > 1;
+  const fueraDeFefo = !discard && preview != null && !preview.expired && preview.fueraDeFefo;
 
   return (
     <section className="panel grid gap-4">
@@ -172,7 +173,7 @@ export function ExitScanner({ destination }: { destination: ExitDestination }) {
           <p>
             Vence {formatDate(preview.expiresAt)} · {expiryPhrase(preview.expiresAt)}
           </p>
-          {!discard && preview.priority != null && preview.priority > 1 ? (
+          {fueraDeFefo && preview.units > 0 ? (
             <p className="text-sm text-[#8a6a10]">FEFO recomienda otro lote antes. Confirma la salida solo si retiraste este.</p>
           ) : null}
           {preview.units <= 0 ? (
